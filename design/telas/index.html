@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tradutor PJ — Índice do Protótipo de Telas</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #eef3fa;
+      --bg-grad: radial-gradient(circle at 12% 10%, #dce8fb 0%, #eef3fa 48%, #e4ecf8 100%);
+      --surface: #ffffff;
+      --surface-tint: #f5f8fd;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-container-hover: #cdddf8;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --amber-border: #fcd34d;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --divider: #edf2fa;
+      --shadow: 0 10px 30px rgba(13, 59, 122, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0a1220;
+      --bg-grad: radial-gradient(circle at 12% 10%, #162642 0%, #0a1220 48%, #0d1628 100%);
+      --surface: #162235;
+      --surface-tint: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-container-hover: #294775;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --amber-border: #92600e;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --divider: #243652;
+      --shadow: 0 12px 32px rgba(4, 9, 20, 0.45);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-grad);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 24px 20px 56px;
+    }
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+    .top-utility {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .ux-nav-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      font-size: 0.88rem;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: var(--shadow);
+      transition: background-color 0.16s ease, transform 0.16s ease;
+    }
+    .ux-nav-link:hover { background: var(--primary-container); transform: translateY(-1px); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: background-color 0.16s ease, transform 0.16s ease;
+    }
+    .theme-toggle:hover { background: var(--primary-container); transform: translateY(-1px); }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 28px;
+      padding: 28px 32px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 28px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .logo-box {
+      width: 56px;
+      height: 56px;
+      border-radius: 18px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 6px 16px rgba(13, 59, 122, 0.25);
+    }
+    .hero h1 {
+      font-size: 1.65rem;
+      font-weight: 800;
+      color: var(--primary-ink);
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      color: var(--ink-muted);
+      font-size: 0.96rem;
+      max-width: 560px;
+      margin-top: 4px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 22px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(13, 59, 122, 0.24);
+    }
+    .btn-primary:hover { background: var(--primary-mid); transform: translateY(-1px); }
+    .btn-tonal {
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .btn-tonal:hover { background: var(--primary-container-hover); transform: translateY(-1px); }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .pill {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill strong { color: var(--primary-ink); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 20px;
+      text-decoration: none;
+      color: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+      min-height: 148px;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: var(--primary-mid);
+      box-shadow: 0 12px 24px rgba(13, 59, 122, 0.1);
+    }
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .num-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      font-weight: 700;
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .tag {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-tint);
+      color: var(--ink-muted);
+      border: 1px solid var(--outline);
+    }
+    .tag.live {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      border-color: var(--amber-border);
+    }
+    .card h2 {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .card p {
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+      flex: 1;
+    }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--primary-ink);
+    }
+    .file-name {
+      font-family: ui-monospace, Consolas, monospace;
+      color: var(--ink-muted);
+      font-weight: 500;
+      font-size: 0.8rem;
+    }
+    .foot-note {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-utility">
+      <a class="ux-nav-link" href="../ux/fluxos.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4a2 2 0 0 1 2 2V14"/></svg>
+        Mapa de fluxos UX
+      </a>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+    </div>
+
+    <header class="hero">
+      <div class="brand">
+        <div class="logo-box" aria-hidden="true">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3V6z"/>
+            <path d="M8 12v-2m4 2V8m4 4V9" stroke="#fbbf24" stroke-width="2.2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Tradutor PJ — Protótipo Navegável</h1>
+          <p>Protótipo HTML estático das 11 telas do aplicativo Android (quadro 412 × 915 px, Material 3) com modo claro/escuro para aprovação visual e de UX.</p>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="01-login.html">
+          Iniciar fluxo (Tela 01)
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+        <a class="btn btn-tonal" href="11-claro-escuro.html">Comparar Claro × Escuro</a>
+      </div>
+    </header>
+
+    <div class="meta-strip">
+      <span class="pill"><strong>11 telas</strong> + índice navegável</span>
+      <span class="pill"><strong>Android retrato</strong> 412 × 915 px</span>
+      <span class="pill"><strong>Claro e Escuro</strong> sincronizados</span>
+      <span class="pill"><strong>100% offline</strong> sem CDN ou servidor</span>
+    </div>
+
+    <main class="grid">
+      <a class="card" href="01-login.html">
+        <div class="card-top">
+          <span class="num-badge">01</span>
+          <span class="tag">Entrada</span>
+        </div>
+        <h2>Login e Boas-vindas</h2>
+        <p>Apresentação do Tradutor PJ e acesso com conta ChatGPT; opção Gemini exibida como "em breve".</p>
+        <div class="card-footer">
+          <span class="file-name">01-login.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="02-biblioteca.html">
+        <div class="card-top">
+          <span class="num-badge">02</span>
+          <span class="tag">Início</span>
+        </div>
+        <h2>Biblioteca Offline</h2>
+        <p>Busca em tempo real, filtros e cartões salvos (Consórcio, SAC × Price, Capital de giro, Antecipação) com botão "Novo explicador".</p>
+        <div class="card-footer">
+          <span class="file-name">02-biblioteca.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="03-novo-pedido.html">
+        <div class="card-top">
+          <span class="num-badge">03</span>
+          <span class="tag">Pedido</span>
+        </div>
+        <h2>Novo Pedido (Voz ou Texto)</h2>
+        <p>Campo de texto, botão grande de microfone simulado e resumo transcrito dos números para conferir antes de gerar.</p>
+        <div class="card-footer">
+          <span class="file-name">03-novo-pedido.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="04-gerando.html">
+        <div class="card-top">
+          <span class="num-badge">04</span>
+          <span class="tag">Progresso</span>
+        </div>
+        <h2>Gerando Explicador</h2>
+        <p>Etapas animadas de busca de dados oficiais, cálculo e montagem visual com meta de até 1 minuto.</p>
+        <div class="card-footer">
+          <span class="file-name">04-gerando.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="05-rascunho-consorcio.html">
+        <div class="card-top">
+          <span class="num-badge">05</span>
+          <span class="tag live">Interativo ao vivo</span>
+        </div>
+        <h2>Rascunho — Consórcio</h2>
+        <p>Sliders de carta, prazo, taxa adm., fundo de reserva, divisão de cada real, simulação de lance e painel "Ver como calculei".</p>
+        <div class="card-footer">
+          <span class="file-name">05-rascunho-consorcio.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="06-rascunho-sac-price.html">
+        <div class="card-top">
+          <span class="num-badge">06</span>
+          <span class="tag live">Interativo ao vivo</span>
+        </div>
+        <h2>Rascunho — SAC × Price</h2>
+        <p>Comparativo lado a lado de parcela inicial, juros totais e curva animada de saldo devedor com memória de cálculo.</p>
+        <div class="card-footer">
+          <span class="file-name">06-rascunho-sac-price.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="07-apresentacao.html">
+        <div class="card-top">
+          <span class="num-badge">07</span>
+          <span class="tag live">Interativo ao vivo</span>
+        </div>
+        <h2>Modo Apresentação (Tela Cheia)</h2>
+        <p>Visão limpa para virar o celular ao cliente: sem botões de edição ou anotações, apenas o explicador e controles.</p>
+        <div class="card-footer">
+          <span class="file-name">07-apresentacao.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="08-compartilhar.html">
+        <div class="card-top">
+          <span class="num-badge">08</span>
+          <span class="tag">Exportação</span>
+        </div>
+        <h2>Compartilhar (PDF ou HTML)</h2>
+        <p>Seleção entre PDF (padrão) e HTML interativo, prévia do material e envio simulado para o WhatsApp.</p>
+        <div class="card-footer">
+          <span class="file-name">08-compartilhar.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="09-configuracoes.html">
+        <div class="card-top">
+          <span class="num-badge">09</span>
+          <span class="tag">Ajustes</span>
+        </div>
+        <h2>Configurações e Conta IA</h2>
+        <p>Status da conta ChatGPT conectada, seleção de provedor (Gemini em breve), preferências e sobre/versão.</p>
+        <div class="card-footer">
+          <span class="file-name">09-configuracoes.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="10-erros.html">
+        <div class="card-top">
+          <span class="num-badge">10</span>
+          <span class="tag">Resiliência</span>
+        </div>
+        <h2>Estados de Erro e Bloqueio</h2>
+        <p>Alternador entre sem internet (biblioteca offline intacta), cota da IA esgotada e bloqueio por CPF/CNPJ detectado.</p>
+        <div class="card-footer">
+          <span class="file-name">10-erros.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+
+      <a class="card" href="11-claro-escuro.html">
+        <div class="card-top">
+          <span class="num-badge">11</span>
+          <span class="tag live">Comparativo</span>
+        </div>
+        <h2>Comparativo Claro × Escuro</h2>
+        <p>Biblioteca e Consórcio lado a lado nos temas claro e escuro (412 × 915 px) para validar contraste e identidade.</p>
+        <div class="card-footer">
+          <span class="file-name">11-claro-escuro.html</span>
+          <span>Abrir tela →</span>
+        </div>
+      </a>
+    </main>
+
+    <p class="foot-note">Simulação educativa com valores hipotéticos. Dados fictícios e ilustrativos; nenhuma marca ou cor de instituição financeira real.</p>
+  </div>
+
+  <script>
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Modo claro</span>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Modo escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

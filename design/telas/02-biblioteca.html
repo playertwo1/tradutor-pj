@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 · Biblioteca — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --sky: #0284c7;
+      --sky-soft: #e0f2fe;
+      --sky-ink: #075985;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --toast-bg: #0f1f38;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --sky: #38bdf8;
+      --sky-soft: #10324d;
+      --sky-ink: #bae6fd;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --toast-bg: #233552;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .top-bar {
+      padding: 4px 16px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .top-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .mini-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+    }
+    .top-title h1 {
+      font-size: 1.24rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .top-title small {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+    .icon-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      transition: background-color 0.15s ease;
+    }
+    .icon-btn:hover { background: var(--primary-container); color: var(--primary-ink); }
+
+    .search-wrap {
+      padding: 0 16px 10px;
+      flex-shrink: 0;
+    }
+    .search-box {
+      min-height: 50px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.04);
+    }
+    .search-box:focus-within { border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(25, 84, 166, 0.14); }
+    .search-box input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 100%;
+      font-size: 0.95rem;
+      color: var(--ink);
+      font-family: inherit;
+    }
+    .search-box input::placeholder { color: var(--ink-muted); }
+
+    .chips-row {
+      display: flex;
+      gap: 8px;
+      padding: 0 16px 8px;
+      overflow-x: auto;
+      flex-shrink: 0;
+      scrollbar-width: none;
+    }
+    .chips-row::-webkit-scrollbar { display: none; }
+    .chip {
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      white-space: nowrap;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+    .chip.active {
+      background: var(--primary-container);
+      border-color: var(--primary-mid);
+      color: var(--primary-ink);
+    }
+
+    .cards-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2px 16px 128px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+      padding: 2px 4px;
+    }
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+    }
+
+    .exp-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 13px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(13, 59, 122, 0.05);
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .exp-card:hover { border-color: var(--primary-mid); }
+    .exp-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .exp-cat {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .exp-cat.amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .exp-cat.sky { background: var(--sky-soft); color: var(--sky-ink); }
+    .exp-date { font-size: 0.76rem; color: var(--ink-muted); font-weight: 500; }
+
+    .exp-title {
+      font-size: 1.04rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+    .exp-meta {
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .exp-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .btn-card {
+      flex: 1;
+      min-height: 48px;
+      border-radius: 14px;
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.86rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-card:hover { background: var(--primary-container); }
+    .btn-card.present {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-card.present:hover { background: var(--primary-mid); }
+    .btn-share-mini {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      text-decoration: none;
+      flex-shrink: 0;
+    }
+    .btn-share-mini:hover { background: var(--surface-variant); color: var(--primary-ink); }
+
+    .empty-msg {
+      display: none;
+      text-align: center;
+      padding: 36px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--outline);
+      border-radius: 22px;
+      color: var(--ink-muted);
+      font-size: 0.92rem;
+    }
+
+    .fab-wrap {
+      position: absolute;
+      bottom: 18px;
+      right: 0;
+      left: 0;
+      padding: 14px 18px 4px;
+      background: linear-gradient(to top, var(--bg-app) 46%, transparent 100%);
+      display: flex;
+      justify-content: flex-end;
+      pointer-events: none;
+    }
+    .fab-main {
+      pointer-events: auto;
+      min-height: 56px;
+      padding: 0 22px;
+      border-radius: 18px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.96rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 10px 24px rgba(13, 59, 122, 0.32);
+      transition: transform 0.16s ease, background-color 0.16s ease;
+    }
+    .fab-main:hover { background: var(--primary-mid); transform: translateY(-2px); }
+
+    .gesture-bar {
+      height: 20px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-app);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+
+    .toast {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      bottom: 96px;
+      background: var(--toast-bg);
+      color: #ffffff;
+      border: 1px solid var(--outline);
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-size: 0.84rem;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 10px 24px rgba(8, 16, 32, 0.38);
+      z-index: 10;
+    }
+    .toast a { color: #fde68a; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 02 de 10</span>
+    <a href="03-novo-pedido.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 02 - Biblioteca de explicadores">
+    <header class="status-bar">
+      <span>09:42</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="top-bar">
+      <div class="top-title">
+        <div class="mini-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3V6z"/>
+            <path d="M8 12v-2m4 2V8m4 4V9" stroke="#fbbf24" stroke-width="2.2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Biblioteca</h1>
+          <small>Pronto para abrir sem internet</small>
+        </div>
+      </div>
+      <a class="icon-btn" href="09-configuracoes.html" aria-label="Abrir configurações">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </a>
+    </div>
+
+    <div class="search-wrap">
+      <label class="search-box">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ink-muted);flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="searchInput" type="search" placeholder="Buscar cliente ou produto (ex.: Padaria)" aria-label="Buscar explicador salvo" />
+      </label>
+    </div>
+
+    <div class="chips-row" role="tablist" aria-label="Filtrar por categoria">
+      <button class="chip active" type="button" role="tab" aria-selected="true" data-filter="todos">Todos (4)</button>
+      <button class="chip" type="button" role="tab" aria-selected="false" data-filter="consorcio">Consórcio</button>
+      <button class="chip" type="button" role="tab" aria-selected="false" data-filter="credito">Crédito PJ</button>
+      <button class="chip" type="button" role="tab" aria-selected="false" data-filter="recebiveis">Recebíveis</button>
+    </div>
+
+    <main class="cards-scroll" id="cardsList">
+      <div class="section-head">
+        <span>Explicadores salvos</span>
+        <span class="offline-pill">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          4 offline
+        </span>
+      </div>
+
+      <article class="exp-card" data-cat="consorcio" data-text="consorcio padaria silva 200 mil 120 meses">
+        <div class="exp-top">
+          <span class="exp-cat">Consórcio</span>
+          <span class="exp-date">Hoje · Ilustrativo</span>
+        </div>
+        <h2 class="exp-title">Padaria Silva — Carta de R$ 200 mil</h2>
+        <p class="exp-meta">120 meses · Parcela ref. R$ 1.966,67 · Lance simulado 20%</p>
+        <div class="exp-actions">
+          <a class="btn-card" href="05-rascunho-consorcio.html">Editar / Reabrir</a>
+          <a class="btn-card present" href="07-apresentacao.html">Apresentar</a>
+          <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar Consórcio Padaria Silva">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </a>
+        </div>
+      </article>
+
+      <article class="exp-card" data-cat="credito" data-text="sac price marcenaria horizonte financiamento 200 mil 60 meses">
+        <div class="exp-top">
+          <span class="exp-cat amber">SAC × Price</span>
+          <span class="exp-date">Ontem · Ilustrativo</span>
+        </div>
+        <h2 class="exp-title">Marcenaria Horizonte — Comparativo SAC × Price</h2>
+        <p class="exp-meta">R$ 200 mil em 60 meses · Taxa 1,45% a.m. · Saldo devedor</p>
+        <div class="exp-actions">
+          <a class="btn-card" href="06-rascunho-sac-price.html">Editar / Reabrir</a>
+          <a class="btn-card present" href="06-rascunho-sac-price.html">Ver comparativo</a>
+          <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar SAC Price Marcenaria Horizonte">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </a>
+        </div>
+      </article>
+
+      <article class="exp-card" data-cat="credito" data-text="capital de giro oficina central 80 mil 24 meses">
+        <div class="exp-top">
+          <span class="exp-cat sky">Capital de giro</span>
+          <span class="exp-date">04/12 · Ilustrativo</span>
+        </div>
+        <h2 class="exp-title">Oficina Central — Fluxo de Capital de Giro</h2>
+        <p class="exp-meta">R$ 80 mil · 24 meses · Carência inicial de 60 dias</p>
+        <div class="exp-actions">
+          <button class="btn-card" type="button" onclick="showModeloToast('Capital de giro (modelo salvo)')">Abrir modelo</button>
+          <a class="btn-card present" href="06-rascunho-sac-price.html">Simular curva</a>
+          <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar Capital de giro">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </a>
+        </div>
+      </article>
+
+      <article class="exp-card" data-cat="recebiveis" data-text="antecipacao recebiveis mercado bom dia cartao duplicatas 45 mil">
+        <div class="exp-top">
+          <span class="exp-cat">Antecipação</span>
+          <span class="exp-date">01/12 · Ilustrativo</span>
+        </div>
+        <h2 class="exp-title">Mercado Bom Dia — Antecipação de Recebíveis</h2>
+        <p class="exp-meta">Lote de R$ 45 mil · Deságio proporcional por prazo médio</p>
+        <div class="exp-actions">
+          <button class="btn-card" type="button" onclick="showModeloToast('Antecipação (modelo salvo)')">Abrir modelo</button>
+          <a class="btn-card present" href="07-apresentacao.html">Apresentar</a>
+          <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar Antecipação">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </a>
+        </div>
+      </article>
+
+      <div class="empty-msg" id="emptyMsg">
+        Nenhum explicador encontrado para essa busca.<br />Crie um novo abaixo com voz ou texto.
+      </div>
+    </main>
+
+    <div class="toast" id="toast" role="status">
+      <span id="toastText">Modelo salvo offline.</span>
+      <a href="03-novo-pedido.html">Trocar cliente →</a>
+    </div>
+
+    <div class="fab-wrap">
+      <a class="fab-main" href="03-novo-pedido.html">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Novo explicador
+      </a>
+    </div>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const searchInput = document.getElementById('searchInput');
+    const chips = document.querySelectorAll('.chip');
+    const cards = document.querySelectorAll('.exp-card');
+    const emptyMsg = document.getElementById('emptyMsg');
+    let currentFilter = 'todos';
+
+    function applyFilter() {
+      const q = searchInput.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let visible = 0;
+      cards.forEach((card) => {
+        const matchCat = currentFilter === 'todos' || card.dataset.cat === currentFilter;
+        const matchText = !q || card.dataset.text.includes(q);
+        const show = matchCat && matchText;
+        card.style.display = show ? 'flex' : 'none';
+        if (show) visible++;
+      });
+      emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+    }
+
+    searchInput.addEventListener('input', applyFilter);
+    let toastTimer = null;
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        chips.forEach((c) => {
+          c.classList.remove('active');
+          c.setAttribute('aria-selected', 'false');
+        });
+        chip.classList.add('active');
+        chip.setAttribute('aria-selected', 'true');
+        currentFilter = chip.dataset.filter;
+        applyFilter();
+      });
+    });
+
+    function showModeloToast(label) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = label + ' · pronto offline.';
+      toast.style.display = 'flex';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 3500);
+    }
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

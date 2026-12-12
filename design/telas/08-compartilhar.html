@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>08 · Compartilhar — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --sky: #0284c7;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --divider: #edf2fa;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --active-tint: #f0f6ff;
+      --seg-bem: #0d3b7a;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --sky: #38bdf8;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --divider: #243652;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --active-tint: #1b2f4f;
+      --seg-bem: #3b82f6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .app-bar {
+      padding: 6px 14px 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .back-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .back-btn:hover { background: var(--surface-variant); }
+    .app-bar h1 { font-size: 1.18rem; font-weight: 800; }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .format-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .format-card {
+      background: var(--surface);
+      border: 2px solid var(--outline);
+      border-radius: 20px;
+      padding: 14px;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 112px;
+      transition: all 0.16s ease;
+    }
+    .format-card.active {
+      border-color: var(--primary-ink);
+      background: var(--active-tint);
+      box-shadow: 0 6px 16px rgba(13, 59, 122, 0.14);
+    }
+    .fmt-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--primary-ink);
+    }
+    .fmt-badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .fmt-badge.interactive {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+    }
+    .format-card strong { font-size: 0.96rem; color: var(--ink); }
+    .format-card span { font-size: 0.78rem; color: var(--ink-muted); line-height: 1.35; }
+
+    .preview-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 24px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+    .doc-mock {
+      background: var(--bg-app);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 6px 18px rgba(13, 59, 122, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .doc-banner {
+      background: var(--primary);
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .doc-banner small { display: block; font-size: 0.7rem; color: #dbeafe; }
+    .doc-banner strong { font-size: 0.96rem; }
+    .doc-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .doc-cell {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .doc-cell small { display: block; font-size: 0.7rem; color: var(--ink-muted); }
+    .doc-cell strong { font-size: 0.9rem; color: var(--primary-ink); }
+    .doc-bars {
+      height: 10px;
+      border-radius: 999px;
+      display: flex;
+      overflow: hidden;
+      gap: 2px;
+    }
+    .doc-foot {
+      font-size: 0.68rem;
+      color: var(--ink-muted);
+      border-top: 1px solid var(--divider);
+      padding-top: 8px;
+      line-height: 1.35;
+    }
+
+    .toggle-row {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 58px;
+    }
+    .toggle-row span { font-size: 0.88rem; font-weight: 600; color: var(--ink); }
+    .toggle-row small { display: block; font-size: 0.76rem; color: var(--ink-muted); }
+    .switch {
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--primary);
+      border: none;
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.16s ease;
+    }
+    .switch.off { background: var(--outline); }
+    .switch.off::after { transform: translateX(-20px); }
+
+    .bottom-cta {
+      padding: 12px 16px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--outline);
+      flex-shrink: 0;
+    }
+    .btn-primary {
+      width: 100%;
+      min-height: 54px;
+      border-radius: 999px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 0.98rem;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      box-shadow: 0 8px 18px rgba(13, 59, 122, 0.24);
+    }
+    .btn-primary:hover { background: var(--primary-mid); }
+
+    .share-sheet {
+      position: absolute;
+      inset: auto 0 0 0;
+      background: var(--surface);
+      border-top-left-radius: 26px;
+      border-top-right-radius: 26px;
+      padding: 20px 18px 26px;
+      box-shadow: 0 -14px 36px rgba(15, 31, 56, 0.24);
+      border-top: 1px solid var(--outline);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 20;
+    }
+    .share-sheet h3 { font-size: 1.02rem; color: var(--ink); }
+    .share-sheet p { font-size: 0.86rem; color: var(--ink-muted); line-height: 1.45; }
+    .sheet-btn {
+      min-height: 50px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sheet-close {
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 08 de 10</span>
+    <a href="09-configuracoes.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 08 - Compartilhar explicador">
+    <header class="status-bar">
+      <span>09:46</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="app-bar">
+      <a class="back-btn" href="02-biblioteca.html" aria-label="Voltar para biblioteca">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+      </a>
+      <h1>Compartilhar</h1>
+    </div>
+
+    <main class="content">
+      <section aria-label="Escolha o formato">
+        <div class="format-grid">
+          <button class="format-card active" type="button" data-fmt="pdf" aria-pressed="true">
+            <div class="fmt-top">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span class="fmt-badge">Padrão</span>
+            </div>
+            <strong>PDF</strong>
+            <span>Leitura direta no WhatsApp em qualquer celular.</span>
+          </button>
+
+          <button class="format-card" type="button" data-fmt="html" aria-pressed="false">
+            <div class="fmt-top">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span class="fmt-badge interactive">Interativo</span>
+            </div>
+            <strong>HTML</strong>
+            <span>Arquivo único para o cliente mexer nos sliders.</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="preview-card" aria-label="Prévia do arquivo">
+        <div class="preview-head">
+          <span>Prévia do envio</span>
+          <span id="fmtFile">padaria-silva-consorcio.pdf</span>
+        </div>
+
+        <div class="doc-mock">
+          <div class="doc-banner">
+            <small>Tradutor PJ · Simulação ilustrativa</small>
+            <strong>Consórcio — Padaria Silva</strong>
+          </div>
+
+          <div class="doc-metrics">
+            <div class="doc-cell">
+              <small>Carta / Prazo</small>
+              <strong>R$ 200 mil · 120m</strong>
+            </div>
+            <div class="doc-cell">
+              <small>Parcela estimada</small>
+              <strong>R$ 1.966,67</strong>
+            </div>
+          </div>
+
+          <div class="doc-bars" aria-hidden="true">
+            <div style="width:84.7%;background:var(--seg-bem)"></div>
+            <div style="width:13.6%;background:var(--amber)"></div>
+            <div style="width:1.7%;background:var(--sky)"></div>
+          </div>
+
+          <div class="doc-foot" id="docExtra">
+            Inclui memória de cálculo e referência BCB.<br>
+            Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.
+          </div>
+        </div>
+      </section>
+
+      <div class="toggle-row">
+        <div>
+          <span>Incluir memória de cálculo e fontes</span>
+          <small>Exibe fórmulas e referência BCB no rodapé</small>
+        </div>
+        <button class="switch" id="memSwitch" type="button" role="switch" aria-checked="true" aria-label="Incluir memória de cálculo"></button>
+      </div>
+    </main>
+
+    <div class="bottom-cta">
+      <button class="btn-primary" id="sendBtn" type="button">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        Enviar por WhatsApp
+      </button>
+    </div>
+
+    <div class="share-sheet" id="shareSheet" role="dialog" aria-label="Confirmação de envio">
+      <h3 id="sheetTitle">Arquivo PDF pronto para o WhatsApp</h3>
+      <p id="sheetDesc">O compartilhamento nativo do Android será aberto com o arquivo <strong>padaria-silva-consorcio.pdf</strong> anexado.</p>
+      <a class="sheet-btn" href="02-biblioteca.html">Voltar para a biblioteca</a>
+      <button class="sheet-close" id="closeShare" type="button">Fechar prévia</button>
+    </div>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    let currentFmt = 'pdf';
+    const fmtFile = document.getElementById('fmtFile');
+    const memSwitch = document.getElementById('memSwitch');
+    const docExtra = document.getElementById('docExtra');
+    const shareSheet = document.getElementById('shareSheet');
+
+    document.querySelectorAll('.format-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.format-card').forEach((c) => {
+          c.classList.remove('active');
+          c.setAttribute('aria-pressed', 'false');
+        });
+        card.classList.add('active');
+        card.setAttribute('aria-pressed', 'true');
+        currentFmt = card.dataset.fmt;
+        fmtFile.textContent = currentFmt === 'pdf' ? 'padaria-silva-consorcio.pdf' : 'padaria-silva-consorcio.html';
+      });
+    });
+
+    memSwitch.addEventListener('click', () => {
+      const isOff = memSwitch.classList.toggle('off');
+      memSwitch.setAttribute('aria-checked', String(!isOff));
+      docExtra.innerHTML = (isOff ? '' : 'Inclui memória de cálculo e referência BCB.<br>') +
+        'Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.';
+    });
+
+    const sendBtn = document.getElementById('sendBtn');
+    sendBtn.addEventListener('click', () => {
+      const file = currentFmt === 'pdf' ? 'padaria-silva-consorcio.pdf' : 'padaria-silva-consorcio.html';
+      document.getElementById('sheetTitle').textContent = `Arquivo ${currentFmt.toUpperCase()} pronto para o WhatsApp`;
+      document.getElementById('sheetDesc').innerHTML = `A folha de compartilhamento do Android abrirá com <strong>${file}</strong> pronto para envio.`;
+      shareSheet.style.display = 'flex';
+      shareSheet.querySelector('a').focus();
+    });
+
+    document.getElementById('closeShare').addEventListener('click', () => {
+      shareSheet.style.display = 'none';
+      sendBtn.focus();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && shareSheet.style.display === 'flex') {
+        shareSheet.style.display = 'none';
+        sendBtn.focus();
+      }
+    });
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

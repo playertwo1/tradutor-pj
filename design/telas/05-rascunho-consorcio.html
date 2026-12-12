@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 · Rascunho Consórcio — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --sky: #0284c7;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --divider: #edf2fa;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --hero-grad: linear-gradient(145deg, #0d3b7a 0%, #174f9e 100%);
+      --seg-bem: #0d3b7a;
+      --slider-track: #dce8fb;
+      --slider-thumb: #0d3b7a;
+      --slider-thumb-border: #ffffff;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --sky: #38bdf8;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --divider: #243652;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --hero-grad: linear-gradient(145deg, #103266 0%, #194b96 100%);
+      --seg-bem: #3b82f6;
+      --slider-track: #294269;
+      --slider-thumb: #60a5fa;
+      --slider-thumb-border: #0f1726;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .status-bar {
+      height: 30px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .app-bar {
+      padding: 4px 12px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .app-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .icon-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .icon-btn:hover { background: var(--surface-variant); }
+    .draft-pill {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .kpi-hero {
+      background: var(--hero-grad);
+      border-radius: 24px;
+      padding: 18px;
+      color: #ffffff;
+      box-shadow: 0 10px 22px rgba(13, 59, 122, 0.2);
+    }
+    .kpi-client {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #cfe0fc;
+      margin-bottom: 4px;
+    }
+    .kpi-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .kpi-box {
+      background: rgba(255, 255, 255, 0.13);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 16px;
+      padding: 10px 12px;
+    }
+    .kpi-box small {
+      display: block;
+      font-size: 0.72rem;
+      color: #dbeafe;
+      margin-bottom: 2px;
+    }
+    .kpi-box strong {
+      font-size: 1.24rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-title {
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+    }
+    .slider-head span { color: var(--ink-muted); font-weight: 600; }
+    .slider-head strong {
+      color: var(--primary-ink);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.92rem;
+    }
+    .slider-wrap {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--slider-track);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    .slider-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .stacked-bar {
+      height: 18px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--surface-variant);
+      gap: 2px;
+    }
+    .seg {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+    .seg-bem { background: var(--seg-bem); }
+    .seg-adm { background: var(--amber); }
+    .seg-fr { background: var(--sky); }
+
+    .breakdown-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .bd-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .bd-right { text-align: right; }
+    .bd-right strong { color: var(--ink); display: block; font-size: 0.86rem; }
+    .bd-right small { color: var(--ink-muted); font-size: 0.74rem; }
+
+    .seg-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--surface-variant);
+      padding: 4px;
+      border-radius: 14px;
+      gap: 4px;
+    }
+    .seg-btn {
+      min-height: 48px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 700;
+      font-size: 0.82rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--primary-ink);
+      box-shadow: 0 2px 6px rgba(13, 59, 122, 0.14);
+    }
+    .lance-result {
+      background: var(--bg-app);
+      border-radius: 16px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lance-result small { display: block; font-size: 0.72rem; color: var(--ink-muted); font-weight: 600; }
+    .lance-result strong { font-size: 0.98rem; color: var(--primary-ink); }
+
+    .calc-details {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+    .calc-summary {
+      min-height: 50px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--primary-ink);
+      cursor: pointer;
+      list-style: none;
+    }
+    .calc-summary::-webkit-details-marker { display: none; }
+    .calc-body {
+      padding: 0 16px 14px;
+      border-top: 1px solid var(--divider);
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 12px;
+    }
+    .formula-box {
+      background: var(--bg-app);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+
+    .disclaimer {
+      font-size: 0.73rem;
+      line-height: 1.38;
+      color: var(--ink-muted);
+      background: var(--surface-variant);
+      border-radius: 12px;
+      padding: 9px 12px;
+      text-align: center;
+    }
+
+    .action-bar {
+      padding: 10px 14px 8px;
+      background: var(--surface);
+      border-top: 1px solid var(--outline);
+      display: flex;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .btn-outline {
+      flex: 1;
+      min-height: 50px;
+      border-radius: 999px;
+      border: 1.5px solid var(--outline);
+      background: var(--surface);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-approve {
+      flex: 1.25;
+      min-height: 50px;
+      border-radius: 999px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.92rem;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 6px 14px rgba(13, 59, 122, 0.22);
+    }
+    .btn-approve:hover { background: var(--primary-mid); }
+
+    .approve-sheet {
+      position: absolute;
+      inset: auto 0 0 0;
+      background: var(--surface);
+      border-top-left-radius: 26px;
+      border-top-right-radius: 26px;
+      padding: 18px 18px 26px;
+      box-shadow: 0 -14px 36px rgba(15, 31, 56, 0.22);
+      border-top: 1px solid var(--outline);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 20;
+    }
+    .approve-sheet h3 { font-size: 1.02rem; color: var(--ink); }
+    .approve-sheet p { font-size: 0.85rem; color: var(--ink-muted); }
+    .sheet-btn {
+      min-height: 50px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .sheet-btn.primary { background: var(--primary); color: #ffffff; }
+    .sheet-btn.tonal { background: var(--primary-container); color: var(--primary-ink); }
+    .sheet-close {
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 05 de 10</span>
+    <a href="06-rascunho-sac-price.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 05 - Rascunho Consórcio">
+    <header class="status-bar">
+      <span>09:44</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="app-bar">
+      <div class="app-bar-left">
+        <a class="icon-btn" href="02-biblioteca.html" aria-label="Voltar para biblioteca">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+        </a>
+        <strong style="font-size:1.05rem;">Consórcio</strong>
+      </div>
+      <span class="draft-pill">Rascunho · Revisar</span>
+    </div>
+
+    <main class="scroll-area">
+      <section class="kpi-hero">
+        <div class="kpi-client">Padaria Silva · Dados ilustrativos</div>
+        <div class="kpi-title">Simulador de Consórcio PJ</div>
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <small>Parcela mensal estimada</small>
+            <strong id="kpiParcela">R$ 1.966,67</strong>
+          </div>
+          <div class="kpi-box">
+            <small>Total pago ao final</small>
+            <strong id="kpiTotal">R$ 236.000</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Controles da simulação">
+        <div class="card-title">Ajuste os parâmetros ao vivo</div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>Carta de crédito</span>
+            <strong id="valCarta">R$ 200.000</strong>
+          </div>
+          <div class="slider-wrap">
+            <input id="slCarta" type="range" min="50000" max="1000000" step="10000" value="200000" aria-label="Carta de crédito" />
+          </div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>Prazo</span>
+            <strong id="valPrazo">120 meses</strong>
+          </div>
+          <div class="slider-wrap">
+            <input id="slPrazo" type="range" min="24" max="180" step="6" value="120" aria-label="Prazo em meses" />
+          </div>
+        </div>
+
+        <div class="slider-grid-2">
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Taxa adm.</span>
+              <strong id="valAdm">16,0%</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slAdm" type="range" min="8" max="24" step="0.5" value="16" aria-label="Taxa de administração total" />
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Fundo reserva</span>
+              <strong id="valFr">2,0%</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slFr" type="range" min="0" max="5" step="0.5" value="2" aria-label="Fundo de reserva" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Para onde vai cada real da parcela">
+        <div class="card-title">
+          <span>Para onde vai cada R$ 1,00</span>
+          <span style="font-size:0.74rem;color:var(--ink-muted);font-weight:600;">Composição</span>
+        </div>
+
+        <div class="stacked-bar" aria-hidden="true">
+          <div class="seg seg-bem" id="barBem" style="width:84.7%"></div>
+          <div class="seg seg-adm" id="barAdm" style="width:13.6%"></div>
+          <div class="seg seg-fr" id="barFr" style="width:1.7%"></div>
+        </div>
+
+        <div class="breakdown-list">
+          <div class="bd-row">
+            <div class="bd-left"><span class="dot" style="background:var(--seg-bem)"></span>Fundo comum (carta)</div>
+            <div class="bd-right"><strong id="rsBem">R$ 1.666,67</strong><small id="centBem">R$ 0,85 por real</small></div>
+          </div>
+          <div class="bd-row">
+            <div class="bd-left"><span class="dot" style="background:var(--amber)"></span>Taxa de administração</div>
+            <div class="bd-right"><strong id="rsAdm">R$ 266,67</strong><small id="centAdm">R$ 0,14 por real</small></div>
+          </div>
+          <div class="bd-row">
+            <div class="bd-left"><span class="dot" style="background:var(--sky)"></span>Fundo de reserva</div>
+            <div class="bd-right"><strong id="rsFr">R$ 33,33</strong><small id="centFr">R$ 0,02 por real</small></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Simulação de lance">
+        <div class="card-title">
+          <span>Simulação de lance</span>
+          <strong id="valLancePct" style="color:var(--amber);">20% (R$ 40.000)</strong>
+        </div>
+
+        <div class="slider-wrap">
+          <input id="slLance" type="range" min="0" max="50" step="5" value="20" aria-label="Percentual de lance sobre a carta" />
+        </div>
+
+        <div class="seg-toggle" role="tablist" aria-label="Efeito do lance">
+          <button class="seg-btn active" type="button" role="tab" aria-selected="true" data-mode="prazo">Reduzir prazo</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false" data-mode="parcela">Reduzir parcela</button>
+        </div>
+
+        <div class="lance-result">
+          <div>
+            <small>Saldo após lance</small>
+            <strong id="lanceSaldo">R$ 196.000</strong>
+          </div>
+          <div>
+            <small id="lanceEffectLabel">Novo prazo estimado</small>
+            <strong id="lanceEffectVal">100 meses</strong>
+          </div>
+        </div>
+      </section>
+
+      <details class="calc-details">
+        <summary class="calc-summary">
+          <span>Ver como calculei e fontes</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="calc-body">
+          <div class="formula-box" id="formulaMem">
+            parcela = (carta × (1 + taxa_adm + fundo_reserva)) / prazo
+          </div>
+          <p id="fonteText"><strong>Fontes ilustrativas:</strong> BCB — Panorama do Sistema de Consórcios (taxas médias de referência, base 2026) e regra de diluição linear sobre o prazo contratado.</p>
+        </div>
+      </details>
+
+      <footer class="disclaimer">
+        Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.
+      </footer>
+    </main>
+
+    <div class="action-bar">
+      <a class="btn-outline" href="03-novo-pedido.html">Ajustar pedido</a>
+      <button class="btn-approve" id="approveBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Aprovar
+      </button>
+    </div>
+
+    <div class="approve-sheet" id="approveSheet" role="dialog" aria-label="Explicador aprovado">
+      <h3>Explicador aprovado e salvo offline!</h3>
+      <p>Escolha como deseja usar este material com a Padaria Silva.</p>
+      <a class="sheet-btn primary" href="07-apresentacao.html">Abrir em Apresentação (tela cheia)</a>
+      <a class="sheet-btn tonal" href="08-compartilhar.html">Compartilhar PDF / HTML</a>
+      <button class="sheet-close" id="closeSheet" type="button">Continuar revisando</button>
+    </div>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const slCarta = document.getElementById('slCarta');
+    const slPrazo = document.getElementById('slPrazo');
+    const slAdm = document.getElementById('slAdm');
+    const slFr = document.getElementById('slFr');
+    const slLance = document.getElementById('slLance');
+
+    let lanceMode = 'prazo';
+    const fmtBRL = (v, dec = 2) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+    function update() {
+      const carta = Number(slCarta.value);
+      const prazo = Number(slPrazo.value);
+      const taxaAdm = Number(slAdm.value) / 100;
+      const fundoRes = Number(slFr.value) / 100;
+      const lancePct = Number(slLance.value) / 100;
+
+      const fator = 1 + taxaAdm + fundoRes;
+      const totalPago = carta * fator;
+      const parcela = totalPago / prazo;
+
+      const partBem = carta / prazo;
+      const partAdm = (carta * taxaAdm) / prazo;
+      const partFr = (carta * fundoRes) / prazo;
+
+      document.getElementById('valCarta').textContent = fmtBRL(carta, 0);
+      document.getElementById('valPrazo').textContent = `${prazo} meses`;
+      document.getElementById('valAdm').textContent = `${(taxaAdm * 100).toFixed(1).replace('.', ',')}%`;
+      document.getElementById('valFr').textContent = `${(fundoRes * 100).toFixed(1).replace('.', ',')}%`;
+
+      slCarta.setAttribute('aria-valuetext', fmtBRL(carta, 0));
+      slPrazo.setAttribute('aria-valuetext', `${prazo} meses`);
+      slAdm.setAttribute('aria-valuetext', `${(taxaAdm * 100).toFixed(1).replace('.', ',')}%`);
+      slFr.setAttribute('aria-valuetext', `${(fundoRes * 100).toFixed(1).replace('.', ',')}%`);
+      slLance.setAttribute('aria-valuetext', `${Math.round(lancePct * 100)} por cento`);
+
+      document.getElementById('kpiParcela').textContent = fmtBRL(parcela, 2);
+      document.getElementById('kpiTotal').textContent = fmtBRL(totalPago, 0);
+
+      const pctBem = (1 / fator) * 100;
+      const pctAdm = (taxaAdm / fator) * 100;
+      const pctFr = (fundoRes / fator) * 100;
+
+      document.getElementById('barBem').style.width = `${pctBem.toFixed(1)}%`;
+      document.getElementById('barAdm').style.width = `${pctAdm.toFixed(1)}%`;
+      document.getElementById('barFr').style.width = `${pctFr.toFixed(1)}%`;
+
+      document.getElementById('rsBem').textContent = fmtBRL(partBem, 2);
+      document.getElementById('rsAdm').textContent = fmtBRL(partAdm, 2);
+      document.getElementById('rsFr').textContent = fmtBRL(partFr, 2);
+
+      document.getElementById('centBem').textContent = `${fmtBRL(1 / fator, 2)} por real`;
+      document.getElementById('centAdm').textContent = `${fmtBRL(taxaAdm / fator, 2)} por real`;
+      document.getElementById('centFr').textContent = `${fmtBRL(fundoRes / fator, 2)} por real`;
+
+      const lanceVal = carta * lancePct;
+      const saldoAposLance = Math.max(0, totalPago - lanceVal);
+      document.getElementById('valLancePct').textContent = `${Math.round(lancePct * 100)}% (${fmtBRL(lanceVal, 0)})`;
+      document.getElementById('lanceSaldo').textContent = fmtBRL(saldoAposLance, 0);
+
+      if (lanceMode === 'prazo') {
+        const novoPrazo = Math.max(1, Math.round(saldoAposLance / parcela));
+        document.getElementById('lanceEffectLabel').textContent = 'Novo prazo estimado';
+        document.getElementById('lanceEffectVal').textContent = `${novoPrazo} meses`;
+      } else {
+        const novaParcela = saldoAposLance / prazo;
+        document.getElementById('lanceEffectLabel').textContent = 'Nova parcela estimada';
+        document.getElementById('lanceEffectVal').textContent = fmtBRL(novaParcela, 2);
+      }
+
+      document.getElementById('formulaMem').innerHTML =
+        `parcela = (${fmtBRL(carta, 0)} × (1 + ${(taxaAdm * 100).toFixed(1)}% + ${(fundoRes * 100).toFixed(1)}%)) / ${prazo}<br>` +
+        `parcela = ${fmtBRL(totalPago, 0)} / ${prazo} = <strong>${fmtBRL(parcela, 2)}</strong>`;
+    }
+
+    [slCarta, slPrazo, slAdm, slFr, slLance].forEach((el) => el.addEventListener('input', update));
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn').forEach((b) => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        lanceMode = btn.dataset.mode;
+        update();
+      });
+    });
+
+    const sheet = document.getElementById('approveSheet');
+    const approveBtn = document.getElementById('approveBtn');
+    approveBtn.addEventListener('click', () => {
+      sheet.style.display = 'flex';
+      sheet.querySelector('a').focus();
+    });
+    document.getElementById('closeSheet').addEventListener('click', () => {
+      sheet.style.display = 'none';
+      approveBtn.focus();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sheet.style.display === 'flex') {
+        sheet.style.display = 'none';
+        approveBtn.focus();
+      }
+    });
+
+    update();
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

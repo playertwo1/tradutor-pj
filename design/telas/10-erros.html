@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10 · Estados de Erro e Bloqueio — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --coral: #c2410c;
+      --coral-soft: #ffedd5;
+      --coral-ink: #c2410c;
+      --coral-border: #fdba74;
+      --code-bg: rgba(255, 255, 255, 0.75);
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --active-tint: #eff5ff;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --coral: #fb923c;
+      --coral-soft: #3d1e14;
+      --coral-ink: #fed7aa;
+      --coral-border: #9a3412;
+      --code-bg: rgba(15, 23, 38, 0.65);
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --active-tint: #1b2f4f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .app-bar {
+      padding: 6px 14px 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .back-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .back-btn:hover { background: var(--surface-variant); }
+    .app-bar h1 { font-size: 1.16rem; font-weight: 800; }
+
+    .state-tabs {
+      padding: 0 16px 12px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      min-height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-weight: 700;
+      font-size: 0.78rem;
+      cursor: pointer;
+      font-family: inherit;
+      padding: 4px 6px;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .state-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .state-panel.active { display: flex; }
+
+    .hero-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 24px;
+      padding: 22px 18px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .icon-badge {
+      width: 68px;
+      height: 68px;
+      border-radius: 22px;
+      display: grid;
+      place-items: center;
+    }
+    .icon-badge.blue { background: var(--primary-container); color: var(--primary-ink); }
+    .icon-badge.amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .icon-badge.coral { background: var(--coral-soft); color: var(--coral-ink); }
+
+    .hero-card h2 { font-size: 1.2rem; font-weight: 800; color: var(--ink); }
+    .hero-card p { font-size: 0.9rem; color: var(--ink-muted); line-height: 1.48; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h3 { font-size: 0.92rem; font-weight: 800; color: var(--ink); }
+
+    .saved-item {
+      min-height: 54px;
+      border-radius: 14px;
+      background: var(--bg-app);
+      border: 1px solid var(--outline);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-decoration: none;
+      color: var(--ink);
+    }
+    .saved-item:hover { border-color: var(--primary-mid); background: var(--active-tint); }
+    .saved-item strong { display: block; font-size: 0.88rem; }
+    .saved-item small { font-size: 0.76rem; color: var(--ink-muted); }
+    .saved-item span { color: var(--primary-ink); font-weight: 700; font-size: 0.84rem; }
+
+    .masked-snippet {
+      background: var(--coral-soft);
+      border: 1px solid var(--coral-border);
+      color: var(--coral-ink);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .masked-code {
+      font-family: ui-monospace, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .btn-primary {
+      min-height: 52px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.94rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-primary:hover { background: var(--primary-mid); }
+    .btn-tonal {
+      min-height: 50px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-app);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 10 de 10</span>
+    <a href="11-claro-escuro.html">Comparativo →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 10 - Estados de erro e bloqueio">
+    <header class="status-bar">
+      <span>09:48</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="app-bar">
+      <a class="back-btn" href="02-biblioteca.html" aria-label="Voltar para biblioteca">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+      </a>
+      <h1>Estados de atenção</h1>
+    </div>
+
+    <div class="state-tabs" role="tablist" aria-label="Alternar estado de erro">
+      <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-state="offline">Sem internet</button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-state="cota">Cota da IA</button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-state="cpf">CPF / CNPJ</button>
+    </div>
+
+    <main class="content">
+      <!-- Estado 1: Sem internet -->
+      <section class="state-panel active" id="panel-offline">
+        <div class="hero-card">
+          <div class="icon-badge blue" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+          </div>
+          <h2>Sem conexão com a internet</h2>
+          <p>Para criar um explicador novo precisamos de rede, mas todos os materiais aprovados continuam funcionando offline.</p>
+        </div>
+
+        <div class="card">
+          <h3>Disponíveis offline agora</h3>
+          <a class="saved-item" href="07-apresentacao.html">
+            <div>
+              <strong>Consórcio — Padaria Silva</strong>
+              <small>R$ 200 mil · 120 meses</small>
+            </div>
+            <span>Abrir →</span>
+          </a>
+          <a class="saved-item" href="06-rascunho-sac-price.html">
+            <div>
+              <strong>SAC × Price — Marcenaria Horizonte</strong>
+              <small>R$ 200 mil · 60 meses</small>
+            </div>
+            <span>Abrir →</span>
+          </a>
+        </div>
+
+        <a class="btn-primary" href="03-novo-pedido.html">Tentar novamente</a>
+      </section>
+
+      <!-- Estado 2: Cota da IA esgotada -->
+      <section class="state-panel" id="panel-cota">
+        <div class="hero-card">
+          <div class="icon-badge amber" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <h2>Cota do ChatGPT esgotada</h2>
+          <p>Sua conta conectada atingiu o limite temporário de uso. Você pode trocar para outro provedor quando disponível ou usar sua biblioteca offline.</p>
+        </div>
+
+        <div class="card">
+          <h3>O que fazer agora</h3>
+          <a class="btn-primary" href="09-configuracoes.html">Trocar conta ou provedor</a>
+          <a class="btn-tonal" href="02-biblioteca.html">Abrir biblioteca offline</a>
+        </div>
+      </section>
+
+      <!-- Estado 3: CPF/CNPJ detectado -->
+      <section class="state-panel" id="panel-cpf">
+        <div class="hero-card">
+          <div class="icon-badge coral" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          </div>
+          <h2>CPF ou CNPJ detectado no pedido</h2>
+          <p>Por segurança, o aplicativo bloqueou o envio antes de sair do aparelho. Use apenas o nome fantasia ou valores ilustrativos.</p>
+        </div>
+
+        <div class="masked-snippet">
+          Trecho bloqueado localmente:<br>
+          <span class="masked-code">"Simular crédito para empresa ••.•••.•••/••••-••"</span>
+        </div>
+
+        <a class="btn-primary" href="03-novo-pedido.html">Remover dado e editar pedido</a>
+        <a class="btn-tonal" href="02-biblioteca.html">Voltar para biblioteca</a>
+      </section>
+    </main>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab-btn');
+    const panels = document.querySelectorAll('.state-panel');
+
+    function setState(name) {
+      tabs.forEach((t) => {
+        const active = t.dataset.state === name;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      panels.forEach((p) => p.classList.toggle('active', p.id === `panel-${name}`));
+    }
+
+    tabs.forEach((t) => t.addEventListener('click', () => setState(t.dataset.state)));
+
+    const params = new URLSearchParams(window.location.search);
+    const est = params.get('estado');
+    if (est === 'offline' || est === 'cota' || est === 'cpf') {
+      setState(est);
+    }
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

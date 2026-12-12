@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 · Gerando Explicador — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --active-tint: #f0f6ff;
+      --done-border: #bfdbfe;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --active-tint: #1b2f4f;
+      --done-border: #2c4e82;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .content {
+      flex: 1;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .top-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .eta-pill {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .cancel-link {
+      min-height: 48px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      color: var(--ink-muted);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border-radius: 12px;
+    }
+    .cancel-link:hover { background: var(--surface-variant); color: var(--primary-ink); }
+
+    .pulse-hero {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 28px;
+      padding: 26px 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 8px 20px rgba(13, 59, 122, 0.06);
+    }
+    .orb {
+      width: 78px;
+      height: 78px;
+      border-radius: 24px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      display: grid;
+      place-items: center;
+      position: relative;
+      animation: floatOrb 2.4s ease-in-out infinite;
+    }
+    @keyframes floatOrb {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+    .pulse-hero h1 {
+      font-size: 1.32rem;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .pulse-hero p {
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+      max-width: 300px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: var(--surface-variant);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 34%;
+      background: linear-gradient(90deg, var(--primary) 0%, var(--primary-mid) 100%);
+      border-radius: 999px;
+      transition: width 0.55s ease;
+    }
+
+    .steps-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .step-item {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: border-color 0.25s ease, background-color 0.25s ease;
+    }
+    .step-item.active {
+      border-color: var(--primary-mid);
+      background: var(--active-tint);
+    }
+    .step-item.done {
+      border-color: var(--done-border);
+    }
+    .step-dot {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: var(--surface-variant);
+      color: var(--ink-muted);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.86rem;
+      flex-shrink: 0;
+    }
+    .step-item.active .step-dot {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+    }
+    .step-item.done .step-dot {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .step-copy strong {
+      display: block;
+      font-size: 0.92rem;
+      color: var(--ink);
+    }
+    .step-copy span {
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+    }
+
+    .actions-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn-primary {
+      min-height: 52px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.98rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 8px 18px rgba(13, 59, 122, 0.22);
+    }
+    .btn-primary:hover { background: var(--primary-mid); }
+    .btn-secondary {
+      min-height: 48px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .gesture-bar {
+      height: 20px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 04 de 10</span>
+    <a href="05-rascunho-consorcio.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 04 - Gerando explicador">
+    <header class="status-bar">
+      <span>09:43</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="top-meta">
+        <span class="eta-pill">Meta: até 1 min</span>
+        <a class="cancel-link" href="03-novo-pedido.html">Cancelar</a>
+      </div>
+
+      <section class="pulse-hero">
+        <div class="orb" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6" stroke="var(--amber)" stroke-width="2.4"/></svg>
+        </div>
+        <h1 id="genTitle">Montando seu explicador...</h1>
+        <p id="genSubtitle">Pedido: Consórcio de R$ 200 mil em 120 meses — Padaria Silva</p>
+        <div class="progress-track" id="progressBar" role="progressbar" aria-label="Progresso da geração" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </section>
+
+      <section class="steps-list" aria-label="Etapas de processamento">
+        <div class="step-item done" id="step1">
+          <div class="step-dot">✓</div>
+          <div class="step-copy">
+            <strong>1. Buscando dados oficiais</strong>
+            <span>Referências BCB e séries históricas ilustrativas</span>
+          </div>
+        </div>
+
+        <div class="step-item active" id="step2">
+          <div class="step-dot">2</div>
+          <div class="step-copy">
+            <strong>2. Calculando parcelas e cenários</strong>
+            <span>Parcela mensal, decomposição e lance</span>
+          </div>
+        </div>
+
+        <div class="step-item" id="step3">
+          <div class="step-dot">3</div>
+          <div class="step-copy">
+            <strong>3. Montando visual interativo</strong>
+            <span>Sliders ao vivo, gráficos e memória de cálculo</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions-col">
+        <a class="btn-primary" id="openDraftBtn" href="05-rascunho-consorcio.html">
+          Abrir rascunho para conferência
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+        <a class="btn-secondary" href="10-erros.html?estado=cota">Simular falha de cota da IA</a>
+      </div>
+    </main>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const tipo = params.get('tipo');
+    const openDraftBtn = document.getElementById('openDraftBtn');
+    const genSubtitle = document.getElementById('genSubtitle');
+
+    if (tipo === 'sac') {
+      genSubtitle.textContent = 'Pedido: Comparativo SAC × Price de R$ 200 mil — Marcenaria Horizonte';
+      openDraftBtn.href = '06-rascunho-sac-price.html';
+    }
+
+    const fill = document.getElementById('progressFill');
+    const progressBar = document.getElementById('progressBar');
+    const step2 = document.getElementById('step2');
+    const step3 = document.getElementById('step3');
+    const genTitle = document.getElementById('genTitle');
+
+    setTimeout(() => {
+      fill.style.width = '72%';
+      progressBar.setAttribute('aria-valuenow', '72');
+      step2.classList.remove('active');
+      step2.classList.add('done');
+      step2.querySelector('.step-dot').textContent = '✓';
+      step3.classList.add('active');
+    }, 900);
+
+    setTimeout(() => {
+      fill.style.width = '100%';
+      progressBar.setAttribute('aria-valuenow', '100');
+      step3.classList.remove('active');
+      step3.classList.add('done');
+      step3.querySelector('.step-dot').textContent = '✓';
+      genTitle.textContent = 'Rascunho pronto!';
+    }, 1800);
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

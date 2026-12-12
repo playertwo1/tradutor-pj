@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>07 · Modo Apresentação — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --sky: #0284c7;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --hero-grad: linear-gradient(145deg, #0d3b7a 0%, #174f9e 100%);
+      --seg-bem: #0d3b7a;
+      --chart-grid: #e2e8f0;
+      --chart-axis: #cbd7e8;
+      --chart-sac: #0d3b7a;
+      --chart-price: #d97706;
+      --slider-track: #dce8fb;
+      --slider-thumb: #0d3b7a;
+      --slider-thumb-border: #ffffff;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --sky: #38bdf8;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --hero-grad: linear-gradient(145deg, #103266 0%, #194b96 100%);
+      --seg-bem: #3b82f6;
+      --chart-grid: #273a57;
+      --chart-axis: #48638a;
+      --chart-sac: #60a5fa;
+      --chart-price: #fbbf24;
+      --slider-track: #294269;
+      --slider-thumb: #60a5fa;
+      --slider-thumb-border: #0f1726;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .clean-header {
+      padding: 14px 14px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .clean-title {
+      padding-left: 6px;
+    }
+    .clean-title small {
+      display: block;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+    .clean-title strong {
+      font-size: 1.04rem;
+      color: var(--ink);
+      font-weight: 800;
+    }
+    .clean-actions { display: flex; align-items: center; gap: 4px; }
+    .icon-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .icon-btn:hover { background: var(--surface-variant); color: var(--primary-ink); }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .kpi-hero {
+      background: var(--hero-grad);
+      border-radius: 24px;
+      padding: 18px;
+      color: #ffffff;
+      box-shadow: 0 10px 22px rgba(13, 59, 122, 0.2);
+    }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kpi-box {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .kpi-box small { display: block; font-size: 0.74rem; color: #dbeafe; margin-bottom: 3px; }
+    .kpi-box strong { font-size: 1.26rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-title {
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .slider-group { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .slider-head span { color: var(--ink-muted); font-weight: 600; }
+    .slider-head strong { color: var(--primary-ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .slider-wrap { min-height: 48px; display: flex; align-items: center; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--slider-track);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    .slider-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    .stacked-bar {
+      height: 18px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--surface-variant);
+      gap: 2px;
+    }
+    .seg { height: 100%; transition: width 0.3s ease; }
+    .seg-bem { background: var(--seg-bem); }
+    .seg-adm { background: var(--amber); }
+    .seg-fr { background: var(--sky); }
+
+    .bd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .bd-left { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .bd-right { text-align: right; }
+    .bd-right strong { color: var(--ink); display: block; font-size: 0.88rem; }
+    .bd-right small { color: var(--ink-muted); font-size: 0.74rem; }
+
+    .lance-result {
+      background: var(--bg-app);
+      border-radius: 16px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lance-result small { display: block; font-size: 0.72rem; color: var(--ink-muted); font-weight: 600; }
+    .lance-result strong { font-size: 1rem; color: var(--primary-ink); }
+
+    .disclaimer {
+      font-size: 0.73rem;
+      line-height: 1.38;
+      color: var(--ink-muted);
+      background: var(--surface-variant);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 10px 12px;
+      text-align: center;
+      margin-top: auto;
+    }
+
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-app);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 07 de 10</span>
+    <a href="08-compartilhar.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 07 - Modo apresentação em tela cheia">
+    <header class="clean-header">
+      <div class="clean-title">
+        <small id="presSub">Padaria Silva · Dados ilustrativos</small>
+        <strong id="presTitle">Simulação de Consórcio PJ</strong>
+      </div>
+      <div class="clean-actions">
+        <a class="icon-btn" href="08-compartilhar.html" aria-label="Compartilhar explicador">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        </a>
+        <a class="icon-btn" href="02-biblioteca.html" aria-label="Sair da apresentação">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </a>
+      </div>
+    </header>
+
+    <main class="scroll-area" id="consorcioView">
+      <section class="kpi-hero">
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <small>Parcela mensal estimada</small>
+            <strong id="kpiParcela">R$ 1.966,67</strong>
+          </div>
+          <div class="kpi-box">
+            <small>Total pago ao final</small>
+            <strong id="kpiTotal">R$ 236.000</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>Carta de crédito</span>
+            <strong id="valCarta">R$ 200.000</strong>
+          </div>
+          <div class="slider-wrap">
+            <input id="slCarta" type="range" min="50000" max="1000000" step="10000" value="200000" aria-label="Carta de crédito" />
+          </div>
+        </div>
+
+        <div class="slider-grid-2">
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Prazo</span>
+              <strong id="valPrazo">120 meses</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slPrazo" type="range" min="24" max="180" step="6" value="120" aria-label="Prazo em meses" />
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Lance</span>
+              <strong id="valLance">20%</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slLance" type="range" min="0" max="50" step="5" value="20" aria-label="Percentual de lance" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Para onde vai cada R$ 1,00</span>
+          <span style="font-size:0.75rem;color:var(--ink-muted);font-weight:600;">Adm. 16% · F.R. 2%</span>
+        </div>
+
+        <div class="stacked-bar" aria-hidden="true">
+          <div class="seg seg-bem" id="barBem" style="width:84.7%"></div>
+          <div class="seg seg-adm" id="barAdm" style="width:13.6%"></div>
+          <div class="seg seg-fr" id="barFr" style="width:1.7%"></div>
+        </div>
+
+        <div class="bd-row">
+          <div class="bd-left"><span class="dot" style="background:var(--seg-bem)"></span>Fundo comum (carta)</div>
+          <div class="bd-right"><strong id="rsBem">R$ 1.666,67</strong><small id="centBem">R$ 0,85 por real</small></div>
+        </div>
+        <div class="bd-row">
+          <div class="bd-left"><span class="dot" style="background:var(--amber)"></span>Taxa de administração</div>
+          <div class="bd-right"><strong id="rsAdm">R$ 266,67</strong><small id="centAdm">R$ 0,14 por real</small></div>
+        </div>
+        <div class="bd-row">
+          <div class="bd-left"><span class="dot" style="background:var(--sky)"></span>Fundo de reserva</div>
+          <div class="bd-right"><strong id="rsFr">R$ 33,33</strong><small id="centFr">R$ 0,02 por real</small></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Efeito do lance na contemplação</span>
+        </div>
+        <div class="lance-result">
+          <div>
+            <small>Valor do lance</small>
+            <strong id="lanceValor">R$ 40.000</strong>
+          </div>
+          <div>
+            <small>Prazo reduzido estimado</small>
+            <strong id="lancePrazo">100 meses</strong>
+          </div>
+        </div>
+      </section>
+
+      <footer class="disclaimer">
+        Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.
+      </footer>
+    </main>
+
+    <main class="scroll-area" id="sacView" style="display:none;">
+      <section class="kpi-hero">
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <small>SAC · 1ª parcela</small>
+            <strong id="sacP1">R$ 6.233,33</strong>
+          </div>
+          <div class="kpi-box">
+            <small>Price · Parcela fixa</small>
+            <strong id="pricePmt">R$ 5.013,63</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="slider-group">
+          <div class="slider-head">
+            <span>Valor financiado</span>
+            <strong id="valPv">R$ 200.000</strong>
+          </div>
+          <div class="slider-wrap">
+            <input id="slPv" type="range" min="50000" max="1000000" step="10000" value="200000" aria-label="Valor financiado" />
+          </div>
+        </div>
+
+        <div class="slider-grid-2">
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Prazo</span>
+              <strong id="valN">60 meses</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slN" type="range" min="12" max="120" step="6" value="60" aria-label="Prazo em meses" />
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-head">
+              <span>Juros a.m.</span>
+              <strong id="valI">1,45%</strong>
+            </div>
+            <div class="slider-wrap">
+              <input id="slI" type="range" min="0.60" max="2.50" step="0.05" value="1.45" aria-label="Juros mensais" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <span>Curva do saldo devedor</span>
+          <span style="font-size:0.75rem;color:var(--ink-muted);font-weight:700;">SAC (azul) · Price (âmbar)</span>
+        </div>
+        <svg id="presCurveChart" viewBox="0 0 330 135" role="img" style="width:100%;height:140px;display:block;" aria-label="Gráfico SAC versus Price">
+          <line x1="34" y1="14" x2="320" y2="14" stroke="var(--chart-grid)" stroke-dasharray="3 3" />
+          <line x1="34" y1="62" x2="320" y2="62" stroke="var(--chart-grid)" stroke-dasharray="3 3" />
+          <line x1="34" y1="110" x2="320" y2="110" stroke="var(--chart-axis)" stroke-width="1.2" />
+          <text id="syMax" x="28" y="18" text-anchor="end" font-size="9.5" fill="var(--ink-muted)" font-weight="600">200k</text>
+          <text x="28" y="113" text-anchor="end" font-size="9.5" fill="var(--ink-muted)" font-weight="600">0</text>
+          <text x="34" y="128" text-anchor="start" font-size="9.5" fill="var(--ink-muted)" font-weight="600">Mês 0</text>
+          <text id="sxEnd" x="320" y="128" text-anchor="end" font-size="9.5" fill="var(--ink-muted)" font-weight="600">Mês 60</text>
+          <path id="presPricePath" fill="none" stroke="var(--chart-price)" stroke-width="3" stroke-linecap="round" />
+          <path id="presSacPath" fill="none" stroke="var(--chart-sac)" stroke-width="3" stroke-linecap="round" />
+        </svg>
+      </section>
+
+      <section class="card">
+        <div class="lance-result">
+          <div>
+            <small>Juros totais SAC</small>
+            <strong id="sacJuros">R$ 88.450</strong>
+          </div>
+          <div>
+            <small>Juros totais Price</small>
+            <strong id="priceJuros">R$ 100.818</strong>
+          </div>
+        </div>
+      </section>
+
+      <footer class="disclaimer">
+        Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.
+      </footer>
+    </main>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const slCarta = document.getElementById('slCarta');
+    const slPrazo = document.getElementById('slPrazo');
+    const slLance = document.getElementById('slLance');
+    const taxaAdm = 0.16;
+    const fundoRes = 0.02;
+
+    const fmtBRL = (v, dec = 2) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+    function updateConsorcio() {
+      const carta = Number(slCarta.value);
+      const prazo = Number(slPrazo.value);
+      const lancePct = Number(slLance.value) / 100;
+
+      const fator = 1 + taxaAdm + fundoRes;
+      const totalPago = carta * fator;
+      const parcela = totalPago / prazo;
+
+      document.getElementById('valCarta').textContent = fmtBRL(carta, 0);
+      document.getElementById('valPrazo').textContent = `${prazo} meses`;
+      document.getElementById('valLance').textContent = `${Math.round(lancePct * 100)}%`;
+
+      slCarta.setAttribute('aria-valuetext', fmtBRL(carta, 0));
+      slPrazo.setAttribute('aria-valuetext', `${prazo} meses`);
+      slLance.setAttribute('aria-valuetext', `${Math.round(lancePct * 100)} por cento`);
+
+      document.getElementById('kpiParcela').textContent = fmtBRL(parcela, 2);
+      document.getElementById('kpiTotal').textContent = fmtBRL(totalPago, 0);
+
+      document.getElementById('barBem').style.width = `${((1 / fator) * 100).toFixed(1)}%`;
+      document.getElementById('barAdm').style.width = `${((taxaAdm / fator) * 100).toFixed(1)}%`;
+      document.getElementById('barFr').style.width = `${((fundoRes / fator) * 100).toFixed(1)}%`;
+
+      document.getElementById('rsBem').textContent = fmtBRL(carta / prazo, 2);
+      document.getElementById('rsAdm').textContent = fmtBRL((carta * taxaAdm) / prazo, 2);
+      document.getElementById('rsFr').textContent = fmtBRL((carta * fundoRes) / prazo, 2);
+
+      document.getElementById('centBem').textContent = `${fmtBRL(1 / fator, 2)} por real`;
+      document.getElementById('centAdm').textContent = `${fmtBRL(taxaAdm / fator, 2)} por real`;
+      document.getElementById('centFr').textContent = `${fmtBRL(fundoRes / fator, 2)} por real`;
+
+      const lanceVal = carta * lancePct;
+      const saldoAposLance = Math.max(0, totalPago - lanceVal);
+      const novoPrazo = Math.max(1, Math.round(saldoAposLance / parcela));
+
+      document.getElementById('lanceValor').textContent = fmtBRL(lanceVal, 0);
+      document.getElementById('lancePrazo').textContent = `${novoPrazo} meses`;
+    }
+
+    const slPv = document.getElementById('slPv');
+    const slN = document.getElementById('slN');
+    const slI = document.getElementById('slI');
+
+    function updateSac() {
+      const pv = Number(slPv.value);
+      const n = Number(slN.value);
+      const i = Number(slI.value) / 100;
+
+      const pmt = i === 0 ? pv / n : (pv * i) / (1 - Math.pow(1 + i, -n));
+      const jurosPrice = pmt * n - pv;
+      const amort = pv / n;
+      const sacP1 = amort + pv * i;
+      const jurosSac = i * pv * (n + 1) / 2;
+
+      document.getElementById('valPv').textContent = fmtBRL(pv, 0);
+      document.getElementById('valN').textContent = `${n} meses`;
+      document.getElementById('valI').textContent = `${(i * 100).toFixed(2).replace('.', ',')}%`;
+      slPv.setAttribute('aria-valuetext', fmtBRL(pv, 0));
+      slN.setAttribute('aria-valuetext', `${n} meses`);
+      slI.setAttribute('aria-valuetext', `${(i * 100).toFixed(2).replace('.', ',')} por cento ao mês`);
+      document.getElementById('presCurveChart').setAttribute(
+        'aria-label',
+        `Curva de saldo devedor de ${fmtBRL(pv, 0)} em ${n} meses: SAC com juros de ${fmtBRL(jurosSac, 0)} e Price de ${fmtBRL(jurosPrice, 0)}`
+      );
+      document.getElementById('sacP1').textContent = fmtBRL(sacP1, 2);
+      document.getElementById('pricePmt').textContent = fmtBRL(pmt, 2);
+      document.getElementById('sacJuros').textContent = fmtBRL(jurosSac, 0);
+      document.getElementById('priceJuros').textContent = fmtBRL(jurosPrice, 0);
+
+      let sacD = '', priceD = '', sdPrice = pv;
+      for (let k = 0; k <= n; k++) {
+        const x = 34 + (k / n) * 286;
+        const ySac = 110 - (Math.max(0, pv - k * amort) / pv) * 96;
+        const yPrice = 110 - (Math.max(0, sdPrice) / pv) * 96;
+        sacD += (k === 0 ? `M ${x.toFixed(1)} ${ySac.toFixed(1)}` : ` L ${x.toFixed(1)} ${ySac.toFixed(1)}`);
+        priceD += (k === 0 ? `M ${x.toFixed(1)} ${yPrice.toFixed(1)}` : ` L ${x.toFixed(1)} ${yPrice.toFixed(1)}`);
+        sdPrice = sdPrice * (1 + i) - pmt;
+      }
+      document.getElementById('presSacPath').setAttribute('d', sacD);
+      document.getElementById('presPricePath').setAttribute('d', priceD);
+      document.getElementById('syMax').textContent = `${Math.round(pv / 1000)}k`;
+      document.getElementById('sxEnd').textContent = `Mês ${n}`;
+    }
+
+    [slCarta, slPrazo, slLance].forEach((el) => el.addEventListener('input', updateConsorcio));
+    [slPv, slN, slI].forEach((el) => el.addEventListener('input', updateSac));
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tipo') === 'sac-price') {
+      document.getElementById('consorcioView').style.display = 'none';
+      document.getElementById('sacView').style.display = 'flex';
+      document.getElementById('presSub').textContent = 'Marcenaria Horizonte · Dados ilustrativos';
+      document.getElementById('presTitle').textContent = 'Comparativo SAC × Price';
+    }
+
+    updateConsorcio();
+    updateSac();
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

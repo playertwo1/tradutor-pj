@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 · Novo Pedido — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --coral: #c2410c;
+      --coral-soft: #ffedd5;
+      --coral-ink: #c2410c;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --coral: #fb923c;
+      --coral-soft: #3d1e14;
+      --coral-ink: #fed7aa;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .app-bar {
+      padding: 6px 14px 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .back-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .back-btn:hover { background: var(--surface-variant); }
+    .app-bar h1 {
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .input-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 24px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 6px 16px rgba(13, 59, 122, 0.05);
+    }
+    .field-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--primary-ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    textarea {
+      width: 100%;
+      min-height: 92px;
+      border: 1px solid var(--outline);
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-family: inherit;
+      font-size: 0.96rem;
+      line-height: 1.45;
+      color: var(--ink);
+      background: var(--bg-app);
+      resize: none;
+      outline: none;
+    }
+    textarea:focus { border-color: var(--primary-mid); background: var(--surface); }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .preset-btn {
+      min-height: 48px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .preset-btn:hover { background: var(--primary-container); }
+
+    .mic-zone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0 2px;
+    }
+    .mic-btn {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      box-shadow: 0 10px 22px rgba(13, 59, 122, 0.28);
+      transition: transform 0.16s ease, background-color 0.16s ease;
+    }
+    .mic-btn:hover { background: var(--primary-mid); transform: scale(1.03); }
+    .mic-btn.listening {
+      background: var(--amber);
+      animation: pulseMic 1.2s infinite ease-in-out;
+    }
+    @keyframes pulseMic {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
+      50% { box-shadow: 0 0 0 14px rgba(217, 119, 6, 0); }
+    }
+    .mic-hint {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    .summary-card {
+      background: var(--surface);
+      border: 1.5px solid var(--primary-container);
+      border-radius: 22px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .summary-head h2 {
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .badge-ok {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .badge-warn {
+      background: var(--coral-soft);
+      color: var(--coral-ink);
+    }
+    .parsed-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .parsed-cell {
+      background: var(--bg-app);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .parsed-cell small {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+    .parsed-cell strong {
+      font-size: 0.94rem;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .privacy-guard {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-weight: 600;
+    }
+
+    .bottom-cta {
+      padding: 12px 16px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--outline);
+      flex-shrink: 0;
+    }
+    .btn-primary {
+      width: 100%;
+      min-height: 54px;
+      border-radius: 999px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      box-shadow: 0 8px 18px rgba(13, 59, 122, 0.24);
+    }
+    .btn-primary:hover { background: var(--primary-mid); }
+
+    .gesture-bar {
+      height: 20px;
+      display: grid;
+      place-items: center;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 03 de 10</span>
+    <a href="04-gerando.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 03 - Novo pedido">
+    <header class="status-bar">
+      <span>09:43</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="app-bar">
+      <a class="back-btn" href="02-biblioteca.html" aria-label="Voltar para biblioteca">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+      </a>
+      <h1>Novo explicador</h1>
+    </div>
+
+    <main class="content">
+      <section class="input-card">
+        <div class="field-label">
+          <span>Descreva ou fale o pedido</span>
+          <span style="font-size:0.74rem;color:var(--ink-muted);font-weight:500;">Sem CPF/CNPJ</span>
+        </div>
+
+        <textarea id="promptBox" aria-label="Texto do pedido">Explica consórcio de R$ 200 mil em 120 meses para a Padaria Silva, com lance de 20%.</textarea>
+
+        <div class="presets">
+          <button class="preset-btn" type="button" data-sample="Explica consórcio de R$ 200 mil em 120 meses para a Padaria Silva, com lance de 20%.">Consórcio 200 mil</button>
+          <button class="preset-btn" type="button" data-sample="Compara SAC e Price de R$ 200 mil em 60 meses para a Marcenaria Horizonte.">SAC × Price</button>
+          <button class="preset-btn" type="button" data-sample="Simular crédito com campo CNPJ (teste de bloqueio) de R$ 150 mil.">Testar bloqueio</button>
+        </div>
+
+        <div class="mic-zone">
+          <button class="mic-btn" id="micBtn" type="button" aria-label="Gravar pedido por voz">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          </button>
+          <span class="mic-hint" id="micHint">Toque para ditar pelo microfone</span>
+        </div>
+      </section>
+
+      <section class="summary-card" aria-live="polite">
+        <div class="summary-head">
+          <h2>Pedido transcrito · Confira os números</h2>
+          <span class="badge-ok" id="statusBadge">Números prontos</span>
+        </div>
+
+        <div class="parsed-grid">
+          <div class="parsed-cell">
+            <small>Produto identificado</small>
+            <strong id="pProduto">Consórcio</strong>
+          </div>
+          <div class="parsed-cell">
+            <small>Empresa (ilustrativa)</small>
+            <strong id="pCliente">Padaria Silva</strong>
+          </div>
+          <div class="parsed-cell">
+            <small>Valor base</small>
+            <strong id="pValor">R$ 200.000</strong>
+          </div>
+          <div class="parsed-cell">
+            <small>Prazo detectado</small>
+            <strong id="pPrazo">120 meses</strong>
+          </div>
+        </div>
+
+        <div class="privacy-guard" id="privacyTip">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Filtro local ativo: CPFs ou CNPJs são bloqueados antes do envio.</span>
+        </div>
+      </section>
+    </main>
+
+    <div class="bottom-cta">
+      <button class="btn-primary" id="gerarBtn" type="button">
+        Gerar explicador
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+    </div>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    const promptBox = document.getElementById('promptBox');
+    const micBtn = document.getElementById('micBtn');
+    const micHint = document.getElementById('micHint');
+    const statusBadge = document.getElementById('statusBadge');
+    const pProduto = document.getElementById('pProduto');
+    const pCliente = document.getElementById('pCliente');
+    const pValor = document.getElementById('pValor');
+    const pPrazo = document.getElementById('pPrazo');
+    const gerarBtn = document.getElementById('gerarBtn');
+
+    function hasSensitiveId(text) {
+      return /\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|\b\d{11}\b|\b\d{14}\b|\b(cpf|cnpj)\b/i.test(text);
+    }
+
+    function parsePrompt() {
+      const txt = promptBox.value;
+      const lower = txt.toLowerCase();
+      const blocked = hasSensitiveId(txt);
+
+      if (blocked) {
+        statusBadge.textContent = 'Dado sensível detectado';
+        statusBadge.className = 'badge-ok badge-warn';
+      } else {
+        statusBadge.textContent = 'Números prontos';
+        statusBadge.className = 'badge-ok';
+      }
+
+      pProduto.textContent = lower.includes('sac') || lower.includes('price') ? 'SAC × Price' : 'Consórcio';
+
+      if (lower.includes('marcenaria')) pCliente.textContent = 'Marcenaria Horizonte';
+      else if (lower.includes('padaria')) pCliente.textContent = 'Padaria Silva';
+      else pCliente.textContent = 'Empresa ilustrativa';
+
+      const valMatch = txt.match(/(\d+(?:[.,]\d+)?)\s*(mil|k|milh)/i);
+      if (valMatch) {
+        const num = parseFloat(valMatch[1].replace(',', '.'));
+        const mult = valMatch[2].toLowerCase().startsWith('milh') ? 1000000 : 1000;
+        pValor.textContent = (num * mult).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+      } else {
+        pValor.textContent = 'R$ 200.000';
+      }
+
+      const prazoMatch = txt.match(/(\d+)\s*(meses|mês|mes)/i);
+      pPrazo.textContent = prazoMatch ? `${prazoMatch[1]} meses` : '60 meses';
+    }
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        promptBox.value = btn.dataset.sample;
+        parsePrompt();
+      });
+    });
+
+    promptBox.addEventListener('input', parsePrompt);
+
+    let listening = false;
+    let voiceTimer = null;
+    micBtn.addEventListener('click', () => {
+      listening = !listening;
+      micBtn.classList.toggle('listening', listening);
+      if (listening) {
+        micHint.textContent = 'Ouvindo... toque novamente para finalizar';
+        voiceTimer = setTimeout(() => {
+          promptBox.value = 'Explica consórcio de R$ 200 mil em 120 meses para a Padaria Silva, com lance de 20%.';
+          parsePrompt();
+          listening = false;
+          micBtn.classList.remove('listening');
+          micHint.textContent = 'Transcrição concluída! Confira abaixo.';
+        }, 1600);
+      } else {
+        clearTimeout(voiceTimer);
+        micHint.textContent = 'Toque para ditar pelo microfone';
+      }
+    });
+
+    gerarBtn.addEventListener('click', () => {
+      if (hasSensitiveId(promptBox.value)) {
+        window.location.href = '10-erros.html?estado=cpf';
+      } else {
+        const tipo = promptBox.value.toLowerCase().includes('sac') ? 'sac' : 'consorcio';
+        window.location.href = `04-gerando.html?tipo=${tipo}`;
+      }
+    });
+
+    parsePrompt();
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

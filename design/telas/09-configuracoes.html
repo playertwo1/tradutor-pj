@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>09 · Configurações — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-stage: #e8eef7;
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.88);
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --coral: #c2410c;
+      --coral-soft: #ffedd5;
+      --coral-ink: #c2410c;
+      --coral-border: #fdba74;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --active-tint: #f0f6ff;
+    }
+    [data-theme="dark"] {
+      --bg-stage: #0a1220;
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --coral: #fb923c;
+      --coral-soft: #3d1e14;
+      --coral-ink: #fed7aa;
+      --coral-border: #9a3412;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --active-tint: #1b2f4f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 12px 32px;
+      gap: 14px;
+    }
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--primary-ink); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.36);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .app-bar {
+      padding: 6px 14px 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .back-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .back-btn:hover { background: var(--surface-variant); }
+    .app-bar h1 { font-size: 1.18rem; font-weight: 800; }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 16px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .section-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--primary-ink);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding-left: 4px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .account-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: var(--primary);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
+    .acc-info { flex: 1; }
+    .acc-info strong { display: block; font-size: 0.96rem; color: var(--ink); }
+    .acc-info span { font-size: 0.8rem; color: var(--ink-muted); }
+    .status-chip {
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .btn-logout {
+      min-height: 48px;
+      border-radius: 999px;
+      border: 1.5px solid var(--outline);
+      background: var(--surface);
+      color: var(--coral);
+      font-weight: 700;
+      font-size: 0.9rem;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-logout:hover { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral-ink); }
+
+    .provider-opt {
+      min-height: 54px;
+      border-radius: 16px;
+      border: 1.5px solid var(--outline);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .provider-opt.selected {
+      border-color: var(--primary-ink);
+      background: var(--active-tint);
+    }
+    .provider-opt.disabled {
+      background: var(--bg-app);
+      opacity: 0.85;
+    }
+    .prov-title strong { display: block; font-size: 0.92rem; }
+    .prov-title span { font-size: 0.78rem; color: var(--ink-muted); }
+    .soon-badge {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+
+    .list-link {
+      min-height: 52px;
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-decoration: none;
+      color: var(--ink);
+      background: var(--bg-app);
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    .list-link:hover { background: var(--primary-container); color: var(--primary-ink); }
+
+    .about-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      padding: 4px 0;
+    }
+    .about-row span { color: var(--ink-muted); }
+    .about-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-app);
+      flex-shrink: 0;
+    }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 09 de 10</span>
+    <a href="10-erros.html">Próxima →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <div class="phone-frame" role="region" aria-label="Tela 09 - Configurações">
+    <header class="status-bar">
+      <span>09:47</span>
+      <div aria-hidden="true" style="display:flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+        <svg width="18" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+    </header>
+
+    <div class="app-bar">
+      <a class="back-btn" href="02-biblioteca.html" aria-label="Voltar para biblioteca">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+      </a>
+      <h1>Configurações</h1>
+    </div>
+
+    <main class="content">
+      <span class="section-label">Conta de IA conectada</span>
+      <section class="card">
+        <div class="account-row">
+          <div class="avatar" aria-hidden="true">GP</div>
+          <div class="acc-info">
+            <strong>ChatGPT (Sessão pessoal)</strong>
+            <span>gerente.pj@exemplo.com.br</span>
+          </div>
+          <span class="status-chip">Conectada</span>
+        </div>
+        <a class="btn-logout" href="01-login.html">Desconectar conta</a>
+      </section>
+
+      <span class="section-label">Provedor de geração</span>
+      <section class="card">
+        <div class="provider-opt selected">
+          <div class="prov-title">
+            <strong>ChatGPT</strong>
+            <span>Ativo para voz e geração de HTML</span>
+          </div>
+          <span class="status-chip">Ativo</span>
+        </div>
+
+        <div class="provider-opt disabled" aria-disabled="true">
+          <div class="prov-title">
+            <strong>Gemini</strong>
+            <span>Alternativa de contingência</span>
+          </div>
+          <span class="soon-badge">Em breve</span>
+        </div>
+      </section>
+
+      <span class="section-label">Diagnóstico e estados de erro</span>
+      <section class="card">
+        <a class="list-link" href="10-erros.html?estado=offline">
+          <span>Ver tela: Sem internet</span>
+          <span>→</span>
+        </a>
+        <a class="list-link" href="10-erros.html?estado=cota">
+          <span>Ver tela: Cota da IA esgotada</span>
+          <span>→</span>
+        </a>
+        <a class="list-link" href="10-erros.html?estado=cpf">
+          <span>Ver tela: Bloqueio CPF/CNPJ</span>
+          <span>→</span>
+        </a>
+      </section>
+
+      <span class="section-label">Sobre o aplicativo</span>
+      <section class="card">
+        <div class="about-row">
+          <span>Versão</span>
+          <strong>1.0.0 · Protótipo UI/UX</strong>
+        </div>
+        <div class="about-row">
+          <span>Armazenamento local</span>
+          <strong>4 explicadores (offline)</strong>
+        </div>
+        <div class="about-row">
+          <span>Proteção de dados</span>
+          <strong>Filtro local anti-CPF/CNPJ</strong>
+        </div>
+      </section>
+    </main>
+
+    <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+  </div>
+
+  <script>
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

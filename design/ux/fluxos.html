@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa de Fluxos UX — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #eef3fa;
+      --bg-grad: radial-gradient(circle at 15% 10%, #dce8fb 0%, #eef3fa 52%, #e4ecf8 100%);
+      --surface: #ffffff;
+      --surface-tint: #f5f8fd;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --sky: #0284c7;
+      --sky-soft: #e0f2fe;
+      --sky-ink: #075985;
+      --coral: #c2410c;
+      --coral-soft: #ffedd5;
+      --coral-ink: #c2410c;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --arrow: #1954a6;
+      --shadow: 0 10px 28px rgba(13, 59, 122, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0a1220;
+      --bg-grad: radial-gradient(circle at 15% 10%, #162642 0%, #0a1220 52%, #0d1628 100%);
+      --surface: #162235;
+      --surface-tint: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --sky: #38bdf8;
+      --sky-soft: #10324d;
+      --sky-ink: #bae6fd;
+      --coral: #fb923c;
+      --coral-soft: #3d1e14;
+      --coral-ink: #fed7aa;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --arrow: #60a5fa;
+      --shadow: 0 12px 32px rgba(4, 9, 20, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-grad);
+      color: var(--ink);
+      line-height: 1.45;
+      padding: 24px 20px 56px;
+    }
+    .container { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+    .top-utility {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .nav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 700;
+      box-shadow: var(--shadow);
+    }
+    .nav-pill:hover { background: var(--primary-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+    .theme-toggle:hover { background: var(--primary-container); }
+
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 26px;
+      padding: 24px 28px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .hero h1 { font-size: 1.55rem; font-weight: 800; color: var(--primary-ink); }
+    .hero p { font-size: 0.94rem; color: var(--ink-muted); max-width: 680px; margin-top: 4px; }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .filter-btn {
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .flow-section {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 24px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: opacity 0.2s ease, border-color 0.2s ease;
+    }
+    .flow-section.dimmed { opacity: 0.38; }
+    .flow-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .flow-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .flow-badge {
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .flow-badge.amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .flow-badge.sky { background: var(--sky-soft); color: var(--sky-ink); }
+    .flow-badge.coral { background: var(--coral-soft); color: var(--coral-ink); }
+    .flow-head h2 { font-size: 1.12rem; font-weight: 800; color: var(--ink); }
+    .flow-meta { font-size: 0.84rem; color: var(--ink-muted); }
+
+    .diagram-scroll {
+      overflow-x: auto;
+      padding: 8px 4px 10px;
+    }
+    .lane {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      min-width: max-content;
+    }
+    .node {
+      min-width: 158px;
+      max-width: 184px;
+      min-height: 92px;
+      background: var(--surface-tint);
+      border: 1.5px solid var(--outline);
+      border-radius: 18px;
+      padding: 12px 14px;
+      text-decoration: none;
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .node:hover {
+      transform: translateY(-2px);
+      border-color: var(--arrow);
+      background: var(--primary-container);
+    }
+    .node.gate { border-color: var(--amber); background: var(--amber-soft); }
+    .node.gate:hover { border-color: var(--amber); }
+    .node.error { border-color: var(--coral); background: var(--coral-soft); }
+    .node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .scr-code {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .node.gate .scr-code { background: var(--amber-ink); color: #ffffff; }
+    .node.error .scr-code { background: var(--coral-ink); color: #ffffff; }
+    [data-theme="dark"] .node.gate .scr-code { background: #b45309; color: #ffffff; }
+    [data-theme="dark"] .node.error .scr-code { background: #c2410c; color: #ffffff; }
+    .scr-file { font-family: ui-monospace, Consolas, monospace; font-size: 0.68rem; color: var(--ink-muted); }
+    .node strong { font-size: 0.9rem; line-height: 1.25; color: var(--ink); }
+    .node small { font-size: 0.75rem; color: var(--ink-muted); line-height: 1.3; }
+
+    .arrow-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+      min-width: 68px;
+    }
+    .arrow-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-bottom: 2px;
+      white-space: nowrap;
+    }
+
+    .branch-box {
+      margin-top: 8px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--surface-tint);
+      border: 1px dashed var(--outline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+    .branch-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--primary-ink);
+      font-weight: 700;
+      text-decoration: none;
+      font-size: 0.82rem;
+    }
+    .branch-link:hover { background: var(--primary-container); }
+
+    .error-branches {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .error-lane {
+      background: var(--surface-tint);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .error-lane-head {
+      font-size: 0.84rem;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .mini-flow {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .mini-node {
+      min-height: 48px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mini-node:hover { border-color: var(--arrow); background: var(--primary-container); }
+    .mini-node.err { border-color: var(--coral); background: var(--coral-soft); color: var(--coral-ink); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-utility">
+      <a class="nav-pill" href="../telas/index.html">← Voltar para Telas (Índice)</a>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Modo escuro</button>
+    </div>
+
+    <header class="hero">
+      <div>
+        <h1>Mapa Navegável de Fluxos UX — Tradutor PJ</h1>
+        <p>Clique em qualquer nó do diagrama para abrir diretamente a tela correspondente no protótipo. Use os filtros abaixo para destacar um fluxo específico.</p>
+      </div>
+      <div class="filter-bar" role="tablist" aria-label="Filtrar fluxos">
+        <button class="filter-btn active" type="button" role="tab" aria-selected="true" data-flow="all">Todos</button>
+        <button class="filter-btn" type="button" role="tab" aria-selected="false" data-flow="a">(a) Primeiro uso</button>
+        <button class="filter-btn" type="button" role="tab" aria-selected="false" data-flow="b">(b) Conversa com cliente</button>
+        <button class="filter-btn" type="button" role="tab" aria-selected="false" data-flow="c">(c) Reuso offline</button>
+        <button class="filter-btn" type="button" role="tab" aria-selected="false" data-flow="d">(d) Erros e bloqueios</button>
+      </div>
+    </header>
+
+    <!-- FLUXO A -->
+    <section class="flow-section" data-flow="a" aria-label="Fluxo A: Primeiro uso">
+      <div class="flow-head">
+        <div class="flow-title-group">
+          <span class="flow-badge">Fluxo A</span>
+          <h2>Primeiro uso → Login → Biblioteca</h2>
+        </div>
+        <span class="flow-meta">Onboarding único com conta pessoal ChatGPT (Gemini em breve)</span>
+      </div>
+
+      <div class="diagram-scroll">
+        <div class="lane">
+          <a class="node" href="../telas/01-login.html">
+            <div class="node-top"><span class="scr-code">01</span><span class="scr-file">01-login.html</span></div>
+            <strong>Primeiro uso</strong>
+            <small>Boas-vindas e proposta de valor em campo</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Tocar entrar</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <defs><marker id="arrA" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="var(--arrow)"/></marker></defs>
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/01-login.html">
+            <div class="node-top"><span class="scr-code">01</span><span class="scr-file">OAuth pessoal</span></div>
+            <strong>Entrar com ChatGPT</strong>
+            <small>Autenticação da conta de IA do gerente</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Sessão ativa</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/02-biblioteca.html">
+            <div class="node-top"><span class="scr-code">02</span><span class="scr-file">02-biblioteca.html</span></div>
+            <strong>Biblioteca</strong>
+            <small>Início com modelos salvos offline e botão Novo</small>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FLUXO B -->
+    <section class="flow-section" data-flow="b" aria-label="Fluxo B: Conversa com cliente">
+      <div class="flow-head">
+        <div class="flow-title-group">
+          <span class="flow-badge amber">Fluxo B · Principal</span>
+          <h2>Conversa com cliente (até 1 min)</h2>
+        </div>
+        <span class="flow-meta">Voz → conferência → geração → aprovação obrigatória → apresentação → PDF</span>
+      </div>
+
+      <div class="diagram-scroll">
+        <div class="lane">
+          <a class="node" href="../telas/03-novo-pedido.html">
+            <div class="node-top"><span class="scr-code">03</span><span class="scr-file">03-novo-pedido.html</span></div>
+            <strong>Novo pedido por voz</strong>
+            <small>Microfone ou texto com filtro local anti-CPF/CNPJ</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Transcreve</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/03-novo-pedido.html">
+            <div class="node-top"><span class="scr-code">03</span><span class="scr-file">Conferência</span></div>
+            <strong>Conferir números</strong>
+            <small>Produto, empresa, valor e prazo antes de gerar</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Gerar</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/04-gerando.html">
+            <div class="node-top"><span class="scr-code">04</span><span class="scr-file">04-gerando.html</span></div>
+            <strong>Gerando (≤ 1 min)</strong>
+            <small>Dados oficiais → cálculos → visual interativo</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Abre rascunho</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node gate" href="../telas/05-rascunho-consorcio.html">
+            <div class="node-top"><span class="scr-code">05</span><span class="scr-file">05-rascunho...</span></div>
+            <strong>Rascunho (Portão)</strong>
+            <small>Conferir memória de cálculo e ajustar ou aprovar</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Aprovar</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/07-apresentacao.html">
+            <div class="node-top"><span class="scr-code">07</span><span class="scr-file">07-apresentacao.html</span></div>
+            <strong>Apresentação</strong>
+            <small>Tela cheia limpa para virar o celular ao cliente</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Enviar</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/08-compartilhar.html">
+            <div class="node-top"><span class="scr-code">08</span><span class="scr-file">08-compartilhar.html</span></div>
+            <strong>Compartilhar PDF</strong>
+            <small>WhatsApp em PDF (padrão) ou HTML interativo</small>
+          </a>
+        </div>
+      </div>
+
+      <div class="branch-box">
+        <strong>Desvios no rascunho:</strong>
+        <a class="branch-link" href="../telas/06-rascunho-sac-price.html">06 · Alternativa SAC × Price →</a>
+        <a class="branch-link" href="../telas/03-novo-pedido.html">↩ Ajustar pedido (volta para 03)</a>
+        <a class="branch-link" href="../telas/08-compartilhar.html">Ir direto para Compartilhar (08)</a>
+      </div>
+    </section>
+
+    <!-- FLUXO C -->
+    <section class="flow-section" data-flow="c" aria-label="Fluxo C: Reuso offline">
+      <div class="flow-head">
+        <div class="flow-title-group">
+          <span class="flow-badge sky">Fluxo C</span>
+          <h2>Reuso offline: Biblioteca → Abrir salvo → Trocar nome e valores → Apresentar</h2>
+        </div>
+        <span class="flow-meta">Funciona 100% sem internet e sem consumir cota de IA</span>
+      </div>
+
+      <div class="diagram-scroll">
+        <div class="lane">
+          <a class="node" href="../telas/02-biblioteca.html">
+            <div class="node-top"><span class="scr-code">02</span><span class="scr-file">02-biblioteca.html</span></div>
+            <strong>Biblioteca</strong>
+            <small>Busca ou filtro por categoria (Consórcio, Crédito PJ)</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Editar / Reabrir</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/05-rascunho-consorcio.html">
+            <div class="node-top"><span class="scr-code">05</span><span class="scr-file">05-rascunho...</span></div>
+            <strong>Abrir salvo</strong>
+            <small>Modelo salvo offline abre instantaneamente</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Adapta</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/03-novo-pedido.html">
+            <div class="node-top"><span class="scr-code">03 / 06</span><span class="scr-file">Nome e sliders</span></div>
+            <strong>Trocar nome e valores</strong>
+            <small>Ajusta empresa em 03 ou parâmetros nos sliders</small>
+          </a>
+          <div class="arrow-wrap">
+            <span class="arrow-label">Apresentar</span>
+            <svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true">
+              <line x1="2" y1="9" x2="50" y2="9" stroke="var(--arrow)" stroke-width="2.2" marker-end="url(#arrA)"/>
+            </svg>
+          </div>
+          <a class="node" href="../telas/07-apresentacao.html">
+            <div class="node-top"><span class="scr-code">07</span><span class="scr-file">07-apresentacao.html</span></div>
+            <strong>Apresentar</strong>
+            <small>Tela limpa para o novo cliente</small>
+          </a>
+        </div>
+      </div>
+
+      <div class="branch-box">
+        <strong>Atalho de reuso:</strong>
+        <a class="branch-link" href="../telas/06-rascunho-sac-price.html">06 · Recalcular valores no SAC × Price</a>
+        <a class="branch-link" href="../telas/07-apresentacao.html?tipo=sac-price">07 · Apresentar SAC × Price direto</a>
+      </div>
+    </section>
+
+    <!-- FLUXO D -->
+    <section class="flow-section" data-flow="d" aria-label="Fluxo D: Erros e bloqueios">
+      <div class="flow-head">
+        <div class="flow-title-group">
+          <span class="flow-badge coral">Fluxo D</span>
+          <h2>Erros e bloqueios: Sem internet, Cota esgotada, CPF/CNPJ bloqueado</h2>
+        </div>
+        <span class="flow-meta">Recuperação rápida sem travar o atendimento na mesa do cliente</span>
+      </div>
+
+      <div class="error-branches">
+        <div class="error-lane">
+          <div class="error-lane-head">D1 · Sem internet durante novo pedido</div>
+          <div class="mini-flow">
+            <a class="mini-node" href="../telas/03-novo-pedido.html">03 · Pedido</a>
+            <span>→</span>
+            <a class="mini-node err" href="../telas/10-erros.html?estado=offline">10 · Sem internet</a>
+            <span>→</span>
+            <a class="mini-node" href="../telas/02-biblioteca.html">02 · Salvos offline</a>
+          </div>
+        </div>
+
+        <div class="error-lane">
+          <div class="error-lane-head">D2 · Cota da IA esgotada na geração</div>
+          <div class="mini-flow">
+            <a class="mini-node" href="../telas/04-gerando.html">04 · Gerando</a>
+            <span>→</span>
+            <a class="mini-node err" href="../telas/10-erros.html?estado=cota">10 · Cota esgotada</a>
+            <span>→</span>
+            <a class="mini-node" href="../telas/09-configuracoes.html">09 · Trocar conta</a>
+          </div>
+        </div>
+
+        <div class="error-lane">
+          <div class="error-lane-head">D3 · CPF ou CNPJ detectado localmente</div>
+          <div class="mini-flow">
+            <a class="mini-node" href="../telas/03-novo-pedido.html">03 · Pedido</a>
+            <span>→</span>
+            <a class="mini-node err" href="../telas/10-erros.html?estado=cpf">10 · Bloqueio local</a>
+            <span>→</span>
+            <a class="mini-node" href="../telas/03-novo-pedido.html">03 · Remover dado</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const sections = document.querySelectorAll('.flow-section');
+
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.flow;
+        filterBtns.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        sections.forEach((sec) => {
+          sec.classList.toggle('dimmed', target !== 'all' && sec.dataset.flow !== target);
+        });
+      });
+    });
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Modo claro</span>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Modo escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>

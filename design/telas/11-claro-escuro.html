@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>11 · Comparativo Claro × Escuro — Tradutor PJ</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = (saved === 'dark' || saved === 'light') ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <style>
+    :root {
+      --stage-grad: radial-gradient(circle at 20% 10%, #d8e4f8 0%, #e8eef7 55%, #dfe8f4 100%);
+      --proto-bg: rgba(255, 255, 255, 0.9);
+      --stage-surface: #ffffff;
+      --stage-ink: #0f1f38;
+      --stage-muted: #475b78;
+      --stage-outline: #cbd7e8;
+      --stage-primary: #0d3b7a;
+      --stage-container: #dce8fb;
+      --stage-variant: #eaf0fa;
+    }
+    [data-theme="dark"] {
+      --stage-grad: radial-gradient(circle at 20% 10%, #162642 0%, #0a1220 55%, #0d1628 100%);
+      --proto-bg: rgba(22, 34, 53, 0.92);
+      --stage-surface: #162235;
+      --stage-ink: #edf3fc;
+      --stage-muted: #a8bdd8;
+      --stage-outline: #2c405e;
+      --stage-primary: #93c5fd;
+      --stage-container: #1f375c;
+      --stage-variant: #1e2d45;
+    }
+
+    /* Escopos explícitos dos quadros claro e escuro */
+    .theme-light {
+      --bg-app: #f5f8fc;
+      --surface: #ffffff;
+      --surface-variant: #eaf0fa;
+      --primary: #0d3b7a;
+      --primary-mid: #1954a6;
+      --primary-container: #dce8fb;
+      --primary-ink: #0d3b7a;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --amber-ink: #92400e;
+      --sky: #0284c7;
+      --sky-soft: #e0f2fe;
+      --sky-ink: #075985;
+      --ink: #0f1f38;
+      --ink-muted: #475b78;
+      --outline: #cbd7e8;
+      --divider: #edf2fa;
+      --bezel: #102038;
+      --gesture-pill: #9eb3d1;
+      --hero-grad: linear-gradient(145deg, #0d3b7a 0%, #174f9e 100%);
+      --seg-bem: #0d3b7a;
+      --slider-track: #dce8fb;
+      --slider-thumb: #0d3b7a;
+      --slider-thumb-border: #ffffff;
+    }
+    .theme-dark {
+      --bg-app: #0f1726;
+      --surface: #162235;
+      --surface-variant: #1e2d45;
+      --primary: #1a56b0;
+      --primary-mid: #2563c2;
+      --primary-container: #1f375c;
+      --primary-ink: #93c5fd;
+      --amber: #fbbf24;
+      --amber-soft: #3b290c;
+      --amber-ink: #fde68a;
+      --sky: #38bdf8;
+      --sky-soft: #10324d;
+      --sky-ink: #bae6fd;
+      --ink: #edf3fc;
+      --ink-muted: #a8bdd8;
+      --outline: #2c405e;
+      --divider: #243652;
+      --bezel: #263a57;
+      --gesture-pill: #526b8f;
+      --hero-grad: linear-gradient(145deg, #103266 0%, #194b96 100%);
+      --seg-bem: #3b82f6;
+      --slider-track: #294269;
+      --slider-thumb: #60a5fa;
+      --slider-thumb-border: #0f1726;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Roboto', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--stage-grad);
+      color: var(--stage-ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 16px 48px;
+      gap: 20px;
+    }
+
+    .proto-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--proto-bg);
+      border: 1px solid var(--stage-outline);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--stage-muted);
+      box-shadow: 0 4px 14px rgba(13, 59, 122, 0.12);
+    }
+    .proto-bar a { color: var(--stage-primary); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+    .proto-bar a:hover { background: var(--stage-container); }
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--stage-outline);
+      background: var(--stage-variant);
+      color: var(--stage-primary);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .theme-toggle:hover { background: var(--stage-container); }
+
+    .intro-card {
+      width: 100%;
+      max-width: 920px;
+      background: var(--stage-surface);
+      border: 1px solid var(--stage-outline);
+      border-radius: 24px;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: 0 8px 24px rgba(8, 16, 32, 0.1);
+    }
+    .intro-card h1 { font-size: 1.32rem; font-weight: 800; color: var(--stage-primary); }
+    .intro-card p { font-size: 0.9rem; color: var(--stage-muted); margin-top: 4px; max-width: 580px; }
+    .swatch-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .swatch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--stage-outline);
+      background: var(--stage-variant);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--stage-ink);
+    }
+    .swatch-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); }
+
+    .pair-section {
+      width: 100%;
+      max-width: 920px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .pair-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 0 6px;
+    }
+    .pair-header h2 { font-size: 1.12rem; font-weight: 800; color: var(--stage-ink); }
+    .pair-header a {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--stage-primary);
+      text-decoration: none;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--stage-container);
+    }
+
+    .compare-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 28px;
+      width: 100%;
+    }
+    .frame-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .theme-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 5px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--stage-outline);
+      background: var(--stage-surface);
+      color: var(--stage-ink);
+    }
+
+    /* Quadro Android 412 x 915 px */
+    .phone-frame {
+      width: 412px;
+      height: 915px;
+      background: var(--bg-app);
+      color: var(--ink);
+      border-radius: 38px;
+      border: 8px solid var(--bezel);
+      box-shadow: 0 26px 60px rgba(8, 16, 32, 0.34);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .status-bar {
+      height: 30px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+    .gesture-bar {
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-app);
+      flex-shrink: 0;
+    }
+    .gesture-bar.surface-bg { background: var(--surface); }
+    .gesture-pill { width: 112px; height: 4px; border-radius: 999px; background: var(--gesture-pill); }
+
+    /* Estilos Biblioteca (02) */
+    .top-bar {
+      padding: 4px 16px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .top-title { display: flex; align-items: center; gap: 10px; }
+    .mini-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+    }
+    .top-title h3 { font-size: 1.2rem; font-weight: 800; color: var(--ink); }
+    .top-title small { display: block; font-size: 0.74rem; color: var(--ink-muted); font-weight: 500; }
+    .icon-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      text-decoration: none;
+    }
+    .search-wrap { padding: 0 16px 10px; flex-shrink: 0; }
+    .search-box {
+      min-height: 50px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink-muted);
+      font-size: 0.92rem;
+    }
+    .chips-row {
+      display: flex;
+      gap: 8px;
+      padding: 0 16px 8px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .chip {
+      min-height: 48px;
+      padding: 0 14px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.84rem;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .chip.active {
+      background: var(--primary-container);
+      border-color: var(--primary-mid);
+      color: var(--primary-ink);
+    }
+    .cards-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2px 16px 128px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+      padding: 2px 4px;
+    }
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+    }
+    .exp-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 13px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .exp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .exp-cat {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--primary-container);
+      color: var(--primary-ink);
+    }
+    .exp-cat.amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .exp-cat.sky { background: var(--sky-soft); color: var(--sky-ink); }
+    .exp-date { font-size: 0.75rem; color: var(--ink-muted); }
+    .exp-title { font-size: 1.02rem; font-weight: 700; color: var(--ink); line-height: 1.3; }
+    .exp-meta { font-size: 0.85rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+    .exp-actions { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+    .btn-card {
+      flex: 1;
+      min-height: 48px;
+      border-radius: 14px;
+      background: var(--surface-variant);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.85rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-card.present { background: var(--primary); color: #ffffff; }
+    .btn-share-mini {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      text-decoration: none;
+    }
+    .fab-wrap {
+      position: absolute;
+      bottom: 18px;
+      left: 0;
+      right: 0;
+      padding: 18px 18px 8px;
+      background: linear-gradient(to top, var(--bg-app) 46%, transparent 100%);
+      display: flex;
+      justify-content: flex-end;
+      pointer-events: none;
+    }
+    .fab-main {
+      pointer-events: auto;
+      min-height: 56px;
+      padding: 0 22px;
+      border-radius: 18px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.95rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 10px 24px rgba(13, 59, 122, 0.32);
+    }
+
+    /* Estilos Consórcio (05) */
+    .app-bar {
+      padding: 4px 12px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .app-bar-left { display: flex; align-items: center; gap: 6px; }
+    .draft-pill {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .kpi-hero {
+      background: var(--hero-grad);
+      border-radius: 24px;
+      padding: 18px;
+      color: #ffffff;
+    }
+    .kpi-client { font-size: 0.78rem; font-weight: 600; color: #cfe0fc; margin-bottom: 4px; }
+    .kpi-title { font-size: 1.04rem; font-weight: 700; margin-bottom: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kpi-box {
+      background: rgba(255, 255, 255, 0.13);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 16px;
+      padding: 10px 12px;
+    }
+    .kpi-box small { display: block; font-size: 0.72rem; color: #dbeafe; margin-bottom: 2px; }
+    .kpi-box strong { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 22px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-title {
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .slider-group { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.84rem; }
+    .slider-head span { color: var(--ink-muted); font-weight: 600; }
+    .slider-head strong { color: var(--primary-ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .slider-wrap { min-height: 48px; display: flex; align-items: center; }
+    .slider-wrap input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--slider-track);
+      outline: none;
+      cursor: pointer;
+    }
+    .slider-wrap input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    .slider-wrap input[type="range"]::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-thumb);
+      border: 3px solid var(--slider-thumb-border);
+      box-shadow: 0 2px 8px rgba(13, 59, 122, 0.35);
+    }
+    .slider-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stacked-bar {
+      height: 18px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--surface-variant);
+      gap: 2px;
+    }
+    .seg { height: 100%; }
+    .seg-bem { background: var(--seg-bem); }
+    .seg-adm { background: var(--amber); }
+    .seg-fr { background: var(--sky); }
+    .bd-row { display: flex; align-items: center; justify-content: space-between; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+    .bd-left { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .bd-right { text-align: right; }
+    .bd-right strong { color: var(--ink); display: block; font-size: 0.86rem; }
+    .bd-right small { color: var(--ink-muted); font-size: 0.74rem; }
+    .disclaimer {
+      font-size: 0.73rem;
+      line-height: 1.38;
+      color: var(--ink-muted);
+      background: var(--surface-variant);
+      border-radius: 12px;
+      padding: 9px 12px;
+      text-align: center;
+    }
+    .action-bar {
+      padding: 10px 14px 8px;
+      background: var(--surface);
+      border-top: 1px solid var(--outline);
+      display: flex;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .btn-outline {
+      flex: 1;
+      min-height: 50px;
+      border-radius: 999px;
+      border: 1.5px solid var(--outline);
+      background: var(--surface);
+      color: var(--primary-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-approve {
+      flex: 1.25;
+      min-height: 50px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.92rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <nav class="proto-bar" aria-label="Navegação do protótipo">
+    <a href="index.html">← Índice</a>
+    <span>Tela 11 de 11 · Comparativo</span>
+    <a href="01-login.html">Tela 01 →</a>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Alternar modo claro e escuro" aria-pressed="false">Escuro</button>
+  </nav>
+
+  <section class="intro-card" aria-label="Resumo da paleta claro e escuro">
+    <div>
+      <h1>Comparativo Claro × Escuro (412 × 915 px)</h1>
+      <p>Mesmo layout, mesma identidade em azul profundo e superfícies azul-acinzentadas escuras (sem preto puro), mantendo contraste de texto ≥ 4,5:1 (WCAG AA) e sliders legíveis.</p>
+    </div>
+    <div class="swatch-strip" aria-label="Amostras da paleta">
+      <span class="swatch-pill"><span class="swatch-dot" style="background:#0d3b7a"></span>Primária claro</span>
+      <span class="swatch-pill"><span class="swatch-dot" style="background:#0f1726"></span>Fundo escuro</span>
+      <span class="swatch-pill"><span class="swatch-dot" style="background:#162235"></span>Cartão escuro</span>
+      <span class="swatch-pill"><span class="swatch-dot" style="background:#93c5fd"></span>Texto acento escuro</span>
+    </div>
+  </section>
+
+  <!-- PAR 1: BIBLIOTECA -->
+  <section class="pair-section" aria-label="Comparativo da Biblioteca">
+    <div class="pair-header">
+      <h2>02 · Biblioteca Offline (Claro × Escuro)</h2>
+      <a href="02-biblioteca.html">Abrir tela completa →</a>
+    </div>
+
+    <div class="compare-row">
+      <!-- Biblioteca Claro -->
+      <div class="frame-col">
+        <span class="theme-label">Modo Claro</span>
+        <div class="phone-frame theme-light" role="region" aria-label="Biblioteca em modo claro">
+          <header class="status-bar">
+            <span>09:42</span>
+            <span>Wi-Fi · 85%</span>
+          </header>
+          <div class="top-bar">
+            <div class="top-title">
+              <div class="mini-logo" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3V6z"/><path d="M8 12v-2m4 2V8m4 4V9" stroke="#fbbf24" stroke-width="2.2"/></svg>
+              </div>
+              <div>
+                <h3>Biblioteca</h3>
+                <small>Pronto para abrir sem internet</small>
+              </div>
+            </div>
+            <a class="icon-btn" href="09-configuracoes.html" aria-label="Configurações">⚙</a>
+          </div>
+          <div class="search-wrap">
+            <div class="search-box">🔍 Buscar cliente ou produto...</div>
+          </div>
+          <div class="chips-row">
+            <span class="chip active">Todos (4)</span>
+            <span class="chip">Consórcio</span>
+            <span class="chip">Crédito PJ</span>
+          </div>
+          <div class="cards-scroll">
+            <div class="section-head"><span>Explicadores salvos</span><span class="offline-pill">4 offline</span></div>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat">Consórcio</span><span class="exp-date">Hoje · Ilustrativo</span></div>
+              <div class="exp-title">Padaria Silva — Carta de R$ 200 mil</div>
+              <p class="exp-meta">120 meses · Parcela ref. R$ 1.966,67</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="05-rascunho-consorcio.html">Editar</a>
+                <a class="btn-card present" href="07-apresentacao.html">Apresentar</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat amber">SAC × Price</span><span class="exp-date">Ontem · Ilustrativo</span></div>
+              <div class="exp-title">Marcenaria Horizonte — SAC × Price</div>
+              <p class="exp-meta">R$ 200 mil em 60 meses · Taxa 1,45% a.m.</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="06-rascunho-sac-price.html">Editar</a>
+                <a class="btn-card present" href="06-rascunho-sac-price.html">Ver comparativo</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat sky">Capital de giro</span><span class="exp-date">04/12 · Ilustrativo</span></div>
+              <div class="exp-title">Oficina Central — Capital de Giro</div>
+              <p class="exp-meta">R$ 80 mil · 24 meses · Carência 60 dias</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="02-biblioteca.html">Abrir modelo</a>
+                <a class="btn-card present" href="06-rascunho-sac-price.html">Simular</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+          </div>
+          <div class="fab-wrap"><a class="fab-main" href="03-novo-pedido.html">+ Novo explicador</a></div>
+          <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+        </div>
+      </div>
+
+      <!-- Biblioteca Escuro -->
+      <div class="frame-col">
+        <span class="theme-label">Modo Escuro</span>
+        <div class="phone-frame theme-dark" role="region" aria-label="Biblioteca em modo escuro">
+          <header class="status-bar">
+            <span>09:42</span>
+            <span>Wi-Fi · 85%</span>
+          </header>
+          <div class="top-bar">
+            <div class="top-title">
+              <div class="mini-logo" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3V6z"/><path d="M8 12v-2m4 2V8m4 4V9" stroke="#fbbf24" stroke-width="2.2"/></svg>
+              </div>
+              <div>
+                <h3>Biblioteca</h3>
+                <small>Pronto para abrir sem internet</small>
+              </div>
+            </div>
+            <a class="icon-btn" href="09-configuracoes.html" aria-label="Configurações">⚙</a>
+          </div>
+          <div class="search-wrap">
+            <div class="search-box">🔍 Buscar cliente ou produto...</div>
+          </div>
+          <div class="chips-row">
+            <span class="chip active">Todos (4)</span>
+            <span class="chip">Consórcio</span>
+            <span class="chip">Crédito PJ</span>
+          </div>
+          <div class="cards-scroll">
+            <div class="section-head"><span>Explicadores salvos</span><span class="offline-pill">4 offline</span></div>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat">Consórcio</span><span class="exp-date">Hoje · Ilustrativo</span></div>
+              <div class="exp-title">Padaria Silva — Carta de R$ 200 mil</div>
+              <p class="exp-meta">120 meses · Parcela ref. R$ 1.966,67</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="05-rascunho-consorcio.html">Editar</a>
+                <a class="btn-card present" href="07-apresentacao.html">Apresentar</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat amber">SAC × Price</span><span class="exp-date">Ontem · Ilustrativo</span></div>
+              <div class="exp-title">Marcenaria Horizonte — SAC × Price</div>
+              <p class="exp-meta">R$ 200 mil em 60 meses · Taxa 1,45% a.m.</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="06-rascunho-sac-price.html">Editar</a>
+                <a class="btn-card present" href="06-rascunho-sac-price.html">Ver comparativo</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+            <article class="exp-card">
+              <div class="exp-top"><span class="exp-cat sky">Capital de giro</span><span class="exp-date">04/12 · Ilustrativo</span></div>
+              <div class="exp-title">Oficina Central — Capital de Giro</div>
+              <p class="exp-meta">R$ 80 mil · 24 meses · Carência 60 dias</p>
+              <div class="exp-actions">
+                <a class="btn-card" href="02-biblioteca.html">Abrir modelo</a>
+                <a class="btn-card present" href="06-rascunho-sac-price.html">Simular</a>
+                <a class="btn-share-mini" href="08-compartilhar.html" aria-label="Compartilhar">↗</a>
+              </div>
+            </article>
+          </div>
+          <div class="fab-wrap"><a class="fab-main" href="03-novo-pedido.html">+ Novo explicador</a></div>
+          <div class="gesture-bar" aria-hidden="true"><div class="gesture-pill"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PAR 2: CONSÓRCIO -->
+  <section class="pair-section" aria-label="Comparativo do Explicador de Consórcio">
+    <div class="pair-header">
+      <h2>05 · Rascunho Consórcio (Claro × Escuro)</h2>
+      <a href="05-rascunho-consorcio.html">Abrir tela completa →</a>
+    </div>
+
+    <div class="compare-row">
+      <!-- Consórcio Claro -->
+      <div class="frame-col">
+        <span class="theme-label">Modo Claro</span>
+        <div class="phone-frame theme-light" role="region" aria-label="Consórcio em modo claro">
+          <header class="status-bar"><span>09:44</span><span>Wi-Fi · 85%</span></header>
+          <div class="app-bar">
+            <div class="app-bar-left"><strong style="font-size:1.04rem;padding-left:8px;">← Consórcio</strong></div>
+            <span class="draft-pill">Rascunho · Revisar</span>
+          </div>
+          <div class="scroll-area">
+            <section class="kpi-hero">
+              <div class="kpi-client">Padaria Silva · Dados ilustrativos</div>
+              <div class="kpi-title">Simulador de Consórcio PJ</div>
+              <div class="kpi-grid">
+                <div class="kpi-box"><small>Parcela mensal</small><strong id="lParcela">R$ 1.966,67</strong></div>
+                <div class="kpi-box"><small>Total pago</small><strong id="lTotal">R$ 236.000</strong></div>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card-title">Ajuste os parâmetros ao vivo</div>
+              <div class="slider-group">
+                <div class="slider-head"><span>Carta de crédito</span><strong id="lValCarta">R$ 200.000</strong></div>
+                <div class="slider-wrap"><input id="lCarta" type="range" min="50000" max="1000000" step="10000" value="200000" aria-label="Carta de crédito no modo claro" /></div>
+              </div>
+              <div class="slider-grid-2">
+                <div class="slider-group">
+                  <div class="slider-head"><span>Prazo</span><strong id="lValPrazo">120 meses</strong></div>
+                  <div class="slider-wrap"><input id="lPrazo" type="range" min="24" max="180" step="6" value="120" aria-label="Prazo no modo claro" /></div>
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span>Taxa adm.</span><strong id="lValAdm">16,0%</strong></div>
+                  <div class="slider-wrap"><input id="lAdm" type="range" min="8" max="24" step="0.5" value="16" aria-label="Taxa de administração no modo claro" /></div>
+                </div>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card-title"><span>Para onde vai cada R$ 1,00</span><span style="font-size:0.74rem;color:var(--ink-muted);font-weight:600;">Composição</span></div>
+              <div class="stacked-bar" aria-hidden="true">
+                <div class="seg seg-bem" id="lBarBem" style="width:84.7%"></div>
+                <div class="seg seg-adm" id="lBarAdm" style="width:13.6%"></div>
+                <div class="seg seg-fr" id="lBarFr" style="width:1.7%"></div>
+              </div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--seg-bem)"></span>Fundo comum</div><div class="bd-right"><strong id="lRsBem">R$ 1.666,67</strong></div></div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--amber)"></span>Taxa adm.</div><div class="bd-right"><strong id="lRsAdm">R$ 266,67</strong></div></div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--sky)"></span>Fundo reserva</div><div class="bd-right"><strong id="lRsFr">R$ 33,33</strong></div></div>
+            </section>
+            <footer class="disclaimer">Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.</footer>
+          </div>
+          <div class="action-bar">
+            <a class="btn-outline" href="03-novo-pedido.html">Ajustar pedido</a>
+            <a class="btn-approve" href="07-apresentacao.html">✓ Aprovar</a>
+          </div>
+          <div class="gesture-bar surface-bg" aria-hidden="true"><div class="gesture-pill"></div></div>
+        </div>
+      </div>
+
+      <!-- Consórcio Escuro -->
+      <div class="frame-col">
+        <span class="theme-label">Modo Escuro</span>
+        <div class="phone-frame theme-dark" role="region" aria-label="Consórcio em modo escuro">
+          <header class="status-bar"><span>09:44</span><span>Wi-Fi · 85%</span></header>
+          <div class="app-bar">
+            <div class="app-bar-left"><strong style="font-size:1.04rem;padding-left:8px;">← Consórcio</strong></div>
+            <span class="draft-pill">Rascunho · Revisar</span>
+          </div>
+          <div class="scroll-area">
+            <section class="kpi-hero">
+              <div class="kpi-client">Padaria Silva · Dados ilustrativos</div>
+              <div class="kpi-title">Simulador de Consórcio PJ</div>
+              <div class="kpi-grid">
+                <div class="kpi-box"><small>Parcela mensal</small><strong id="dParcela">R$ 1.966,67</strong></div>
+                <div class="kpi-box"><small>Total pago</small><strong id="dTotal">R$ 236.000</strong></div>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card-title">Ajuste os parâmetros ao vivo</div>
+              <div class="slider-group">
+                <div class="slider-head"><span>Carta de crédito</span><strong id="dValCarta">R$ 200.000</strong></div>
+                <div class="slider-wrap"><input id="dCarta" type="range" min="50000" max="1000000" step="10000" value="200000" aria-label="Carta de crédito no modo escuro" /></div>
+              </div>
+              <div class="slider-grid-2">
+                <div class="slider-group">
+                  <div class="slider-head"><span>Prazo</span><strong id="dValPrazo">120 meses</strong></div>
+                  <div class="slider-wrap"><input id="dPrazo" type="range" min="24" max="180" step="6" value="120" aria-label="Prazo no modo escuro" /></div>
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span>Taxa adm.</span><strong id="dValAdm">16,0%</strong></div>
+                  <div class="slider-wrap"><input id="dAdm" type="range" min="8" max="24" step="0.5" value="16" aria-label="Taxa de administração no modo escuro" /></div>
+                </div>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card-title"><span>Para onde vai cada R$ 1,00</span><span style="font-size:0.74rem;color:var(--ink-muted);font-weight:600;">Composição</span></div>
+              <div class="stacked-bar" aria-hidden="true">
+                <div class="seg seg-bem" id="dBarBem" style="width:84.7%"></div>
+                <div class="seg seg-adm" id="dBarAdm" style="width:13.6%"></div>
+                <div class="seg seg-fr" id="dBarFr" style="width:1.7%"></div>
+              </div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--seg-bem)"></span>Fundo comum</div><div class="bd-right"><strong id="dRsBem">R$ 1.666,67</strong></div></div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--amber)"></span>Taxa adm.</div><div class="bd-right"><strong id="dRsAdm">R$ 266,67</strong></div></div>
+              <div class="bd-row"><div class="bd-left"><span class="dot" style="background:var(--sky)"></span>Fundo reserva</div><div class="bd-right"><strong id="dRsFr">R$ 33,33</strong></div></div>
+            </section>
+            <footer class="disclaimer">Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise.</footer>
+          </div>
+          <div class="action-bar">
+            <a class="btn-outline" href="03-novo-pedido.html">Ajustar pedido</a>
+            <a class="btn-approve" href="07-apresentacao.html">✓ Aprovar</a>
+          </div>
+          <div class="gesture-bar surface-bg" aria-hidden="true"><div class="gesture-pill"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const fmtBRL = (v, dec = 2) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+    function bindConsorcio(prefix) {
+      const slC = document.getElementById(prefix + 'Carta');
+      const slP = document.getElementById(prefix + 'Prazo');
+      const slA = document.getElementById(prefix + 'Adm');
+      const fr = 0.02;
+
+      function calc() {
+        const carta = Number(slC.value);
+        const prazo = Number(slP.value);
+        const adm = Number(slA.value) / 100;
+        const fator = 1 + adm + fr;
+        const total = carta * fator;
+        const parcela = total / prazo;
+
+        document.getElementById(prefix + 'ValCarta').textContent = fmtBRL(carta, 0);
+        document.getElementById(prefix + 'ValPrazo').textContent = `${prazo} meses`;
+        document.getElementById(prefix + 'ValAdm').textContent = `${(adm * 100).toFixed(1).replace('.', ',')}%`;
+        document.getElementById(prefix + 'Parcela').textContent = fmtBRL(parcela, 2);
+        document.getElementById(prefix + 'Total').textContent = fmtBRL(total, 0);
+        document.getElementById(prefix + 'BarBem').style.width = `${((1 / fator) * 100).toFixed(1)}%`;
+        document.getElementById(prefix + 'BarAdm').style.width = `${((adm / fator) * 100).toFixed(1)}%`;
+        document.getElementById(prefix + 'BarFr').style.width = `${((fr / fator) * 100).toFixed(1)}%`;
+        document.getElementById(prefix + 'RsBem').textContent = fmtBRL(carta / prazo, 2);
+        document.getElementById(prefix + 'RsAdm').textContent = fmtBRL((carta * adm) / prazo, 2);
+        document.getElementById(prefix + 'RsFr').textContent = fmtBRL((carta * fr) / prazo, 2);
+      }
+
+      [slC, slP, slA].forEach((el) => el.addEventListener('input', calc));
+      calc();
+    }
+
+    bindConsorcio('l');
+    bindConsorcio('d');
+
+    (function initThemeToggle() {
+      var btn = document.getElementById('themeToggle');
+      if (!btn) return;
+      var root = document.documentElement;
+      function syncBtn(theme) {
+        var isDark = theme === 'dark';
+        btn.setAttribute('aria-pressed', String(isDark));
+        btn.setAttribute('aria-label', isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro');
+        btn.innerHTML = isDark
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Claro</span>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Escuro</span>';
+      }
+      syncBtn(root.getAttribute('data-theme') || 'light');
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('tradutor-pj-theme', next); } catch (e) {}
+        syncBtn(next);
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function (e) {
+          var saved = null;
+          try { saved = localStorage.getItem('tradutor-pj-theme'); } catch (err) {}
+          if (!saved) {
+            var next = e.matches ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncBtn(next);
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+      }
+    })();
+  </script>
+</body>
+</html>
