@@ -1,5 +1,7 @@
 # T2 — Biblioteca
 
+> Histórico T0–T6. Consulte o [roadmap vigente](../../../ROADMAP.md) e a [correspondência das fases](../BASE.md).
+
 **Estado:** Não iniciada. **Checkpoint:** CP2. **Índice:** [V1](../V1.md).
 
 **Resultado:** todo explicador aprovado fica numa biblioteca offline, com versões, e pode ser reaberto para outro cliente sem chamar a IA.

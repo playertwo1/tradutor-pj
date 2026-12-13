@@ -1,5 +1,7 @@
 # T4 — Acabamento
 
+> Histórico T0–T6. Consulte o [roadmap vigente](../../../ROADMAP.md) e a [correspondência das fases](../BASE.md).
+
 **Estado:** Não iniciada. **Checkpoint:** CP4. **Índice:** [V1](../V1.md).
 
 **Resultado:** o app segue as telas aprovadas nos dois temas, trata os erros previstos e passa na revisão de acessibilidade.

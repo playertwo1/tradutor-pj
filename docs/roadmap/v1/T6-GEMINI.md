@@ -1,5 +1,7 @@
 # T6 — Gemini
 
+> Histórico T0–T6. Consulte o [roadmap vigente](../../../ROADMAP.md) e a [correspondência das fases](../BASE.md).
+
 **Estado:** Condicional a CP5. **Checkpoint:** CP6. **Índice:** [V1](../V1.md).
 
 **Resultado:** o autor pode gerar com Gemini/Antigravity quando a cota do ChatGPT acabar.

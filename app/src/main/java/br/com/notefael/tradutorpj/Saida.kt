@@ -1,0 +1,99 @@
+package br.com.notefael.tradutorpj
+
+import android.content.*
+import android.graphics.*
+import android.graphics.pdf.PdfDocument
+import android.text.*
+import android.webkit.WebView
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import org.json.JSONArray
+
+private const val LARGURA=515
+private const val ALTURA=660
+private const val ALTURA_BARRA=34
+
+/** Prepara o arquivo do cliente e abre a folha Android. Abrir a folha não registra entrega. */
+fun compartilhar(ctx:Context,f:Ficha,web:WebView,pdf:Boolean,cenario:Int?=null){
+ f.verificar()
+ web.evaluateJavascript("""(()=>{
+  const t=id=>el(id).textContent;
+  const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
+  return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
+ })()"""){raw->
+  runCatching {
+   val dados=JSONArray(JSONArray("[$raw]").getString(0))
+   require(webViewJsonEquivalente(dados.getString(0),f.dadosDoLeitor())) { "Aprove as alterações antes de enviar." }
+   // Sobras de envios com mais de um dia; o destino já teve tempo de ler.
+   File(ctx.cacheDir,"envios").listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86_400_000L}?.forEach{it.deleteRecursively()}
+   val dir=File(ctx.cacheDir,"envios/"+UUID.randomUUID()).apply{mkdirs()}
+   val arq=File(dir,nomeArquivo(f.produto,f.cliente,f.versao,pdf))
+   if(!pdf)arq.writeText(htmlDoCliente(f,cenario))
+   else gravarPdf(arq,blocosDoPdf(f,cenario,Tela(dados.getString(1),dados.getString(2),dados.getString(3),dados.getString(4),dados.getString(5))))
+   val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",arq)
+   ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
+    type=tipoMime(pdf)
+    putExtra(Intent.EXTRA_STREAM,uri)
+    clipData=ClipData.newRawUri(arq.name,uri)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+   },"Compartilhar com o cliente"))
+  }.onFailure{
+   val motivo=(it as? IllegalArgumentException)?.message?:"Não foi possível preparar o arquivo."
+   android.widget.Toast.makeText(ctx,motivo,1).show()
+  }
+ }
+}
+
+private fun texto(s:String,paint:TextPaint)=StaticLayout.Builder.obtain(s,0,s.length,paint,LARGURA).build()
+
+private fun gravarPdf(arq:File,blocos:List<Bloco>){
+ val corpo=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.rgb(15,31,56);textSize=13f}
+ val titulo=TextPaint(corpo).apply{color=Color.rgb(13,59,122);isFakeBoldText=true}
+ val marca=TextPaint(titulo).apply{textSize=20f}
+ val rotulos=blocos.map{texto(it.rotulo,titulo)}
+ val valores=blocos.map{texto(it.valor,corpo)}
+ val medidas=blocos.indices.map{i->
+  val v=valores[i]
+  Medida(rotulos[i].height+4,
+   if(blocos[i].barras.isNotEmpty())blocos[i].barras.map{ALTURA_BARRA}
+   else (0 until v.lineCount).map{v.getLineBottom(it)-v.getLineTop(it)})
+ }
+ val paginas=paginar(medidas,ALTURA)
+ val doc=PdfDocument()
+ try {
+  paginas.forEachIndexed{n,trechos->
+   val pag=doc.startPage(PdfDocument.PageInfo.Builder(595,842,n+1).create())
+   pag.canvas.apply{
+    drawText("Tradutor PJ",40f,50f,marca)
+    drawRect(40f,64f,555f,67f,marca)
+    for(t in trechos){
+     val b=blocos[t.bloco]
+     save();translate(40f,85f+t.topo)
+     rotulos[t.bloco].draw(this)
+     translate(0f,medidas[t.bloco].rotulo.toFloat())
+     if(b.barras.isNotEmpty()){
+      val maior=b.barras.maxOf{it.valor}.coerceAtLeast(1.0)
+      val cores=intArrayOf(Color.rgb(25,84,166),Color.rgb(217,119,6),Color.rgb(14,165,233))
+      for(k in t.de until t.ate){
+       val barra=b.barras[k]
+       drawText(barra.legenda+": "+reais(barra.valor),0f,13f,corpo)
+       drawRect(0f,19f,(LARGURA*barra.valor.coerceAtLeast(0.0)/maior).toFloat(),29f,Paint().apply{color=cores[k%cores.size]})
+       translate(0f,ALTURA_BARRA.toFloat())
+      }
+     } else if(t.ate>t.de){
+      val v=valores[t.bloco]
+      val y=v.getLineTop(t.de)
+      clipRect(0,0,LARGURA,v.getLineBottom(t.ate-1)-y)
+      translate(0f,-y.toFloat());v.draw(this)
+     }
+     restore()
+    }
+    translate(40f,760f);texto(aviso,corpo).draw(this)
+    drawText("Página ${n+1} de ${paginas.size}",0f,60f,corpo)
+   }
+   doc.finishPage(pag)
+  }
+  arq.outputStream().use{doc.writeTo(it)}
+ } finally { doc.close() }
+}

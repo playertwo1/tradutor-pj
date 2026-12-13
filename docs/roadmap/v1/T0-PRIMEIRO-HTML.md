@@ -1,5 +1,7 @@
 # T0 — Primeiro HTML
 
+> Histórico T0–T6. Consulte o [roadmap vigente](../../../ROADMAP.md) e a [correspondência das fases](../BASE.md).
+
 **Estado:** Não iniciada. **Checkpoint:** CP0. **Índice:** [V1](../V1.md).
 
 **Resultado:** no celular do autor, um pedido de texto sobre consórcio vira um explicador HTML interativo gerado pela IA, exibido na WebView, em até 1 min.

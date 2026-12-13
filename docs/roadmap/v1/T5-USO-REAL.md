@@ -1,5 +1,7 @@
 # T5 — Uso real
 
+> Histórico T0–T6. Consulte o [roadmap vigente](../../../ROADMAP.md) e a [correspondência das fases](../BASE.md).
+
 **Estado:** Não iniciada. **Checkpoint:** CP5. **Índice:** [V1](../V1.md).
 
 **Resultado:** 1 mês de uso medido contra as metas de sucesso, e o que doeu virou tarefa.

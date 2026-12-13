@@ -1,0 +1,886 @@
+package br.com.notefael.tradutorpj
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.*
+import android.webkit.*
+import android.widget.Toast
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.*
+import com.google.android.gms.auth.api.identity.*
+import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.*
+import java.time.LocalDate
+import java.util.UUID
+import java.text.*
+import org.json.JSONObject
+
+class MainActivity:ComponentActivity(){
+ override fun onCreate(state:Bundle?){
+  super.onCreate(state)
+  // Decisão do autor (M57): sem captura de tela, gravação ou miniatura em recentes com dados do atendimento.
+  window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
+  enableEdgeToEdge()
+  setContent { Aplicativo() }
+ }
+}
+@Composable fun Botao(t:String,acao:()->Unit){
+ Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(t)}
+}
+@Composable fun Campo(t:String,v:String,multi:Boolean=false,f:(String)->Unit){
+ OutlinedTextField(v,f,Modifier.fillMaxWidth(),label={Text(t)},minLines=if(multi)4 else 1,shape=RoundedCornerShape(16.dp))
+}
+@Composable fun Escolha(lista:List<String>,atual:String,f:(String)->Unit){
+ Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+  lista.forEach{FilterChip(it==atual,{f(it)},{Text(it)},Modifier.heightIn(min=48.dp))}
+ }
+}
+fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace(Regex("\\p{M}"),"")
+@Composable fun MainActivity.Aplicativo(){
+ val ctx=this
+ val bib=remember{Biblioteca(ctx.applicationContext)}
+ val cofre=remember{Cofre(ctx)}
+ val scope=rememberCoroutineScope()
+ var tela by rememberSaveable{mutableStateOf(TELA_BOAS_VINDAS)}
+ var prov by remember{mutableStateOf(GPT)}
+ var tema by remember{mutableStateOf("Sistema")}
+ var formato by remember{mutableStateOf("PDF")}
+ var lista by remember{mutableStateOf(listOf<Ficha>())}
+ var fila by remember{mutableStateOf(listOf<Ficha>())}
+ var ficha by remember{mutableStateOf<Ficha?>(null)}
+ val pedidoEstado=rememberSaveable{mutableStateOf("")}
+ var pedido by pedidoEstado
+ var produto by rememberSaveable{mutableStateOf("")}
+ var cliente by rememberSaveable{mutableStateOf("")}
+ var valor by rememberSaveable{mutableStateOf("")}
+ var prazo by rememberSaveable{mutableStateOf("")}
+ var taxa by rememberSaveable{mutableStateOf("")}
+ var reserva by rememberSaveable{mutableStateOf("2")}
+ var ajuste by rememberSaveable{mutableStateOf("")}
+ var busca by rememberSaveable{mutableStateOf("")}
+ var filtro by rememberSaveable{mutableStateOf("Todos")}
+ var modo by rememberSaveable{mutableStateOf(modoPersistido(null))}
+ var modoManual by rememberSaveable{mutableStateOf("")}
+ var trocaPendente by rememberSaveable{mutableStateOf("")}
+ var instrucaoTravada by rememberSaveable{mutableStateOf("")}
+ var textoTravado by rememberSaveable{mutableStateOf("")}
+ var fichaId by rememberSaveable{mutableStateOf("")}
+ var sessaoFicha by rememberSaveable{mutableStateOf("")}
+ var sessaoControles by rememberSaveable{mutableStateOf("")}
+ var revisaoId by rememberSaveable{mutableStateOf("")}
+ var origem by rememberSaveable{mutableStateOf(TELA_BIBLIOTECA)}
+ var jaRestaurou by rememberSaveable{mutableStateOf(false)}
+ var favoritos by remember{mutableStateOf(setOf<String>())}
+ var colecoes by remember{mutableStateOf(EstadoColecoes())}
+ var situacaoFiltro by rememberSaveable{mutableStateOf("Aprovados")}
+ var colecaoFiltro by rememberSaveable{mutableStateOf("Todas")}
+ var desdeFiltro by rememberSaveable{mutableStateOf("")}
+ var nomeColecao by rememberSaveable{mutableStateOf("")}
+ var nomeRenomear by rememberSaveable{mutableStateOf("")}
+ var navegou by remember{mutableStateOf(false)}
+ val saindo=remember{mutableStateOf(false)}
+ var erro by remember{mutableStateOf(ErroGeracao.MONTAGEM)}
+ var detalhe by remember{mutableStateOf("")}
+ var correcao by remember{mutableStateOf<Pair<String,String>?>(null)}
+ val pedidos=remember{Pedidos()}
+ var trabalho by remember{mutableStateOf<Job?>(null)}
+ val ouvirEstado=remember{mutableStateOf(false)}
+ var ouvir by ouvirEstado
+ val sessaoEstado=remember{mutableStateOf(SessaoDitado())}
+ var painelDitado by remember{mutableStateOf(PainelDitado("","","","","",emptyList(),emptyList()))}
+ var confirmar by remember{mutableStateOf(false)}
+ var retomar by remember{mutableStateOf(false)}
+ var conectado by remember{mutableStateOf(false)}
+ var gemDesligado by remember{mutableStateOf(false)}
+ var gptDesligado by remember{mutableStateOf(false)}
+ var historicoAberto by rememberSaveable{mutableStateOf(false)}
+ var linhasHistorico by remember{mutableStateOf<List<LinhaHistorico>?>(null)}
+ var escolhasHistorico by remember{mutableStateOf(listOf<String>())}
+ var diferencasHistorico by remember{mutableStateOf<List<ValorAlterado>?>(null)}
+ var vistaHistorico by remember{mutableStateOf<RevisaoVista?>(null)}
+ var painelRevisao by remember{mutableStateOf<PainelRevisao?>(null)}
+ var conferenciaExplicita by remember(ficha?.id,ficha?.dados){mutableStateOf(false)}
+ fun desligado(nome:String)=if(nome==GEM)gemDesligado else gptDesligado
+ DisposableEffect(bib){onDispose{bib.db.close()}}
+ val fala=remember{if(android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else null}
+ DisposableEffect(Unit){onDispose{fala?.destroy()}}
+ fun avisoCurto(t:String)=Toast.makeText(ctx,t,Toast.LENGTH_LONG).show()
+ fun preferir(k:String,v:String){scope.launch(Dispatchers.IO){bib.dao.definir(Preferencia(k,v))}}
+ fun atualizar(){scope.launch{lista=withContext(Dispatchers.IO){bib.dao.todas()}}}
+ fun guardarLocal(item:Ficha){
+  if(item.aprovada)return
+  scope.launch{withContext(Dispatchers.IO){bib.dao.gravar(item)};lista=withContext(Dispatchers.IO){bib.dao.todas()}}
+ }
+ fun abrirFicha(item:Ficha,destino:String,de:String){
+  if(item.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
+  origem=de;saindo.value=false;navegou=true
+  ficha=item;fichaId=item.id;cliente=item.cliente
+  val entrada=if(de==TELA_INICIO)OrigemAcesso.INICIO else OrigemAcesso.BIBLIOTECA
+  tela=telaDeAcesso(entrada,item.aprovada,destino)
+ }
+ /** Fora da ficha aberta, o snapshot da WebView não grava nem cria outra versão (D7, H9). */
+ fun deixouFicha()=ignorarSnapshotDaFicha(saindo.value,tela)
+ fun definirFila(passo:PassoFila,importadas:List<Ficha> = emptyList()){
+  val ids=filaApos(fila.map{it.id},passo)
+  val fonte=if(passo is PassoFila.Importou)importadas else fila
+  fila=ids.mapNotNull{id->fonte.find{it.id==id}}
+ }
+ fun seguirContinuidade(item:Ficha,acao:AcaoContinuidade){
+  if(item.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
+  origem=TELA_BIBLIOTECA;saindo.value=false;navegou=true
+  ficha=item;fichaId=item.id;cliente=item.cliente
+  definirFila(PassoFila.AbriuFicha(item.id))
+  tela=if(acao==AcaoContinuidade.ABRIR&&entraEmApresentacao(item.aprovada))"Apresentar" else telaDeAcesso(OrigemAcesso.BIBLIOTECA,item.aprovada,acao.destino)
+ }
+ fun guardarColecoes(e:EstadoColecoes){colecoes=e;preferir(CHAVE_COLECOES,gravarColecoes(e))}
+ var acesso by remember { mutableStateOf<Pair<Servico,Long>?>(null) }
+ fun cancelarAcesso(){
+  acesso?.let{cofre.sessoes.cancelar(it.first,it.second)}
+  acesso=null
+ }
+ fun entrar(nome:String,token:String,validade:Long,id:Long){
+  if(!cofre.sessoes.concluir(servico(nome),id,token,validade))return
+  acesso=null
+  prov=nome;preferir("ia",nome);conectado=true;navegou=true;tela=if(retomar)"Confira antes de gerar" else TELA_INICIO;retomar=false
+ }
+ fun falhou(causa:Throwable?=null){
+  val pendente=acesso
+  if(causa is LoginRecusado&&pendente!=null){cofre.sessoes.recusar(pendente.first,pendente.second);acesso=null;conectado=cofre.ativo(prov)}
+  else cancelarAcesso()
+  if(causa is ContaExcluida)erro=ErroGeracao.CONTA_EXCLUIDA
+  tela=if(retomar)"Erro" else TELA_BOAS_VINDAS
+  avisoCurto(when(causa){
+   is LoginRecusado->"Acesso recusado. Nada foi conectado."
+   is ContaExcluida->ErroGeracao.CONTA_EXCLUIDA.texto(GEM)
+   else->"Não foi possível concluir o acesso. Tente novamente."
+  })
+ }
+ LaunchedEffect(Unit){
+  val prefs=withContext(Dispatchers.IO){bib.dao.preferencias().associate{it.chave to it.valor}}
+  tema=prefs["tema"]?:tema;formato=prefs["formato"]?:formato;prov=prefs["ia"]?:prov
+  gemDesligado=prefs["gem"]=="off";gptDesligado=prefs["gpt"]=="off"
+  favoritos=lerFavoritos(prefs[CHAVE_FAVORITOS])
+  colecoes=lerColecoes(prefs[CHAVE_COLECOES])
+  conectado=cofre.ativo(prov)
+  lista=withContext(Dispatchers.IO){bib.dao.todas().onEach{runCatching{bib.recuperarPendencia(it)}};bib.dao.todas()}
+  if(!jaRestaurou){
+   if(!navegou){
+    modo=modoPersistido(prefs[CHAVE_MODO])
+    tela=destinoInicial(cofre.sessoes.estado(servico(prov)),lista.isEmpty())
+   }
+   jaRestaurou=true
+  }else{
+   val aplicada=retomar(Retomada(tela,fichaId,revisaoId,busca,origem),lista.associate{it.id to it.aprovada})
+   tela=aplicada.tela;fichaId=aplicada.fichaId;revisaoId=aplicada.revisaoId;busca=aplicada.busca;origem=aplicada.origem
+   ficha=if(tela in TELAS_DE_FICHA)lista.find{it.id==fichaId} else ficha
+   if(revisaoId.isNotBlank())historicoAberto=true
+  }
+ }
+ SideEffect{ficha?.let{fichaId=it.id}}
+ LaunchedEffect(ficha?.id,revisaoId){
+  val id=revisaoId
+  val grupo=ficha?.grupo?:return@LaunchedEffect
+  if(id.isBlank()){vistaHistorico=null;return@LaunchedEffect}
+  val vista=runCatching{withContext(Dispatchers.IO){vistaReaberta(Historico(bib.revisoes,grupo),id)}}.getOrNull()
+  if(revisaoId==id&&ficha?.grupo==grupo){vistaHistorico=vista;if(vista==null)avisoCurto("Não foi possível reabrir essa revisão.")}
+ }
+ LaunchedEffect(tela,ficha?.id,ficha?.dados){
+  val atual=ficha
+  if(tela!="Revisar"||atual==null)return@LaunchedEffect
+  val grupo=atual.grupo
+  val id=atual.id
+  val datas=(lista.filter{it.grupo==grupo}+atual).associate{it.id to it.data}
+  val painel=runCatching{withContext(Dispatchers.IO){
+   val h=Historico(bib.revisoes,grupo)
+   val revs=h.revisoes()
+   val linhas=linhasDoHistorico(revs,datas,runCatching{h.aprovada()?.id}.getOrNull())
+   val ultima=revs.lastOrNull()
+   val anterior=ultima?.let{u->u.origemId?.let{oid->revs.find{it.id==oid}}?:revs.dropLast(1).lastOrNull()}
+   val diff=if(ultima!=null&&anterior!=null)valoresAlterados(h.comparar(anterior,ultima)) else emptyList()
+   painelDaRevisao(atual.dados,linhas,diff)
+  }}.getOrElse{painelDaRevisao(atual.dados,emptyList(),emptyList())}
+  if(ficha?.id==id&&tela=="Revisar")painelRevisao=painel
+ }
+ LaunchedEffect(tela,ficha?.id,ficha?.aprovada){
+  val atual=ficha
+  if(tela=="Apresentar"&&atual!=null&&!entraEmApresentacao(atual.aprovada))tela="Revisar"
+ }
+ fun google(token:String?){
+  val id=acesso?.takeIf{it.first==Servico.GEMINI}?.second?:return
+  if(token==null){falhou();return}
+  scope.launch{
+   try{withContext(Dispatchers.IO){verificarGoogle(token)};entrar(GEM,token,System.currentTimeMillis()+15*60_000L,id)}
+   catch(e:Exception){falhou(e)}
+  }
+ }
+ val auth=remember{Identity.getAuthorizationClient(ctx)}
+ val consentir=rememberLauncherForActivityResult(StartIntentSenderForResult()){r->
+  runCatching{google(auth.getAuthorizationResultFromIntent(r.data).accessToken)}.onFailure{falhou()}
+ }
+ fun login(nome:String){
+  if(!loginRealLiberado()){avisoCurto("Login real suspenso. Início e a biblioteca seguem offline.");navegou=true;if(tela !in ABAS_PRINCIPAIS)tela=TELA_INICIO;return}
+  if(desligado(nome)){avisoCurto("$nome desativado após recusa de acesso.");return}
+  cancelarAcesso()
+  val id=cofre.sessoes.iniciar(servico(nome))
+  acesso=servico(nome) to id
+  retomar=tela=="Erro"
+  tela="Conectando"
+  if(nome==GPT)trabalho=scope.launch{
+   try{
+    val token=withContext(Dispatchers.IO){loginCodex{uri->runOnUiThread{
+     runCatching{startActivity(Intent(Intent.ACTION_VIEW,uri))}.onFailure{falhou()}
+    }}}
+    entrar(GPT,token.token,token.validade,id)
+   }catch(e:Exception){if(isActive)falhou(e)}
+  } else {
+   val req=AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("email"),Scope("https://www.googleapis.com/auth/generative-language"))).build()
+   auth.authorize(req).addOnSuccessListener{
+    if(it.hasResolution())consentir.launch(IntentSenderRequest.Builder(it.pendingIntent!!).build()) else google(it.accessToken)
+   }.addOnFailureListener{falhou()}
+  }
+ }
+ val exportar=rememberLauncherForActivityResult(CreateDocument("application/json")){uri->
+  if(uri!=null)scope.launch{
+   runCatching{withContext(Dispatchers.IO){bib.exportarComResumo().also{r->requireNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use{it.write(r.texto)}}}}
+    .onSuccess{avisoCurto(it.aviso)}.onFailure{avisoCurto("Falha ao exportar.")}
+  }
+ }
+ val importar=rememberLauncherForActivityResult(OpenDocument()){uri->
+  if(uri==null){definirFila(PassoFila.TerminouOuCancelou);return@rememberLauncherForActivityResult}
+  scope.launch{
+   runCatching{withContext(Dispatchers.IO){requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use{r->
+    val b=CharArray(4096);val s=StringBuilder()
+    while(true){val n=r.read(b);if(n<0)break;s.append(b,0,n);require(s.length<5000000)}
+    bib.importar(s.toString())
+   }}}
+    .onSuccess{definirFila(PassoFila.Importou(it.map{item->item.id}),it);it.forEach{item->guardarLocal(item)};origem=TELA_AJUSTES;saindo.value=false;ficha=it.first();tela=telaDeAcesso(OrigemAcesso.IMPORTACAO,it.first().aprovada,"Apresentar")}
+    .onFailure{definirFila(PassoFila.TerminouOuCancelou);avisoCurto("Arquivo inválido ou muito grande.")}
+  }
+ }
+ val telaAtual=rememberUpdatedState(tela)
+ fun soltarDitado(fim:FimCaptura){
+  val atual=sessaoEstado.value
+  if(!atual.ouvindo){ouvirEstado.value=false;return}
+  val encerrada=encerrarCaptura(atual,fim)
+  sessaoEstado.value=encerrada
+  pedidoEstado.value=encerrada.texto
+  ouvirEstado.value=false
+  fala?.cancel()
+  avisoDeFim(fim)?.let{avisoCurto(it)}
+ }
+ fun abrirMicrofone(){
+  val rec=fala?:return
+  if(!ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+  if(!telaOuveDitado(telaAtual.value))return
+  sessaoEstado.value=iniciarCaptura(pedidoEstado.value)
+  ouvirEstado.value=true
+  rec.setRecognitionListener(object:RecognitionListener{
+   override fun onReadyForSpeech(p:Bundle?){}
+   override fun onBeginningOfSpeech(){}
+   override fun onRmsChanged(r:Float){}
+   override fun onBufferReceived(b:ByteArray?){}
+   override fun onEndOfSpeech(){}
+   override fun onEvent(i:Int,b:Bundle?){}
+   override fun onError(i:Int){
+    if(!sessaoEstado.value.ouvindo)return
+    val fim=fimPorErro(i)?:return
+    soltarDitado(fim)
+   }
+   override fun onPartialResults(b:Bundle?){
+    val t=b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?:return
+    val atual=aplicarParcial(sessaoEstado.value,t)
+    sessaoEstado.value=atual
+    pedidoEstado.value=atual.texto
+   }
+   override fun onResults(b:Bundle?){
+    val t=b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+    val atual=aplicarFinal(sessaoEstado.value,t)
+    sessaoEstado.value=atual
+    pedidoEstado.value=atual.texto
+    ouvirEstado.value=atual.ouvindo
+   }
+  })
+  val escuta=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+  if(runCatching{rec.startListening(escuta)}.isFailure)soltarDitado(FimCaptura.INTERRUPCAO)
+ }
+ val microfone=rememberLauncherForActivityResult(RequestPermission()){ok->
+  val bloqueio=bloqueioParaGravar(fala!=null,true,ok)
+  if(bloqueio!=null){avisoCurto(mensagemDitado(bloqueio));return@rememberLauncherForActivityResult}
+  abrirMicrofone()
+ }
+ fun tentarDitar(){
+  if(ouvirEstado.value){soltarDitado(FimCaptura.PARAR);return}
+  if(fala==null||Build.VERSION.SDK_INT<31){avisoCurto(mensagemDitado(BloqueioDitado.SEM_RECONHECIMENTO));return}
+  if(Build.VERSION.SDK_INT<33){avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA));return}
+  val consulta=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+  fala.checkRecognitionSupport(consulta,ctx.mainExecutor,object:RecognitionSupportCallback{
+   override fun onSupportResult(support:RecognitionSupport){
+    if(!telaOuveDitado(telaAtual.value)||!ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+    if(!ptBrInstalado(support.installedOnDeviceLanguages)){avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA));return}
+    if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)abrirMicrofone()
+    else microfone.launch(Manifest.permission.RECORD_AUDIO)
+   }
+   override fun onError(error:Int){
+    if(!telaOuveDitado(telaAtual.value))return
+    avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA))
+   }
+  })
+ }
+ fun mudarPedido(novo:String){
+  val atual=sessaoEstado.value
+  if(!atual.ouvindo){pedidoEstado.value=novo;return}
+  val editada=editarCaptura(atual,novo)
+  sessaoEstado.value=editada
+  pedidoEstado.value=editada.texto
+ }
+ DisposableEffect(ctx){
+  val obs=LifecycleEventObserver{_,evento->if(evento==Lifecycle.Event.ON_PAUSE)soltarDitado(FimCaptura.PAUSA)}
+  ctx.lifecycle.addObserver(obs)
+  onDispose{ctx.lifecycle.removeObserver(obs)}
+ }
+ LaunchedEffect(tela){if(!telaOuveDitado(tela))soltarDitado(FimCaptura.PAUSA)}
+ fun conferir(){
+  if(sessaoEstado.value.ouvindo)soltarDitado(FimCaptura.PAUSA)
+  val lidos=camposDe(pedido)
+  val reservaTexto=Regex("""reserva\D{0,15}([\d.,]+)""").find(pedido.busca())?.groupValues?.get(1)
+  val painel=completarComDitado(lidos.produto?:produto,lidos.valor.orEmpty(),lidos.prazo.orEmpty(),lidos.taxa.orEmpty(),reservaTexto.orEmpty(),pedido)
+  produto=painel.produto
+  valor=painel.valor
+  prazo=painel.prazo
+  taxa=painel.taxa
+  reserva=painel.reserva.ifBlank{"2"}
+  cliente=pedido.substringAfterLast("para ","").substringBefore(",")
+  painelDitado=painel
+  tela="Confira antes de gerar"
+ }
+ fun limparTroca(){modoManual="";trocaPendente="";instrucaoTravada="";textoTravado=""}
+ fun gerarAgora(){
+  val anterior=ficha
+  val ajustando=anterior!=null&&ajuste.isNotBlank()
+  val fundo=if(produto=="Consórcio"&&!ajustando)reserva.replace(',','.').toDoubleOrNull() else 0.0
+  if(fundo==null||fundo !in 0.0..20.0){avisoCurto("Confira o fundo de reserva de 0% a 20%.");return}
+  val corpo=if(ajustando)pedido else textoEnviado(pedido,efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado).plano)
+  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"
+  if(produto.isBlank()||pedido.isBlank()){avisoCurto("Informe o produto e o pedido.");return}
+  if(!ajustando&&texto.length>ComposicaoPedido.MAXIMO_PEDIDO){avisoCurto("Pedido longo demais. Resuma o texto.");return}
+  val tipo=if(ajustando)anterior!!.produto else produto
+  val grupo=anterior?.grupo?:UUID.randomUUID().toString()
+  val provedor=prov
+  pedidos.ativar(grupo)
+  val corrente=pedidos.iniciar()
+  detalhe="";correcao=null
+  tela="Gerando"
+  trabalho=scope.launch{
+   try{
+    var corrigido:Desfecho.AguardandoRevisao?=null
+    val conversa=if(ajustando)Ajuste.SoLinguagem(ajuste) else null
+    val (dados,origem)=withContext(Dispatchers.IO){
+     val origem=anterior?.let{registrarRevisao(bib.revisoes,grupo,it.id,it.dados)}
+     val envio=if(conversa!=null)Historico(bib.revisoes,grupo).contextoDoAjuste(origem!!,conversa) else texto
+     geracaoDoBuild(envio,provedor,cofre,tipo,Opcoes(
+      maximoPedido=if(ajustando)MAXIMO_CONTEXTO else ComposicaoPedido.MAXIMO_PEDIDO,
+      cancelado={!isActive},
+      conferir=if(ajustando)conferirConstantes(origem!!.conteudo) else {_->null},
+      aoCorrigir={corrigido=it})) to origem
+    }
+    if(!pedidos.aceitar(corrente))return@launch
+    if(tipo=="Consórcio"&&!ajustando)require(JSONObject(dados).getDouble("reserva")==fundo)
+    val nova=Ficha(grupo=grupo,produto=tipo,cliente=(if(ajustando)anterior!!.cliente else cliente).ifBlank{"Dados ilustrativos"},versao=maxOf(anterior?.versao?:0,lista.filter{it.grupo==grupo}.maxOfOrNull{it.versao}?:0)+1,dados=dados)
+    withContext(Dispatchers.IO){
+     if(conversa!=null)Historico(bib.revisoes,grupo){nova.id}.ajustar(origem!!,conversa,conteudoDe(JSONObject(dados)))
+     else registrarRevisao(bib.revisoes,grupo,nova.id,dados)
+    }
+    correcao=corrigido?.let{nova.id to it.diagnosticoInicial.texto()}
+    definirFila(PassoFila.TerminouOuCancelou)
+    ficha=nova
+    guardarLocal(nova)
+    saindo.value=false
+    tela="Revisar"
+   }catch(e:Exception){
+    if(!isActive)return@launch
+    erro=erroDeGeracao(e)
+    if(e is RascunhoBloqueado)detalhe="Rascunho bloqueado depois de ${e.desfecho.tentativas} correção(ões): ${e.desfecho.diagnosticoInicial.texto()}. Nada foi salvo. Volte e ajuste o pedido."
+    if(erro==ErroGeracao.LOGIN||erro==ErroGeracao.CONTA_EXCLUIDA||erro==ErroGeracao.PROVEDOR_DESATIVADO){cofre.sessoes.revogar(servico(provedor));conectado=false}
+    if(erro==ErroGeracao.PROVEDOR_DESATIVADO){
+     if(provedor==GEM){gemDesligado=true;preferir("gem","off")}else{gptDesligado=true;preferir("gpt","off")}
+    }
+    tela="Erro"
+   }
+  }
+ }
+ fun abrirHistorico(){
+  linhasHistorico=null;escolhasHistorico=emptyList();diferencasHistorico=null;vistaHistorico=null;historicoAberto=true
+ }
+ LaunchedEffect(historicoAberto,ficha?.grupo,ficha?.id){
+  val atual=ficha
+  if(!historicoAberto||atual==null)return@LaunchedEffect
+  val grupo=atual.grupo
+  val datas=(lista.filter{it.grupo==grupo}+atual).associate{it.id to it.data}
+  val carregado=runCatching{withContext(Dispatchers.IO){
+   val h=Historico(bib.revisoes,grupo)
+   linhasDoHistorico(h.revisoes(),datas,h.aprovada()?.id)
+  }}.getOrElse{emptyList()}
+  if(historicoAberto&&ficha?.grupo==grupo)linhasHistorico=carregado
+ }
+ fun voltar(){
+  if(tela=="Apresentar"){
+   if(sessaoControles.isNotBlank())sessaoControles=conservarControles(sessaoControles,PassoApresentacao.SAIR)
+   val aviso=notificacaoAoSair(ficha?.cliente?:"")
+   if(aviso.isNotEmpty()&&!notificacaoExpoeAtendimento(aviso,ficha?.cliente?:""))avisoCurto(aviso)
+  }
+  if(historicoAberto){historicoAberto=false;revisaoId="";vistaHistorico=null;return}
+  saindo.value=true
+  soltarDitado(FimCaptura.PAUSA)
+  cancelarAcesso()
+  trabalho?.cancel();pedidos.cancelar()
+  val abandono=tela=="Revisar"||tela=="Detalhe"
+  val proxima=voltarSemCopia(Retomada(tela,ficha?.id?:fichaId,revisaoId,busca,origem),retomar,ficha!=null&&ajuste.isNotBlank())
+  tela=proxima.tela;revisaoId=proxima.revisaoId
+  if(tela !in TELAS_DE_FICHA&&tela!="Confira antes de gerar"&&tela!="Novo explicador"&&tela!="Gerando"&&tela!="Erro"&&tela!="Conectando"){
+   ficha=null;ajuste=""
+  }
+  if(abandono&&tela in ABAS_PRINCIPAIS)definirFila(PassoFila.TerminouOuCancelou)
+ }
+ BackHandler(tela !in ABAS_PRINCIPAIS&&tela!=TELA_BOAS_VINDAS){voltar()}
+ val escuro=tema=="Escuro"||tema=="Sistema"&&isSystemInDarkTheme()
+ val cores=coresDoApp(escuro)
+ val aberta=ficha
+ if(aberta!=null&&sessaoFicha!=aberta.id){
+  sessaoFicha=aberta.id
+  sessaoControles=runCatching{aberta.dadosDoLeitor()}.getOrDefault("")
+ }
+ val aprovadaNaTela=aberta?.aprovada==true
+ val apresentar=barrasDaTela(tela,aprovadaNaTela)==BarrasSistema.IMERSIVA
+ val chrome=chromeDaApresentacao(tela,aprovadaNaTela)
+ DisposableEffect(apresentar,escuro){
+  val bars=WindowInsetsControllerCompat(window,window.decorView)
+  bars.isAppearanceLightStatusBars=!escuro
+  bars.isAppearanceLightNavigationBars=!escuro
+  if(apresentar)bars.hide(WindowInsetsCompat.Type.systemBars())
+  else bars.show(WindowInsetsCompat.Type.systemBars())
+  onDispose{bars.show(WindowInsetsCompat.Type.systemBars())}
+ }
+ MaterialTheme(colorScheme=cores){
+  Surface(Modifier.fillMaxSize(),color=cores.background,contentColor=cores.onSurface){
+   val f=ficha
+   val ver=tela in listOf("Revisar","Apresentar","Compartilhar com o cliente")&&f!=null
+   val abas=tela in ABAS_PRINCIPAIS
+   val corRascunho=corDeRascunho(escuro)
+   Column(Modifier.fillMaxSize()){
+   Box(Modifier.weight(1f)){
+   key(tela){
+    Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+     if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
+     if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
+     if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+     when(tela){
+      TELA_BOAS_VINDAS->{
+       Spacer(Modifier.height(20.dp))
+       Surface(color=Color(0xff0d3b7a),contentColor=Color.White,shape=RoundedCornerShape(28.dp)){
+        Column(Modifier.fillMaxWidth().padding(26.dp),verticalArrangement=Arrangement.spacedBy(22.dp)){
+         Text("▂ ▅ ▇   Tradutor PJ",style=MaterialTheme.typography.titleLarge)
+         Text("Explique números com clareza na frente do cliente",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
+        }
+       }
+       listOf("Peça por voz ou texto","Contas com memória de cálculo e fonte oficial","Biblioteca offline para reusar").forEach{Text("✓   $it",Modifier.padding(6.dp))}
+       Botao("Entrar com ChatGPT"){login(GPT)}
+       OutlinedButton({login(GEM)},Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Entrar com Gemini")}
+       Text("Uso pessoal. Não envie CPF, CNPJ ou dados bancários.",style=MaterialTheme.typography.bodySmall)
+       Botao("Continuar offline"){navegou=true;tela=TELA_INICIO}
+       TextButton({navegou=true;tela=TELA_BIBLIOTECA}){Text("Abrir biblioteca offline")}
+      }
+      TELA_INICIO->{
+       Text("Início",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+       Campo(if(ouvir)"Transcrição ao vivo" else "Peça um explicador por voz ou texto",pedido,true){mudarPedido(it)}
+       Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
+       if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
+       Text("Modo preferido para novos pedidos")
+       Escolha(listOf(SELECAO_AUTOMATICA)+MODOS_PEDIDO,modo){modo=it;preferir(CHAVE_MODO,it)}
+       Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.",style=MaterialTheme.typography.bodySmall)
+       Botao("Conferir pedido"){
+        origem=TELA_INICIO;saindo.value=false;navegou=true
+        ficha=null;ajuste="";produto="";revisaoId="";historicoAberto=false
+        limparTroca();conferir()
+       }
+       val secoes=secoesInicio(lista.map{cartaoDe(it)},favoritos)
+       if(!secoes.temAlguma)Text("Nenhum rascunho ainda. Peça o primeiro explicador por voz ou texto.")
+       ListaInicio(secoes,corRascunho,{item->lista.find{it.id==item.id}?.let{abrirFicha(it,"Revisar",TELA_INICIO)}},{item,atalho->lista.find{it.id==item.id}?.let{abrirFicha(it,atalho,TELA_INICIO)}},{item->
+        favoritos=if(item.grupo in favoritos)favoritos-item.grupo else favoritos+item.grupo
+        preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
+       })
+      }
+      "Biblioteca"->{
+       Text("Pronto para abrir sem internet")
+       Campo("Buscar por produto ou cliente",busca){busca=it}
+       if(busca.isNotBlank())sugestoesGerais(lista,colecoes,busca,LocalDate.now()).take(4).forEach{s->
+        TextButton({busca=s.rotulo.substringBefore(" ·")}){Text(s.rotulo)}
+       }
+       Escolha(listOf("Todos")+produtos,filtro){filtro=it}
+       Escolha(listOf("Todos","Rascunhos","Aprovados","Desatualizados"),situacaoFiltro){situacaoFiltro=it}
+       Campo("A partir de (dd/mm/aaaa)",desdeFiltro){desdeFiltro=it}
+       Escolha(listOf("Todas")+colecoes.colecoes.map{it.nome},colecaoFiltro){colecaoFiltro=it}
+       Campo("Nova coleção",nomeColecao){nomeColecao=it}
+       TextButton({
+        val novo=criarColecao(colecoes,nomeColecao,id=UUID.randomUUID().toString())
+        if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
+       }){Text("Criar coleção")}
+       TextButton({
+        val novo=criarColecao(colecoes,nomeColecao,restrita=true,id=UUID.randomUUID().toString())
+        if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
+       }){Text("Criar coleção restrita")}
+       if(colecaoFiltro!="Todas"){
+        Campo("Novo nome da coleção",nomeRenomear){nomeRenomear=it}
+        TextButton({
+         val id=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
+         if(id!=null){
+          val novo=renomearColecao(colecoes,id,nomeRenomear)
+          if(novo!=colecoes){colecaoFiltro=nomeRenomear.trim();guardarColecoes(novo);nomeRenomear=""}
+         }
+        }){Text("Renomear coleção")}
+       }
+       val recentesAgora=recentes(lista,LocalDate.now())
+       if(recentesAgora.isNotEmpty()){
+        Text("Recentes",fontWeight=FontWeight.Bold)
+        recentesAgora.take(5).forEach{r->
+         TextButton({seguirContinuidade(r.ficha,r.acao)}){Text(r.ficha.produto+" · "+r.ficha.cliente+" · "+r.acao.rotulo)}
+        }
+       }
+       Botao("+   Novo explicador"){origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";tela="Novo explicador"}
+       val situacaoPedida=when(situacaoFiltro){
+        "Rascunhos"->SituacaoRevisao.RASCUNHO
+        "Desatualizados"->SituacaoRevisao.DESATUALIZADO
+        "Todos"->null
+        else->SituacaoRevisao.APROVADO
+       }
+       val colecaoId=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
+       val itens=filtrarBiblioteca(lista,favoritos,colecoes,FiltroColecao(busca,if(filtro=="Todos")null else filtro,millisDoDia(desdeFiltro),null,situacaoPedida,colecaoId),LocalDate.now())
+       if(itens.isEmpty())Text(when{
+        lista.isEmpty()->"Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
+        situacaoFiltro=="Aprovados"&&lista.none{it.aprovada}->"Nenhum aprovado ainda. Rascunhos ficam no Início."
+        else->"Nenhum explicador encontrado para essa busca."
+       },Modifier.padding(22.dp))
+       itens.forEach{item->
+        val atual=item.ficha
+        Card({
+         if(atual.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
+         origem=TELA_BIBLIOTECA;saindo.value=false;navegou=true;definirFila(PassoFila.AbriuFicha(atual.id));ficha=atual;fichaId=atual.id;cliente=atual.cliente;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,atual.aprovada,"Detalhe")
+        },Modifier.fillMaxWidth()){
+         Column(Modifier.padding(18.dp)){
+          Text(atual.produto,style=MaterialTheme.typography.titleLarge);Text(atual.cliente)
+          val selo=when(item.situacao){
+           SituacaoRevisao.RASCUNHO->"Rascunho v"+atual.versao
+           SituacaoRevisao.DESATUALIZADO->"Desatualizado · aprovado v"+atual.versao
+           else->"Aprovado v"+atual.versao+" · offline"
+          }
+          Text(selo,color=if(item.situacao==SituacaoRevisao.RASCUNHO)corRascunho else cores.primary)
+          if(item.favorito)Text("Favorito",fontWeight=FontWeight.Bold)
+          val nomes=colecoes.colecoes.filter{atual.grupo in it.grupos}.joinToString{it.nome}
+          if(nomes.isNotEmpty())Text("Coleções: "+nomes)
+          TextButton({seguirContinuidade(atual,item.acao)}){Text(item.acao.rotulo)}
+          TextButton({favoritos=if(atual.grupo in favoritos)favoritos-atual.grupo else favoritos+atual.grupo;preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))}){Text(if(atual.grupo in favoritos)"Remover dos favoritos" else "Favoritar")}
+          val selecionada=colecoes.colecoes.find{it.nome==colecaoFiltro}
+          if(selecionada!=null){
+           val dentro=atual.grupo in selecionada.grupos
+           TextButton({guardarColecoes(if(dentro)removerDaColecao(colecoes,selecionada.id,atual.grupo) else incluirNaColecao(colecoes,selecionada.id,atual.grupo))}){Text(if(dentro)"Tirar da coleção" else "Incluir na coleção")}
+          }
+         }
+        }
+       }
+      }
+      "Novo explicador"->{
+       Text("O que você quer explicar ao cliente?")
+       Escolha(produtos,produto){produto=it;mudarPedido("Explique $it para ")}
+       Campo(if(ouvir)"Transcrição ao vivo" else "Seu pedido",pedido,true){mudarPedido(it)}
+       Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
+       if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
+       Botao("Conferir pedido"){limparTroca();conferir()}
+      }
+      "Confira antes de gerar"->{
+       Campo("Pedido transcrito",pedido,true){pedido=it}
+       if(painelDitado.ambiguidades.isNotEmpty()){
+        Text("Ambiguidades")
+        painelDitado.ambiguidades.forEach{Text(it.pergunta+" ("+it.trecho+")")}
+       }
+       if(painelDitado.correcoes.isNotEmpty()){
+        Text("Correções aplicadas")
+        painelDitado.correcoes.forEach{Text(it.original+" → "+it.normalizado)}
+       }
+       Campo("Produto",produto){produto=it};Campo("Cliente",cliente){cliente=it}
+       Campo("Valor",valor){valor=it};Campo("Prazo em meses",prazo){prazo=it};Campo("Taxas",taxa){taxa=it}
+       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva){reserva=it}
+       val efeitoModo=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado)
+       PainelDoModo(efeitoModo,trocaPendente,{trocaPendente=it},{
+        val base=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,"","","")
+        modoManual=trocaPendente;instrucaoTravada=base.instrucao?:"";textoTravado=pedido;trocaPendente=""
+       })
+       Botao("Gerar com $prov"){gerarAgora()}
+      }
+      "Conectando","Gerando"->{CircularProgressIndicator();Text(if(tela=="Gerando")"Montando seu explicador · Meta de até 1 min\nBanco Central · Cálculos · Memória e fontes" else "Conectando sua conta...");Botao("Cancelar"){voltar()}}
+      "Erro"->{
+       Text(erro.texto(prov))
+       if(detalhe.isNotEmpty())Text(detalhe)
+       if(erro.tentarNovamente&&!desligado(prov))Botao("Tentar novamente"){gerarAgora()}
+       if(!desligado(prov))Botao("Entrar com $prov"){login(prov)}
+       val outro=if(prov==GPT)GEM else GPT
+       if(!desligado(outro))Botao("Gerar com $outro"){prov=outro;conectado=cofre.ativo(outro);if(conectado||packageName.endsWith(".qa"))tela=if(ficha==null)"Confira antes de gerar" else "Ajustar pedido" else login(outro)}
+       Botao("Usar explicador salvo"){tela="Biblioteca"}
+      }
+      "Ajustar pedido"->{
+       Escolha(listOf("Linguagem mais simples","Mais visual","Adicionar exemplo do dia a dia"),ajuste){ajuste=it}
+       Campo("O que mudar?",ajuste,true){ajuste=it}
+       Botao("Gerar nova versão"){gerarAgora()}
+      }
+      "Detalhe"->if(f!=null){
+       Text(f.produto+" · "+f.cliente,style=MaterialTheme.typography.titleLarge)
+       Campo("Trocar cliente",cliente){cliente=it}
+       Botao("Trocar cliente"){
+        val origemFicha=f
+        val nome=cliente
+        scope.launch{
+         runCatching{withContext(Dispatchers.IO){bib.trocarCliente(origemFicha,nome)}}
+          .onSuccess{copia->
+           atualizar();ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
+           saindo.value=false;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,false,"Revisar")
+           if(copia.restos.isNotEmpty())avisoCurto("Confira restos do nome anterior: "+copia.restos.joinToString())
+          }
+          .onFailure{avisoCurto(it.message?:"Não foi possível trocar o cliente.")}
+        }
+       }
+       Botao("Abrir offline"){definirFila(PassoFila.AbriuFicha(f.id));saindo.value=false;ficha=f;fichaId=f.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,f.aprovada,"Abrir offline")}
+       Text("Versões")
+       lista.filter{it.grupo==f.grupo}.forEach{v->TextButton({definirFila(PassoFila.AbriuFicha(v.id));saindo.value=false;ficha=v;fichaId=v.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,v.aprovada,"Abrir offline")}){Text((if(v.aprovada)"Aprovado" else "Rascunho")+" v"+v.versao+" · "+DateFormat.getDateInstance(DateFormat.MEDIUM,java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data)))}}
+       TextButton({confirmar=true}){Text("Apagar explicador")}
+       if(confirmar)AlertDialog({confirmar=false},title={Text("Apagar todas as versões?")},confirmButton={TextButton({
+        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){atualizar();tela="Biblioteca"}}
+       }){Text("Apagar")}},dismissButton={TextButton({confirmar=false}){Text("Cancelar")}})
+      }
+      "Configurações"->{
+       Text("Conta de IA · $prov "+if(conectado)"conectado" else "desconectado")
+       Escolha(listOf(GPT,GEM),prov){if(!desligado(it)){prov=it;preferir("ia",it);conectado=cofre.ativo(it)}}
+       Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
+       Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
+       Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
+       TextButton({tela="O que vai para a IA"}){Text("O que vai para a IA")}
+       Botao("Exportar biblioteca"){exportar.launch("Tradutor-PJ.json")}
+       Botao("Importar biblioteca"){importar.launch(arrayOf("application/json"))}
+       Text("Tradutor PJ 0.1.0 · $aviso")
+      }
+      "O que vai para a IA"->{Text("Pode ir\nProduto, valores, prazos, taxas, segmento e nome da empresa.");Text("Não envie\nCPF, CNPJ, agência, conta, chave Pix ou outros dados bancários.");Text("O pedido e os índices oficiais são enviados ao provedor escolhido após sua conferência. A biblioteca fica no aparelho.")}
+     }
+     if(ver&&f!=null){
+      if(!apresentar)Text(if(f.aprovada)"✓ Aprovado v"+f.versao else "Rascunho · Revisar",color=if(f.aprovada)cores.primary else corRascunho)
+      val laudoRevisao=if(chrome.laudo&&tela=="Revisar")laudoParaRevisao(f.produto,f.dados) else null
+      if(laudoRevisao!=null)Text(textoLaudo(laudoRevisao),color=when(laudoRevisao.classificacao){
+       ClassificacaoConferencia.Verificado->cores.primary
+       ClassificacaoConferencia.RevisaoNecessaria->corRascunho
+       ClassificacaoConferencia.Inconsistencia->cores.error
+      })
+      if(chrome.notas&&tela=="Revisar"&&!historicoAberto){
+       val p=painelRevisao
+       Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())){
+        if(p==null)Text("Carregando revisão…")
+        else{
+         Text("Revisão ativa",fontWeight=FontWeight.Bold);Text(p.ativa)
+         Text("Comparação com a anterior",fontWeight=FontWeight.Bold);Text(p.comparacao)
+         Text("Memória",fontWeight=FontWeight.Bold);Text(p.memoria)
+         Text("Fontes",fontWeight=FontWeight.Bold);Text(p.fontes)
+         Text("Riscos",fontWeight=FontWeight.Bold);Text(p.riscos)
+        }
+       }
+      }
+       var web by remember{mutableStateOf<WebViewIsolada?>(null)}
+      val guardaAprovacao=remember(f.id){GuardaReentrada()}
+      correcao?.takeIf{it.first==f.id&&!f.aprovada}?.let{Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.")}
+      fun transitar(destino:String){
+       if(!podeExportarOuApresentar(f.aprovada,destino)){tela="Revisar";return}
+       f.verificar()
+       val leitor=web?:run{avisoCurto("Aguarde o carregamento do explicador.");return}
+       leitor.capturar{raw->
+        runCatching{
+         val dados=org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0)
+         validar(JSONObject(dados))
+         val aoVivo=tela=="Apresentar"&&entraEmApresentacao(f.aprovada)
+         if(aoVivo){
+          val gravada=versaoGravada(f.dadosDoLeitor())
+          val explorado=if(webViewJsonEquivalente(dados,gravada))gravada else estadoDeExploracao(gravada,dados)
+          if(explorado==null){avisoCurto("A exploração ficou fora dos limites aprovados.");return@capturar}
+          sessaoFicha=f.id
+          sessaoControles=conservarControles(explorado,PassoApresentacao.ABRIR_PREVIA)
+          tela=destino
+         }else if(webViewJsonEquivalente(dados,f.dadosDoLeitor()))tela=destino
+         else {
+          val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
+          if(copia!=null){ficha=copia;guardarLocal(copia)}
+          tela="Revisar"
+         }
+        }.onFailure{avisoCurto("Aguarde o carregamento do explicador.")}
+       }
+      }
+      var dadosEstaveis by remember(f.id){mutableStateOf(f.dados)}
+      var falhaLeitor by remember(f.id){mutableStateOf("")}
+      var reabertura by remember(f.id){mutableIntStateOf(0)}
+      key(f.id,f.aprovada){
+        if(historicoAberto){
+         HistoricoPainel(linhasHistorico,escolhasHistorico,diferencasHistorico,vistaHistorico,corRascunho,{historicoAberto=false;revisaoId="";vistaHistorico=null},{id->
+          val proxima=if(id in escolhasHistorico)escolhasHistorico-id else if(escolhasHistorico.size<2)escolhasHistorico+id else listOf(escolhasHistorico.last(),id)
+          escolhasHistorico=proxima;diferencasHistorico=null
+          if(proxima.size==2)scope.launch{
+           val diff=runCatching{withContext(Dispatchers.IO){
+            val h=Historico(bib.revisoes,f.grupo)
+            val a=h.reabrir(proxima[0]);val b=h.reabrir(proxima[1])
+            val par=if(a.numero<=b.numero)a to b else b to a
+            valoresAlterados(h.comparar(par.first,par.second))
+           }}.getOrElse{emptyList()}
+           if(escolhasHistorico==proxima)diferencasHistorico=diff
+          }
+         },{id->revisaoId=id;tela=telaDeAcesso(OrigemAcesso.HISTORICO,f.aprovada,"Apresentar")},modifier=Modifier.weight(1f))
+        }else if(falhaLeitor.isNotEmpty()){
+         Text(falhaLeitor)
+         Botao(if(f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável"){falhaLeitor="";web=null;reabertura++}
+        }else key(reabertura,escuro){
+         var htmlAberto by remember{mutableStateOf<String?>(null)}
+         LaunchedEffect(escuro){
+          val item=f
+          val lido=runCatching{withContext(Dispatchers.IO){bib.recuperarPendencia(item);bib.reabrir(item,escuro)}}.getOrElse{
+           falhaLeitor="Não foi possível abrir o explicador."
+           return@LaunchedEffect
+          }
+          if(ficha?.id!=item.id||ficha?.aprovada!=item.aprovada)return@LaunchedEffect
+          val html=documentoDeAbertura(lido)
+          if(html==null)falhaLeitor="O arquivo aprovado não está no aparelho. Nada foi regenerado."
+          else htmlAberto=html
+         }
+         val html=htmlAberto
+         if(html==null)Text("Abrindo explicador…",Modifier.weight(1f))
+         else AndroidView(factory={c->WebViewIsolada(c).also{leitor->
+          web=leitor
+          leitor.abrir(html,aoReceberSnapshot={raw->
+           runCatching{org.json.JSONArray("[$raw]").getString(0).also{validar(JSONObject(it))}}
+            .onSuccess{dados->
+             if(!webViewJsonEquivalente(dados,dadosEstaveis)){
+              dadosEstaveis=dados
+              val aoVivo=(tela=="Apresentar"||tela=="Compartilhar com o cliente")&&f.aprovada
+              if(aoVivo){
+               if(!leitor.aplicacaoEmCurso){
+                val gravada=versaoGravada(f.dadosDoLeitor())
+                val explorado=estadoDeExploracao(gravada,dados)
+                if(explorado!=null&&(sessaoFicha!=f.id||!webViewJsonEquivalente(explorado,sessaoControles))){
+                 sessaoFicha=f.id
+                 sessaoControles=conservarControles(explorado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+                }
+               }
+              }else if(!deixouFicha()){
+               val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
+               if(copia!=null){ficha=copia;guardarLocal(copia)}
+               else if(!f.aprovada){
+                val atualizada=f.copy(dados=comVisualPreservado(f.dados,dados))
+                ficha=atualizada;guardarLocal(atualizada)
+               }
+              }
+             }
+            }
+          },aoFalhar={motivo->
+           val atual=ficha?:f
+           val recuperado=webViewDadosAposFalha(atual.aprovada,atual.dados,dadosEstaveis)
+           val seguinte=atual.copy(dados=if(atual.aprovada)recuperado else comVisualPreservado(atual.dados,recuperado))
+           if(!deixouFicha()){
+            ficha=seguinte
+            if(!seguinte.aprovada)guardarLocal(seguinte)
+           }
+           falhaLeitor=motivo
+          })
+          val estado=sessaoControles
+          if((tela=="Apresentar"||tela=="Compartilhar com o cliente")&&sessaoFicha==f.id&&estado.isNotBlank()&&!webViewJsonEquivalente(estado,f.dadosDoLeitor())){
+           leitor.aplicarEstado(conservarControles(estado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
+          }
+         }},modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),onReset=null,onRelease={leitor->
+          leitor.encerrar();if(web===leitor)web=null
+         })
+        }
+      }
+       if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada&&(apresentar||tela=="Compartilhar com o cliente")){
+        val visivel=if(sessaoFicha==f.id&&sessaoControles.isNotBlank())sessaoControles else f.dadosDoLeitor()
+        Text(cenarioAtual(visivel,f.dadosDoLeitor()))
+        TextButton({
+         val original=restaurarValores(f.dadosDoLeitor())
+         sessaoFicha=f.id
+         sessaoControles=conservarControles(original,if(apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+         web?.aplicarEstado(original)
+        }){Text("Restaurar valores")}
+       }
+       if(!historicoAberto&&falhaLeitor.isEmpty()&&!f.aprovada){
+       if(chrome.edicao&&fila.isEmpty())TextButton({tela="Ajustar pedido"}){Text("Ajustar pedido")}
+       if(chrome.historico)TextButton({abrirHistorico()}){Text("Histórico de revisões")}
+       val liberado=laudoRevisao==null||podeAprovar(laudoRevisao.classificacao,conferenciaExplicita)
+       if(laudoRevisao?.classificacao==ClassificacaoConferencia.RevisaoNecessaria&&!conferenciaExplicita)Botao("Conferi esta revisão"){conferenciaExplicita=true}
+       if(liberado)Botao("Aprovar e salvar"){
+        if(!guardaAprovacao.entrar())return@Botao
+        val atual=web
+        if(atual==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return@Botao}
+        val base=f
+        atual.capturar{raw->
+         val dados=runCatching{org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0).also{validar(JSONObject(it))}}.getOrNull()
+         if(dados==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return@capturar}
+         val gravado=comVisualPreservado(base.dados,dados)
+         val laudoSalvo=laudoParaRevisao(base.produto,gravado)
+         if(laudoSalvo!=null&&!podeAprovar(laudoSalvo.classificacao,conferenciaExplicita)){guardaAprovacao.liberar();avisoCurto("Inconsistência impede aprovar. Não há liberação manual.");return@capturar}
+         val agora=if(fila.isEmpty())System.currentTimeMillis() else base.data
+         val congelado=runCatching{congelar(base,dados,agora)}.getOrElse{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.");return@capturar}
+         scope.launch{
+          runCatching{withContext(Dispatchers.IO){
+           bib.aprovarCongelado(congelado)
+           runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
+          }}.onSuccess{
+           atualizar();definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
+          }.onFailure{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.")}
+         }
+        }
+       }else if(laudoRevisao?.classificacao==ClassificacaoConferencia.Inconsistencia)Text("Inconsistência impede aprovar. Não há liberação manual.")
+       }else if(!historicoAberto&&falhaLeitor.isEmpty()&&tela=="Compartilhar com o cliente"&&f.aprovada){
+       var tipo by remember{mutableStateOf(formato)}
+       Escolha(listOf("PDF","HTML"),tipo){tipo=it}
+       val cenarios=cenariosDeExportacao(f.produto,f.dados)
+       var cenario by remember(f.id){mutableStateOf(cenarios.getOrNull(JSONObject(f.dados).optInt("selecionado",0))?:"")}
+       if(cenarios.isNotEmpty())Escolha(cenarios,cenario){cenario=it}
+       Botao("Compartilhar $tipo"){web?.let{compartilhar(ctx,f,it,tipo=="PDF",cenarios.indexOf(cenario).takeIf{i->i>=0})}}
+       }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
+       if(chrome.edicao&&fila.isEmpty())TextButton({
+        val o=JSONObject(f.dados)
+        cliente=f.cliente;produto=f.produto;valor=o.getString("valor");prazo=o.getString("prazo")
+        taxa=o.getString("taxa");reserva=o.optString("reserva","0")
+        pedido="Explique "+produto;ajuste="";tela="Ajustar pedido"
+       }){Text("Criar nova versão")}
+       if(chrome.historico)TextButton({abrirHistorico()}){Text("Histórico de revisões")}
+       if(!apresentar)Botao("Apresentar"){transitar("Apresentar")}
+       if(chrome.compartilhar)TextButton({transitar("Compartilhar com o cliente")}){Text("Compartilhar")}
+      }
+     }
+    }
+   }
+   }
+   if(abas)BarraPrincipal(tela){navegou=true;saindo.value=false;tela=it}
+   }
+  }
+ }
+}

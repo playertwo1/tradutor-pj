@@ -15,3 +15,5 @@ keystore.properties
 # Sistema
 .DS_Store
 Thumbs.db
+# Kotlin
+.kotlin/

@@ -1,0 +1,205 @@
+package br.com.notefael.tradutorpj
+
+import org.json.JSONObject
+
+/*
+ * M20 · Apresentação e controles ao vivo (D5, D7).
+ * A tela só aplica o que estas funções decidem. Explorar dentro do slider
+ * não grava fórmula nova nem substitui a versão aprovada.
+ */
+
+enum class BarrasSistema { IMERSIVA, VISIVEL }
+
+enum class PassoApresentacao { GIRAR, APRESENTAR, SAIR, ABRIR_PREVIA }
+
+data class ChromeApresentacao(
+    val fechar: Boolean,
+    val compartilhar: Boolean,
+    val notas: Boolean,
+    val laudo: Boolean,
+    val historico: Boolean,
+    val edicao: Boolean,
+)
+
+data class LimiteControle(val min: Double, val max: Double)
+
+data class QuadroAoVivo(val grafico: String, val totais: String, val memoria: String, val cenario: String)
+
+private val CHAVES_SLIDER = listOf("valor", "prazo", "taxa", "reserva", "lance")
+private val CHAVES_CENARIO = listOf("valor", "prazo", "taxa", "formula", "calculo")
+
+/** Tela cheia só na rota Apresentar com versão aprovada (D7). */
+fun barrasDaTela(tela: String, aprovada: Boolean): BarrasSistema =
+    if (tela == "Apresentar" && aprovada) BarrasSistema.IMERSIVA else BarrasSistema.VISIVEL
+
+/** Voltar devolve as barras do sistema. */
+fun barrasAposVoltar(): BarrasSistema = BarrasSistema.VISIVEL
+
+/** Na apresentação, fechar fica e o resto interno sai. Compartilhar só se estiver aprovado. */
+fun chromeDaApresentacao(tela: String, aprovada: Boolean): ChromeApresentacao =
+    if (tela == "Apresentar") {
+        ChromeApresentacao(fechar = true, compartilhar = aprovada, notas = false, laudo = false, historico = false, edicao = false)
+    } else {
+        ChromeApresentacao(fechar = false, compartilhar = aprovada, notas = true, laudo = true, historico = true, edicao = true)
+    }
+
+/** Rascunho não entra em apresentação (D7). */
+fun entraEmApresentacao(aprovada: Boolean): Boolean = aprovada
+
+/** O leitor é o HTML local. Sem esse documento não há o que apresentar, com ou sem rede. */
+fun podeApresentarSemRede(temDocumentoLocal: Boolean): Boolean = temDocumentoLocal
+
+/** A WebView da apresentação não pede rede (D15). */
+fun leitorBloqueiaRede(): Boolean = true
+
+/** Girar, apresentar, sair e abrir a prévia devolvem o mesmo estado serializado. */
+fun conservarControles(estado: String, passo: PassoApresentacao): String = estado
+
+/** A versão aprovada gravada não é reescrita pela exploração. */
+fun versaoGravada(aprovada: String): String = aprovada
+
+/** Sair não publica texto. O nome do atendimento anterior não entra em notificação. */
+fun notificacaoAoSair(clienteAnterior: String): String = ""
+
+fun notificacaoExpoeAtendimento(texto: String, clienteAnterior: String): Boolean =
+    clienteAnterior.isNotBlank() && texto.contains(clienteAnterior)
+
+fun limitesDoControle(chave: String, aprovado: JSONObject): LimiteControle {
+    val valor = aprovado.optDouble("valor", 1.0).takeIf { it > 0.0 } ?: 1.0
+    val prazo = aprovado.optDouble("prazo", 1.0)
+    val taxa = aprovado.optDouble("taxa", 0.0)
+    val consorcio = aprovado.optString("produto") == "Consórcio"
+    val limiteValor = aprovado.optDouble("limiteValor", 0.0)
+    return when (chave) {
+        "valor" -> LimiteControle(1.0, if (limiteValor > 0.0) limiteValor else valor * 3.0)
+        "prazo" -> LimiteControle(1.0, maxOf(360.0, prazo))
+        "taxa" -> LimiteControle(0.0, maxOf(if (consorcio) 40.0 else 10.0, taxa))
+        "reserva" -> LimiteControle(0.0, 20.0)
+        "lance" -> LimiteControle(0.0, 100.0)
+        else -> {
+            val atual = aprovado.optDouble(chave, 0.0)
+            LimiteControle(atual, atual)
+        }
+    }
+}
+
+/** Prende o pedido no mínimo e no máximo do slider aprovado. */
+fun explorarControle(chave: String, pedido: Double, aprovado: JSONObject): Double {
+    val limite = limitesDoControle(chave, aprovado)
+    if (pedido.isNaN()) return limite.min
+    return pedido.coerceIn(limite.min, limite.max)
+}
+
+/** Cópia explorada. Chave fora do slider, inclusive fórmula, é ignorada. */
+fun explorar(aprovado: String, pedidos: Map<String, Double>): String {
+    val origem = JSONObject(aprovado)
+    val saida = JSONObject(aprovado)
+    for ((chave, pedido) in pedidos) {
+        if (chave !in CHAVES_SLIDER) continue
+        saida.put(chave, explorarControle(chave, pedido, origem))
+    }
+    saida.put("formula", origem.optString("formula"))
+    saida.put("calculo", origem.optString("calculo"))
+    return saida.toString()
+}
+
+private fun formulaAprovada(origem: JSONObject, formula: String, calculo: String): Boolean {
+    if (formula == origem.optString("formula") && calculo == origem.optString("calculo")) return true
+    val lista = origem.optJSONArray("cenarios") ?: return false
+    for (i in 0 until lista.length()) {
+        val item = lista.getJSONObject(i)
+        if (item.optString("formula") == formula && item.optString("calculo") == calculo) return true
+    }
+    return false
+}
+
+/**
+ * Estado da sessão a partir do que o leitor capturou.
+ * Fórmula que não está na versão aprovada (nem num cenário dela) devolve null.
+ * O JSON aprovado não é alterado.
+ */
+fun estadoDeExploracao(aprovado: String, capturado: String): String? {
+    val origem = runCatching { JSONObject(aprovado) }.getOrNull() ?: return null
+    val captura = runCatching { JSONObject(capturado) }.getOrNull() ?: return null
+    val formula = if (captura.has("formula")) captura.optString("formula") else origem.optString("formula")
+    val calculo = if (captura.has("calculo")) captura.optString("calculo") else origem.optString("calculo")
+    if (!formulaAprovada(origem, formula, calculo)) return null
+    val saida = JSONObject(aprovado)
+    for (chave in CHAVES_SLIDER) {
+        if (!captura.has(chave)) continue
+        saida.put(chave, explorarControle(chave, captura.optDouble(chave), origem))
+    }
+    val lista = origem.optJSONArray("cenarios")
+    if (lista != null && lista.length() > 0 && captura.has("selecionado")) {
+        val indice = captura.optInt("selecionado").coerceIn(0, lista.length() - 1)
+        saida.put("selecionado", indice)
+        val item = lista.getJSONObject(indice)
+        for (chave in CHAVES_CENARIO) if (item.has(chave)) saida.put(chave, item.get(chave))
+    } else {
+        saida.put("formula", origem.optString("formula"))
+        saida.put("calculo", origem.optString("calculo"))
+    }
+    return saida.toString()
+}
+
+/** Volta ao JSON aprovado. */
+fun restaurarValores(aprovado: String): String = aprovado
+
+private fun controlesIguais(atual: JSONObject, origem: JSONObject): Boolean {
+    if (CHAVES_SLIDER.any { atual.optDouble(it, 0.0) != origem.optDouble(it, 0.0) }) return false
+    return atual.optInt("selecionado", 0) == origem.optInt("selecionado", 0)
+}
+
+/** Nome do cenário escolhido, ou se a tela ainda está nos valores aprovados. */
+fun cenarioAtual(estado: String, aprovado: String): String {
+    val atual = runCatching { JSONObject(estado) }.getOrNull() ?: return "Cenário: valores aprovados"
+    val lista = atual.optJSONArray("cenarios")
+    if (lista != null && lista.length() > 0) {
+        val indice = atual.optInt("selecionado", 0).coerceIn(0, lista.length() - 1)
+        val nome = lista.getJSONObject(indice).optString("nome").ifBlank { "${indice + 1}" }
+        return "Cenário: $nome"
+    }
+    val origem = runCatching { JSONObject(aprovado) }.getOrNull() ?: atual
+    return if (controlesIguais(atual, origem)) "Cenário: valores aprovados" else "Cenário: exploração"
+}
+
+/** Gráfico, totais e memória saem do mesmo registro, no mesmo passo. */
+fun quadroAoVivo(dados: String, aprovado: String): QuadroAoVivo {
+    val o = JSONObject(dados)
+    val produto = o.optString("produto")
+    val v = o.optDouble("valor")
+    val n = o.optInt("prazo").coerceAtLeast(1)
+    val taxa = o.optDouble("taxa")
+    val j = taxa / 100.0
+    val reserva = o.optDouble("reserva", 0.0)
+    val lance = v * o.optDouble("lance", 0.0) / 100.0
+    val parcela = resultadoEsperado(produto, v, n, taxa, reserva)
+    val grafico = when (produto) {
+        "Consórcio" -> "crédito $v; administração ${v * j}; fundo de reserva ${v * reserva / 100}"
+        "SAC × Price" -> "SAC ${v / n + v * j}; Price ${parcela ?: (v / n)}"
+        else -> o.optString("calculo").ifBlank { "$v" }
+    }
+    val totais = when (produto) {
+        "Consórcio" -> "lance $lance; parcela ${parcela ?: 0.0}"
+        "Antecipação" -> "líquido ${parcela ?: 0.0}; desconto ${v - (parcela ?: 0.0)}"
+        "Capital de giro" -> "parcela ${parcela ?: 0.0}; total ${(parcela ?: 0.0) * n}"
+        else -> "referência ${parcela ?: v}"
+    }
+    val memoria = o.optString("formula") + " · " + grafico + " · " + totais
+    return QuadroAoVivo(grafico, totais, memoria, cenarioAtual(dados, aprovado))
+}
+
+/** Aplica o estado serializado no `d` do leitor e dispara o mesmo `atualizar` do slider. */
+fun scriptAplicarEstado(estadoJson: String): String {
+    val literal = JSONObject.quote(estadoJson)
+    return "(function(){try{var n=JSON.parse($literal);if(typeof d!='object'||!d)return;" +
+        "['valor','prazo','taxa','reserva','lance'].forEach(function(k){if(n[k]!=null)d[k]=+n[k];});" +
+        "if(n.selecionado!=null&&Array.isArray(d.cenarios)){d.selecionado=+n.selecionado;var o=d.cenarios[d.selecionado];" +
+        "if(o)['valor','prazo','taxa','calculo','formula'].forEach(function(k){if(o[k]!=null)d[k]=o[k];});}" +
+        "var mapa={'Valor':'valor','Meses':'prazo','Administração total (%)':'taxa','Taxa mensal (%)':'taxa','Reserva (%)':'reserva','Lance (%)':'lance'};" +
+        "var viu=false;document.querySelectorAll('#campos label').forEach(function(l){var x=l.querySelector('input');var t=l.querySelector('span');if(!x)return;" +
+        "var nome=t?t.textContent.split(':')[0]:'';var k=x.getAttribute('data-k')||mapa[nome];if(k&&d[k]!=null){x.value=d[k];viu=true;if(x.oninput)x.oninput();}});" +
+        "var seletor=document.querySelector('#campos select');if(seletor&&d.selecionado!=null){seletor.value=String(d.selecionado);" +
+        "if(seletor.onchange)seletor.onchange();else if(typeof atualizar==='function')atualizar(false);}" +
+        "else if(!viu&&typeof atualizar==='function')atualizar(false);}catch(e){}})()"
+}

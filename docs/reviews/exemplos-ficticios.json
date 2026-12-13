@@ -1,0 +1,18 @@
+[
+  {
+    "grupo": "qa-0",
+    "cliente": "Empresa fictícia",
+    "produto": "Consórcio",
+    "versao": 1,
+    "data": 1797033600000,
+    "dados": "{\"valor\":200000,\"prazo\":120,\"taxa\":16,\"reserva\":2,\"lance\":20,\"explicacao\":\"Exemplo fictício de teste do Tradutor PJ.\",\"risco\":\"O lance não garante a contemplação.\",\"fonte\":\"Cenário sintético do roadmap do Tradutor PJ, dezembro de 2026.\",\"formula\":\"Crédito × (1 + administração + reserva) / prazo\",\"calculo\":\"Resultado de referência R$ 1.966,67\"}"
+  },
+  {
+    "grupo": "qa-1",
+    "cliente": "Empresa fictícia",
+    "produto": "SAC × Price",
+    "versao": 1,
+    "data": 1797033600000,
+    "dados": "{\"valor\":200000,\"prazo\":60,\"taxa\":1.45,\"reserva\":0,\"lance\":0,\"explicacao\":\"Exemplo fictício de teste do Tradutor PJ.\",\"risco\":\"Confira o custo total das parcelas.\",\"fonte\":\"Cenário sintético do roadmap do Tradutor PJ, dezembro de 2026.\",\"formula\":\"Price = PV × i / (1 − (1 + i)⁻ⁿ)\",\"calculo\":\"Resultado de referência R$ 5.013,63\"}"
+  }
+]
