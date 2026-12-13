@@ -106,6 +106,8 @@ class ApresentacaoTest {
         val aprovado = consorcio().toString()
         val captura = JSONObject(aprovado).put("formula", "lance embutido na parcela").put("lance", 80).toString()
         assertNull(estadoDeExploracao(aprovado, captura))
+        val capturaCalculo = JSONObject(aprovado).put("calculo", "calculo adulterado").put("lance", 80).toString()
+        assertNull(estadoDeExploracao(aprovado, capturaCalculo))
         assertEquals(aprovado, versaoGravada(aprovado))
         assertEquals("Crédito × (1 + administração + reserva) ÷ prazo", JSONObject(aprovado).getString("formula"))
 

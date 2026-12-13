@@ -820,15 +820,28 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
          })
         }
       }
+       val temExploracao=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
+       var modoExportacao by remember(f.id,tela,temExploracao){mutableStateOf(if(temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO)}
+       var erroCompartilhar by remember(f.id,tela){mutableStateOf("")}
+       val restaurarAprovados:()->Unit={
+        val original=restaurarValores(f.dadosDoLeitor())
+        sessaoFicha=f.id
+        sessaoControles=conservarControles(original,if(apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+        modoExportacao=ModoExportacao.APROVADO
+        erroCompartilhar=""
+        web?.aplicarEstado(original)
+       }
        if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada&&(apresentar||tela=="Compartilhar com o cliente")){
-        val visivel=if(sessaoFicha==f.id&&sessaoControles.isNotBlank())sessaoControles else f.dadosDoLeitor()
-        Text(cenarioAtual(visivel,f.dadosDoLeitor()))
-        TextButton({
-         val original=restaurarValores(f.dadosDoLeitor())
-         sessaoFicha=f.id
-         sessaoControles=conservarControles(original,if(apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
-         web?.aplicarEstado(original)
-        }){Text("Restaurar valores")}
+        val visivel=if(temExploracao&&(apresentar||modoExportacao==ModoExportacao.EXPLORACAO))sessaoControles else f.dadosDoLeitor()
+        val textoCenario=cenarioAtual(visivel,f.dadosDoLeitor())
+        val emExploracao=textoCenario=="Cenário: exploração"
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+          if(emExploracao)Box(Modifier.size(8.dp).background(corRascunho,RoundedCornerShape(50)))
+          Text(textoCenario,color=if(emExploracao)corRascunho else cores.onSurfaceVariant,fontWeight=if(emExploracao)FontWeight.SemiBold else FontWeight.Normal)
+         }
+         TextButton(restaurarAprovados,Modifier.heightIn(min=48.dp)){Text("Restaurar valores")}
+        }
        }
        if(!historicoAberto&&falhaLeitor.isEmpty()&&!f.aprovada){
        if(chrome.edicao&&fila.isEmpty())TextButton({tela="Ajustar pedido"}){Text("Ajustar pedido")}
@@ -859,12 +872,59 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         }
        }else if(laudoRevisao?.classificacao==ClassificacaoConferencia.Inconsistencia)Text("Inconsistência impede aprovar. Não há liberação manual.")
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&tela=="Compartilhar com o cliente"&&f.aprovada){
+       if(erroCompartilhar.isNotEmpty()){
+        Surface(color=cores.errorContainer,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()){
+         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+          Text(erroCompartilhar,color=cores.onErrorContainer)
+          TextButton(restaurarAprovados,Modifier.heightIn(min=48.dp)){Text("Restaurar valores",color=cores.onErrorContainer,fontWeight=FontWeight.SemiBold)}
+         }
+        }
+       }
+       if(temExploracao){
+        Text("Versão para envio",color=cores.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
+        val fundoAmbar=if(escuro)Color(0xff3b2408) else Color(0xfffff3e0)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+         FilterChip(
+          selected=modoExportacao==ModoExportacao.APROVADO,
+          onClick={
+           modoExportacao=ModoExportacao.APROVADO
+           erroCompartilhar=""
+           web?.aplicarEstado(f.dadosDoLeitor())
+          },
+          label={Text("Valores aprovados")},
+          modifier=Modifier.weight(1f).heightIn(min=48.dp),
+         )
+         FilterChip(
+          selected=modoExportacao==ModoExportacao.EXPLORACAO,
+          onClick={
+           modoExportacao=ModoExportacao.EXPLORACAO
+           erroCompartilhar=""
+           web?.aplicarEstado(sessaoControles)
+          },
+          label={Text("Exploração atual")},
+          modifier=Modifier.weight(1f).heightIn(min=48.dp),
+          colors=FilterChipDefaults.filterChipColors(selectedContainerColor=fundoAmbar,selectedLabelColor=corRascunho),
+          border=FilterChipDefaults.filterChipBorder(enabled=true,selected=modoExportacao==ModoExportacao.EXPLORACAO,selectedBorderColor=corRascunho,selectedBorderWidth=1.dp),
+         )
+        }
+        Text(
+         if(modoExportacao==ModoExportacao.EXPLORACAO)"O arquivo identificará que os valores vêm da exploração ao vivo."
+         else "O arquivo usará os valores oficiais aprovados na versão v${f.versao}.",
+         color=cores.onSurfaceVariant,
+        )
+       }
+       Text("Formato",color=cores.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
        var tipo by remember{mutableStateOf(formato)}
        Escolha(listOf("PDF","HTML"),tipo){tipo=it}
        val cenarios=cenariosDeExportacao(f.produto,f.dados)
        var cenario by remember(f.id){mutableStateOf(cenarios.getOrNull(runCatching{JSONObject(f.dadosDoLeitor()).optInt("selecionado",0)}.getOrDefault(0))?:"")}
        if(cenarios.isNotEmpty())Escolha(cenarios,cenario){cenario=it}
-       Botao("Compartilhar $tipo"){web?.let{compartilhar(ctx,f,it,tipo=="PDF",cenarios.indexOf(cenario).takeIf{i->i>=0})}}
+       Botao("Compartilhar $tipo"){
+        erroCompartilhar=""
+        web?.let{
+         compartilhar(ctx,f,it,tipo=="PDF",cenarios.indexOf(cenario).takeIf{i->i>=0},modoExportacao){motivo->erroCompartilhar=motivo}
+        }
+       }
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
        if(chrome.edicao&&fila.isEmpty())TextButton({
         val campos=camposDaFicha(f)
