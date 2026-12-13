@@ -76,16 +76,15 @@ class DivergenciasTest {
     }
 
     private fun propostaDebate(rodadas: Int = 3) = proporDebate(
-        proporRevisao(revisao, GPT, emptyList(), emptyList(), listOf("Padaria Aurora")),
+        proporRevisao(revisao, GPT, emptyList(), emptyList()),
         achado("c", Gravidade.CRITICO, null).copy(achado = "Parcela da Padaria Aurora errada"),
-        listOf("Padaria Aurora"), rodadas,
+        rodadas,
     )
 
     @Test fun debateInconclusivoRespeitaLimiteEMantemDivergencia() {
         val a = auditoria()
         var chamadas = 0
         val p = propostaDebate()
-        assertFalse(p.dados.contains("Aurora"))
         assertTrue(p.aviso.contains("3 chamadas"))
         assertEquals(0, chamadas)
         val d = debater(p.autorizar(), { _, _ -> chamadas++; RespostaRevisor("talvez") })

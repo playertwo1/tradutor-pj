@@ -79,7 +79,7 @@ Há duas camadas visuais:
 - **Azul secundário** (`light-secondary`) e superfícies azuladas: cartões de destaque, trilhos de slider.
 - **Âmbar** (`light-draft`): estado de **rascunho** e destaques de custo (ex.: taxa de administração). Nunca indica erro.
 - **Ciano** (`light-info`): dado informativo e terceira série de gráfico.
-- **Rosa** (`light-danger`): só erro e bloqueio (ex.: CPF/CNPJ detectado), sempre com ícone e texto.
+- **Rosa** (`light-danger`): só erro e bloqueio (ex.: Inconsistência no cálculo), sempre com ícone e texto.
 - **Escuro:** fundo azul-acinzentado (`#0B1424`), não preto puro; azul `#3B82F6` nas ações, `#60A5FA` nos gráficos, âmbar `#FBBF24`.
 - **Estados de verificação (H2; proposta, a validar no protótipo):** *Verificado* em azul secundário, com ícone de conferência; *Revisão necessária* em âmbar, com texto que o separa de rascunho; *Inconsistência* em rosa, com ícone e texto, porque bloqueia. Nenhum usa verde.
 
@@ -116,7 +116,6 @@ Sans geométrica moderna (Plus Jakarta Sans para títulos, Inter para texto). **
 - **Folha "Como calculei" (Fontes e metodologia, H7):** fórmula, valores usados e origem de cada dado (oficial, informado, calculado, projeção, hipotético ou não confirmado), com órgão, série, data de consulta e de referência, URL, premissas e limitações.
 - **Rodapé de aviso:** fixo em todo explicador, HTML e PDF.
 - **Modo apresentação:** tela cheia, sem barras de edição, selo de rascunho ou atalhos; só conteúdo e aviso.
-- **Selo de privacidade:** "Sem CPF/CNPJ" no pedido; alerta rosa quando detectar.
 - **Início (H5, alvo V0.3):** campo de pedido por texto ou voz no topo; rascunhos em andamento com cliente, produto e última edição; favoritos e recentes. Navegação principal com Início, Biblioteca e Ajustes.
 - **Seletor de modo (H4, H6, alvo):** Automático por padrão, com Rápido, Conversacional e Detalhado. Automático é uma forma de escolher, não um quarto modo.
 - **Painel de verificações (H2, H3, alvo):** resultado (Verificado, Revisão necessária ou Inconsistência) e apontamentos por gravidade (Crítica, Alta, Média, Baixa, Informativa), cada um com justificativa. Objeção e erro comprovado aparecem como coisas diferentes.
@@ -127,7 +126,6 @@ Sans geométrica moderna (Plus Jakarta Sans para títulos, Inter para texto). **
 - **Do** mostrar a fonte de todo número e o selo "Dados ilustrativos".
 - **Do** manter o modo apresentação limpo, legível de longe.
 - **Don't** usar logo, nome ou cores de banco real.
-- **Don't** mostrar CPF, CNPJ ou conta em nenhuma tela.
 - **Don't** usar verde para benefício ou vermelho para custo; custo é âmbar e texto.
 - **Don't** apresentar dado histórico como atual nem norma não confirmada como vigente (H7).
 - **Don't** mostrar selo de aprovado antes da aprovação humana, nem tratar "Verificado" como aprovação (D7, H2).

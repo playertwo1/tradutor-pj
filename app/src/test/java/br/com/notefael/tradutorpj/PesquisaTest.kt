@@ -8,13 +8,12 @@ import java.time.LocalDate
 
 class PesquisaTest {
     private val hoje = LocalDate.of(2026, 12, 12)
-    private val nomes = listOf("Padaria Aurora Fictícia", "Joana Exemplo")
 
-    private fun extrair(pedido: String) = extrairQuestoes(pedido, nomes, hoje) as Extracao.Questoes
+    private fun extrair(pedido: String) = extrairQuestoes(pedido, hoje) as Extracao.Questoes
     private fun data(ano: Int, mes: Int = 1, dia: Int = 1) = LocalDate.of(ano, mes, dia)
 
     @Test
-    fun cdiHistoricoMapeiaSgs12ComPeriodoESemIdentidade() {
+    fun cdiHistoricoMapeiaSgs12ComPeriodo() {
         val e = extrair(
             "Para a Padaria Aurora Fictícia, de Joana Exemplo, qual foi o CDI histórico entre 2020 e 2024 " +
                 "no contrato de R$ 250.000,00 do anexo proposta.pdf? Só fontes oficiais, sem projeções."

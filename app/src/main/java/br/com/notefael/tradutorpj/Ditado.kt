@@ -1,11 +1,19 @@
 package br.com.notefael.tradutorpj
 
 import java.math.BigDecimal
+import java.text.Normalizer
 
 /**
  * Parte pura do ditado (M15.3 e M15.4): normaliza números falados em pt-BR e extrai os campos do pedido.
  * Nada daqui sai do aparelho.
  */
+
+/** Remove invisíveis, converte largura e espaços especiais. Preserva quebras de linha, que delimitam o alcance das palavras-chave. */
+fun normalizar(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFKC)
+    .replace(Regex("""\p{Cf}"""), "")
+    .replace(Regex("""[  ]|\r\n?"""), "\n")
+    .replace(Regex("""(?:[^\S\n]|\p{Zs})+"""), " ")
+    .trim()
 
 data class CorrecaoDitado(val original: String, val normalizado: String)
 
@@ -33,11 +41,8 @@ data class PedidoDitado(
     val unidadePrazo: Periodo?,
     val taxas: List<TaxaDitada>,
     val reserva: BigDecimal?,
-    val ambiguidades: List<Ambiguidade>,
-    val motivos: Set<Motivo>
+    val ambiguidades: List<Ambiguidade>
 ) {
-    val bloqueado get() = motivos.isNotEmpty()
-
     /** Só existe quando a unidade foi dita. */
     val prazoMeses: Int?
         get() = when (unidadePrazo) {
@@ -240,9 +245,6 @@ private fun converter(s: String): Normalizado {
 /** Preserva o texto original e lista cada troca (original → normalizado). */
 fun normalizarDitado(texto: String): Normalizado = converter(texto).copy(original = texto)
 
-/** Sem bloqueio por privacidade (decisão do autor, 2026-12-13). */
-fun motivosDitado(texto: String): Set<Motivo> = emptySet()
-
 // ---------- Extração ----------
 
 private const val NUM = """\d+(?:\.\d{3})*(?:,\d+)?"""
@@ -376,6 +378,6 @@ fun interpretarDitado(falado: String): PedidoDitado {
     return PedidoDitado(
         original = falado, texto = t, correcoes = n.correcoes, produto = produto, cliente = cliente(t),
         moeda = moeda, valor = valores.singleOrNull(), prazo = prazo, unidadePrazo = unidade, taxas = taxas,
-        reserva = reserva, ambiguidades = ambiguidades, motivos = motivosDitado(falado)
+        reserva = reserva, ambiguidades = ambiguidades
     )
 }

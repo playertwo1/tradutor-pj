@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 /**
  * M24: pesquisa orientada pela pergunta. Lógica pura, sem rede.
  * A consulta é montada só com termos de um vocabulário público: nome, valor, taxa do cliente ou anexo
- * que não esteja nele não sai do aparelho (D9, H8, H9). Anexos nem entram aqui.
+ * que não esteja nele não sai do aparelho (H8, H9). Anexos nem entram aqui.
  */
 
 data class Intervalo(val inicio: LocalDate, val fim: LocalDate)
@@ -18,9 +18,6 @@ data class Questao(val texto: String, val series: List<SerieOficial>, val normat
 
 sealed class Extracao {
     data class Questoes(val questoes: List<Questao>, val restricoes: Restricoes) : Extracao()
-
-    /** D9: nada é pesquisado. Só a categoria, sem trecho. */
-    data class Bloqueada(val motivos: Set<Motivo>) : Extracao()
 }
 
 /** Ordem de declaração é a ordem de prioridade. */
@@ -117,11 +114,7 @@ private fun periodoPedido(texto: String, hoje: LocalDate): Intervalo? {
     return null
 }
 
-/** [identidades]: cliente, empresa e outros nomes da ficha do atendimento. */
-fun extrairQuestoes(pedido: String, identidades: Collection<String>, hoje: LocalDate = LocalDate.now()): Extracao {
-    val recusa = motivos(pedido) + motivosDitado(pedido)
-    if (recusa.isNotEmpty()) return Extracao.Bloqueada(recusa)
-
+fun extrairQuestoes(pedido: String, hoje: LocalDate = LocalDate.now()): Extracao {
     val texto = normalizarDitado(normalizar(pedido)).texto
     val restricoes = Restricoes(
         soOficiais = soOficiaisRx.containsMatchIn(texto),
@@ -130,8 +123,7 @@ fun extrairQuestoes(pedido: String, identidades: Collection<String>, hoje: Local
     )
     val sufixo = restricoes.periodo?.let { " ${it.inicio.year}-${it.fim.year}" }.orEmpty()
     val questoes = normalizar(pedido).split(fimDeFrase).mapNotNull { frase ->
-        val semNomes = consultaPublica(frase, identidades)
-        val termos = termo.findAll(semNomes).map { it.value }.distinctBy { it.lowercase() }.toList()
+        val termos = termo.findAll(frase).map { it.value }.distinctBy { it.lowercase() }.toList()
         if (termos.none { !generico.matches(it) }) return@mapNotNull null
         val consulta = termos.joinToString(" ")
         Questao(consulta + sufixo, seriesPertinentes("", consulta), normativo.containsMatchIn(consulta))
@@ -252,6 +244,6 @@ private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): Result
     )
 }
 
-/** Pesquisa cada questão. Extração bloqueada não chega aqui: só [Extracao.Questoes] é aceita. */
+/** Pesquisa cada questão. */
 fun pesquisar(extracao: Extracao.Questoes, busca: BuscaPublica): List<ResultadoQuestao> =
     extracao.questoes.map { pesquisarUma(it, extracao.restricoes, busca) }

@@ -7,7 +7,7 @@
 1. Abrir a ficha numerada. Conferir pré-requisitos, mudanças locais e divergências no código. O número indica a ordem recomendada. Trabalho independente pode avançar quando a dependência correspondente estiver satisfeita. Integração pendente continua pendente.
 2. Trabalhar com dados fictícios em perfil ou instalação descartável. Não limpar dados, substituir chaves, gastar, acessar contas, publicar, enviar a terceiros ou criar commits sem autorização aplicável. R7 mantém login real suspenso. O autor deve realizar os aceites pessoais.
 3. Executar cada verificação da ficha. Marcar uma caixa somente com evidência atual. Registrar PASS para comportamento observado, FAIL para divergência e NOT_RUN para não executado, com motivo. “Existe no código” e “passou em QA” não demonstram serviço real.
-4. Registrar em `docs/reviews/Mnn.md` o caso, os comandos e a evidência. Remover identificadores, credenciais, conteúdo privado e parâmetros de autenticação das capturas. Não versionar arquivos gerados de clientes.
+4. Registrar em `docs/reviews/Mnn.md` o caso, os comandos e a evidência. Remover credenciais e parâmetros de autenticação das capturas. Não versionar arquivos gerados de clientes.
 5. Fechar CP-Mnn quando o aceite inteiro estiver demonstrado. Atualizar estado na ficha, tabela da versão e posição no índice raiz. Usar Não iniciada, Em andamento ou Concluída com data. Em bloqueio, registrar o motivo e o que ainda pode avançar.
 6. A última ficha de cada versão integra as anteriores. Não promover um APK de teste para substituir o release. O histórico de cada versão deve permitir distinguir regressão antiga, nova e corrigida.
 
@@ -18,9 +18,9 @@
 | Identificação | Fatia, data, responsável, versão, variante e revisão do código. Se houver mudanças sem commit, listar arquivos relevantes e hash do APK |
 | Ambiente | Windows, JDK, SDK, Android/API, aparelho ou emulador, orientação, tema, escala, rede e provedor simulado ou autenticado |
 | Passos | Entrada fictícia, ação exata, resultado esperado, observado e método de medição |
-| Provas | Comandos, códigos de saída, totais de testes e caminhos de artefatos ou capturas sem dados sensíveis |
+| Provas | Comandos, códigos de saída, totais de testes e caminhos de artefatos ou capturas sem credenciais |
 | Pendência | PASS, FAIL ou NOT_RUN por caso, causa conhecida ou hipótese, correção e repetição |
-| Autor | Quando exigido, data e decisão do autor. Não registrar nome do cliente ou documentos pessoais na evidência compartilhada |
+| Autor | Quando exigido, data e decisão do autor |
 
 ## Build e instalação no Windows
 
@@ -55,7 +55,7 @@ Calcular o SHA-256 do caminho retornado de base.apk no dispositivo e comparar co
 | Financiamento, R$ 200 mil, 60 meses, 1,45% ao mês | Primeira SAC R$ 6.233,33. Price R$ 5.013,63. Juros zero exigem ramo sem divisão por zero | Misturar períodos, confundir taxa e fração ou arredondar cedo |
 | Máquina CNC de R$ 350 mil | Comparar três cenários com operação, financiamento e receita incremental separados. Explicitar qual fluxo mede o retorno e evitar dupla contagem | Mostrar prazo finito quando o acumulado não se recupera, usar conteúdo estático ou modelo preparado para a demonstração |
 | Tema surpresa após congelar o APK | Autor escolhe assunto sem componente específico. Alterar dois parâmetros e conferir dois efeitos em valores, gráfico e memória | Troca de título em simulador preexistente |
-| Atendimento A e B | Marcadores fictícios diferentes. Gerar, ajustar, auditar e exportar B sem incluir os dados de A | Compartilhar notas, anexos, dados proibidos ou contexto sem autorização |
+| Atendimento A e B | Marcadores fictícios diferentes. Gerar, ajustar, auditar e exportar B e conferir que o material de B é o de B | Misturar a organização dos atendimentos ou exportar campos internos |
 
 ## Metas e limites
 

@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /*
  * M45 · PNG e sequência de cards. O layout é Kotlin puro (medida de texto injetada); só o fim do arquivo usa Android.
- * Parte de `fichaParaCliente` (só aprovado, D7) e passa a D9 em todo texto. Nada é cortado: o texto quebra,
+ * Parte de `fichaParaCliente` (só aprovado, D7). Nada é cortado: o texto quebra,
  * a fonte diminui até o mínimo legível ou a seção ocupa mais cards.
  * Os gráficos são os de `barrasDoGrafico` (mesmos do PDF), não os desenhados pelo JavaScript de um pacote visual.
  */
@@ -138,10 +138,6 @@ private fun conteudoDosCards(f: Ficha, cenario: Int?): ConteudoCards {
 
     val titulo = f.produto + " · " + f.cliente
     val destaque = "$rotulo: " + reais(principal) + " · $prazo meses"
-    val todos = listOf(titulo, "Cenário: $nomeCenario", destaque, aviso) + secoes.flatMap { s ->
-        s.itens.map { if (it is ItemCard.Texto) it.texto else (it as ItemCard.Grafico).barra.legenda + ": " + reais(it.barra.valor) }
-    }
-    require(todos.none(::proibidoNaSaida)) { "O card teria dado bloqueado (CPF, CNPJ ou conta). Ajuste o explicador." }
     return ConteudoCards(titulo, nomeCenario, destaque, secoes)
 }
 

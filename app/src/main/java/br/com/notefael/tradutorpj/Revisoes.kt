@@ -111,20 +111,18 @@ class Historico(
     /** Primeira revisão do atendimento: origem nula. */
     fun iniciar(conteudo: Conteudo): Revisao {
         check(revisoes().isEmpty()) { "Atendimento já iniciado" }
-        verificarPrivacidade(conteudo)
         return Revisao(novoId(), atendimentoId, 1, null, conteudo).also { repositorio.gravar(it) }
     }
 
     /**
      * Registra a proposta do gerador como nova revisão, se respeitar os campos constantes do ajuste.
-     * Falha sem gravar nada quando a proposta altera o que devia permanecer ou contém dado bloqueado (D9).
+     * Falha sem gravar nada quando a proposta altera o que devia permanecer.
      */
     fun ajustar(origem: Revisao, ajuste: Ajuste, proposta: Conteudo): Revisao {
         require(reabrir(origem.id) == origem) { "Origem não corresponde à revisão guardada" }
         require(proposta.valores == origem.conteudo.valores) { "O ajuste alterou valores que deviam permanecer" }
         require(proposta.premissas == origem.conteudo.premissas) { "O ajuste alterou premissas que deviam permanecer" }
         require(proposta.cenarios == ajuste.cenariosEsperados(origem.conteudo)) { "O ajuste alterou cenários além do pedido" }
-        verificarPrivacidade(proposta)
         val numero = revisoes().maxOf { it.numero } + 1
         return Revisao(novoId(), atendimentoId, numero, origem.id, proposta).also { repositorio.gravar(it) }
     }
@@ -154,12 +152,12 @@ class Historico(
 
     /**
      * Único texto que sai do aparelho num ajuste: pedido, texto atual, premissas, constantes e nomes dos cenários
-     * da própria revisão. Nada de outro atendimento. D9 é aplicado ao bloco inteiro.
+     * da própria revisão. Nada de outro atendimento.
      */
     fun contextoDoAjuste(origem: Revisao, ajuste: Ajuste): String {
         require(reabrir(origem.id) == origem) { "Origem não corresponde à revisão guardada" }
         val c = origem.conteudo
-        val bloco = buildString {
+        return buildString {
             appendLine("Pedido de ajuste: ${ajuste.pedido}")
             appendLine("Revisão de origem: ${origem.numero}")
             appendLine("Texto atual: ${c.texto}")
@@ -168,17 +166,6 @@ class Historico(
             for ((k, v) in c.valores.toSortedMap()) appendLine("$k = $v")
             append("Cenários existentes: ${c.cenarios.joinToString { it.nome }}")
             if (ajuste is Ajuste.NovoCenario) append("\nCenário a acrescentar: ${ajuste.cenario.nome}")
-        }
-        protegido(bloco) { Unit }
-        return bloco
-    }
-
-    companion object {
-        /** D9 sobre o texto que entra numa revisão. */
-        fun verificarPrivacidade(c: Conteudo) {
-            protegido(c.texto) { Unit }
-            protegido(c.premissas.joinToString("\n")) { Unit }
-            protegido(c.cenarios.joinToString("\n") { it.nome }) { Unit }
         }
     }
 }

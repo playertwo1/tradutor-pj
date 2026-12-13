@@ -34,7 +34,7 @@ Tradutor PJ, Android Material 3, 412x915, playful professional infographic style
 
 ### 01 — Boas-vindas / Login
 ```
-Welcome screen. Top: app mark (speech bubble + bar chart icon in deep blue square) and name "Tradutor PJ", tagline "Explique números com clareza na frente do cliente". Center: friendly flat illustration of a manager showing a phone with a colorful chart to a small business owner. Three short value bullets with icons: "Peça por voz ou texto", "Contas com memória de cálculo e fonte oficial", "Biblioteca offline para reusar". Primary full-width button "Entrar com ChatGPT" (OpenAI-neutral icon, no logos). Secondary disabled button "Entrar com Gemini" with chip "Em breve". Small footer text: "Uso pessoal. Não envie CPF, CNPJ ou dados bancários."
+Welcome screen. Top: app mark (speech bubble + bar chart icon in deep blue square) and name "Tradutor PJ", tagline "Explique números com clareza na frente do cliente". Center: friendly flat illustration of a manager showing a phone with a colorful chart to a small business owner. Three short value bullets with icons: "Peça por voz ou texto", "Contas com memória de cálculo e fonte oficial", "Biblioteca offline para reusar". Primary full-width button "Entrar com ChatGPT" (OpenAI-neutral icon, no logos). Secondary disabled button "Entrar com Gemini" with chip "Em breve". Small footer text: "Uso pessoal."
 ```
 
 ### 02 — Biblioteca (início)
@@ -49,7 +49,7 @@ Empty state of the library. Same top bar and search as the library. Center illus
 
 ### 04 — Novo pedido (voz ou texto)
 ```
-New request screen. Top bar: back arrow, title "Novo explicador", right chip "Sem CPF/CNPJ" with shield icon. Large multiline text field with placeholder "Ex.: Explica consórcio de R$ 200 mil em 120 meses para a Padaria Silva, taxa adm 16%". Example chips row: "Consórcio", "SAC × Price", "Capital de giro", "Antecipação", "CDB × LCI". Center-bottom: big circular microphone button (72dp) in deep blue with label "Toque para ditar". Primary button "Continuar" (disabled until text exists).
+New request screen. Top bar: back arrow, title "Novo explicador". Large multiline text field with placeholder "Ex.: Explica consórcio de R$ 200 mil em 120 meses para a Padaria Silva, taxa adm 16%". Example chips row: "Consórcio", "SAC × Price", "Capital de giro", "Antecipação", "CDB × LCI". Center-bottom: big circular microphone button (72dp) in deep blue with label "Toque para ditar". Primary button "Continuar" (disabled until text exists).
 ```
 
 ### 05 — Ditando (voz ativa)
@@ -59,13 +59,11 @@ Voice dictation state of the new request screen. Microphone button active with a
 
 ### 06 — Conferir pedido
 ```
-Confirm request screen. Title "Confira antes de gerar". Card "Pedido transcrito" with the sentence. Below, extracted fields as editable pill rows with icons: "Produto: Consórcio", "Cliente: Padaria Silva", "Valor: R$ 200.000", "Prazo: 120 meses", "Taxa de administração: 16%", "Fundo de reserva: 2%". Amber info banner: "Números ditados podem sair errados. Toque para corrigir." Privacy row with check icon: "Nenhum CPF ou CNPJ detectado". Primary button "Gerar explicador", secondary "Editar texto".
+Confirm request screen. Title "Confira antes de gerar". Card "Pedido transcrito" with the sentence. Below, extracted fields as editable pill rows with icons: "Produto: Consórcio", "Cliente: Padaria Silva", "Valor: R$ 200.000", "Prazo: 120 meses", "Taxa de administração: 16%", "Fundo de reserva: 2%". Amber info banner: "Números ditados podem sair errados. Toque para corrigir." Primary button "Gerar explicador", secondary "Editar texto".
 ```
 
-### 07 — CPF/CNPJ bloqueado
-```
-Blocking state on the confirm screen. A red-outlined inline alert (use a muted rose #E11D48 only for this error): icon shield-alert, title "Pedido bloqueado", body "Encontramos algo parecido com CPF ou CNPJ. Esses dados não podem ir para a IA. O nome da empresa pode." The detected text is highlighted with strikethrough. Buttons: "Remover e continuar" (filled), "Editar texto" (outlined).
-```
+### 07 — Tela removida
+Removido em 2026-12-13: D9 retirado pelo autor (dados fictícios).
 
 ### 08 — Gerando
 ```
@@ -114,12 +112,12 @@ Share screen. Title "Compartilhar com o cliente". Two selectable format cards si
 
 ### 17 — Configurações
 ```
-Settings screen. Sections: "Conta de IA" — card "ChatGPT conectado" with masked account email and button "Desconectar"; row "Gemini" with chip "Em breve". "Aparência" — segmented control "Claro / Escuro / Sistema". "Privacidade" — switch "Bloquear CPF/CNPJ no pedido" (on, locked), row "O que vai para a IA" opening explanation. "Dados" — "Exportar biblioteca", "Importar biblioteca". "Sobre" — "Versão 0.1.0", "Aviso legal".
+Settings screen. Sections: "Conta de IA" — card "ChatGPT conectado" with masked account email and button "Desconectar"; row "Gemini" with chip "Em breve". "Aparência" — segmented control "Claro / Escuro / Sistema". "Dados" — row "O que vai para a IA" opening explanation, "Exportar biblioteca", "Importar biblioteca". "Sobre" — "Versão 0.1.0", "Aviso legal".
 ```
 
 ### 18 — O que vai para a IA (explicação)
 ```
-Info screen "O que vai para a IA". Two columns with icons: "Pode ir" — produto, valores, prazos, taxas, segmento, nome da empresa; "Nunca vai" — CPF, CNPJ, dados de conta, senhas, documentos. Footer note "Explicadores salvos ficam só no seu celular."
+Info screen "O que vai para a IA". Two columns with icons: "Pode ir" — produto, valores, prazos, taxas, segmento, nome da empresa; "Não vai" — senhas e token de login. Footer note "Explicadores salvos ficam só no seu celular."
 ```
 
 ### 19 — Sem internet

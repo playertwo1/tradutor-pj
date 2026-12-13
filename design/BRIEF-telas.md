@@ -16,7 +16,7 @@ App Android pessoal de um gerente PJ de banco. Na frente do cliente, ele pede po
 7. `07-apresentacao.html` — modo tela cheia limpo (sem botões de edição, sem anotações), só o explicador e os controles.
 8. `08-compartilhar.html` — escolher PDF (padrão) ou HTML, prévia, enviar por WhatsApp.
 9. `09-configuracoes.html` — conta de IA conectada, provedor, sobre/versão.
-10. `10-erros.html` — estados: sem internet (salvos continuam abrindo), cota da IA esgotada (oferecer outro provedor), CPF/CNPJ detectado no pedido (bloqueado com explicação).
+10. `10-erros.html` — estados: sem internet (salvos continuam abrindo), cota da IA esgotada (oferecer outro provedor).
 Mais `index.html` com links para todas e uma linha de descrição de cada.
 
 ## Estilo (obrigatório)

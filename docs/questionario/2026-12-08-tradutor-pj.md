@@ -78,6 +78,7 @@ Combinado: sem limite de perguntas · ritmo normal · saída obrigatória: AGENT
 - Decidido por: regra de bloqueio de CPF/CNPJ no campo de pedido — Claude, padrão (vete se errado).
 - Mão única: dado enviado a terceiro não volta.
 - Revisar se: o banco publicar regra sobre uso de IA externa com dados de clientes.
+- Nota: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
 
 ### D10 - Cliente leva o explicador
 - Pergunta: enviar HTML/PDF, só na tela, ou decidir depois?

@@ -12,12 +12,8 @@ Especificação de comportamento interativo por tela para implementação Androi
   - Em `07-apresentacao.html`, voltar retorna para `02-biblioteca.html` (ou para o rascunho de origem se veio de uma aprovação recém-feita).
 - **Vibração / Háptica (`HapticFeedback`)**:
   - `LONG_PRESS` / `TextHandleMove`: leve tick ao cruzar pontos-chave dos sliders (`05`, `06`, `07`) e ao iniciar/parar gravação de voz (`03`).
-  - `CONFIRM` (ou confirmação suave): ao aprovar rascunho (`05`, `06`) e ao detectar bloqueio de CPF/CNPJ (`03` / `10`, pulso duplo de alerta).
-- **Privacidade antes de qualquer envio (D9, H8)**:
-  - O filtro de CPF, CNPJ e dados bancários roda no aparelho antes da chamada à IA, em texto, voz, anexos e links.
-  - Antes do envio, o app mostra ao gerente o conteúdo que vai sair e exige autorização. Se não der para garantir a remoção de dado proibido, bloqueia o envio.
-  - Busca pública usa consulta genérica, sem nome do cliente nem detalhe privado do atendimento.
-  - Atendimentos são isolados: mensagens, anexos, valores e versões de um cliente não aparecem em outro, salvo reutilização por seleção manual (H9).
+  - `CONFIRM` (ou confirmação suave): ao aprovar rascunho (`05`, `06`).
+- **Atendimentos (H9)**: mensagens, anexos, valores e versões ficam organizados por atendimento. Não há regra de privacidade no envio (retiradas em 2026-12-13; dados fictícios).
 - **Dado indisponível (H7)**:
   - Se a fonte oficial falhar, o app procura alternativa confiável. Sem ela, oferece o último valor com data, pede o dado ou usa controle editável. Nunca apresenta dado histórico como atual nem norma não confirmada como vigente.
 - **Transições**:
@@ -48,7 +44,7 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
 - **Microcopy**:
   - Título: `"Explique números com clareza na frente do cliente"`
   - CTA: `"Entrar com ChatGPT"`
-  - Nota: `"Uso pessoal de apoio educativo. Não insira CPF, CNPJ ou dados bancários sigilosos nos pedidos."`
+  - Nota: `"Uso pessoal de apoio educativo."`
 
 ### `Início` — Tela principal após o login (alvo H5, V0.3; sem tela no protótipo)
 - **Estados**:
@@ -79,15 +75,13 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
 - **Estados**:
   - *Vazio*: campo com placeholder + chips de exemplo + resumo mostrando traços `"—"` até o primeiro número detectado.
   - *Ouvindo (voz)*: botão microfone pulsa em âmbar com texto `"Ouvindo... toque novamente para finalizar"`.
-  - *Erro / Bloqueio local*: selo coral `"Dado sensível detectado"` ao encontrar padrão de CPF/CNPJ ou palavras `"cpf"`/`"cnpj"`. Ao tocar em `"Gerar explicador"`, redireciona para `10-erros.html?estado=cpf`.
-  - *Anexo (alvo H8)*: antes do envio, mostra o texto extraído com a origem (página e trecho, ou aba e células) e pede autorização. Se não der para garantir a remoção de dado proibido, bloqueia com o mesmo aviso de CPF/CNPJ.
+  - *Anexo (alvo H8)*: mostra o texto extraído com a origem (página e trecho, ou aba e células).
   - *Sucesso*: selo `"Números prontos"` com os 4 campos extraídos (`Produto identificado`, `Empresa (ilustrativa)`, `Valor base`, `Prazo detectado`).
   - *Dado faltando (alvo H4, H6)*: o app sugere a pergunta, a hipótese identificada ou um controle editável. O gerente responde, escolhe `"use um exemplo"`, `"deixe editável"` ou `"não sei"`, ou interrompe e gera o rascunho.
   - *Modo (alvo H4, H5, H6)*: chip `"Automático · trocar"` mostra o modo escolhido (Rápido, Conversacional ou Detalhado). A escolha manual do gerente prevalece e o assistente só sugere trocar.
 - **Gestos**: toque para ditar (toggle ou segurar para gravar — suporta os dois modos), toque nos chips para preencher exemplo, rolagem suave.
 - **Microcopy**:
   - CTA: `"Gerar explicador"`
-  - Aviso fixo: `"Filtro local ativo: CPFs ou CNPJs são bloqueados antes do envio."`
 
 ### `04-gerando.html` — Gerando Explicador
 - **Estados**:
@@ -109,7 +103,7 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
   - *Inconsistência*: `Apresentar` e compartilhar ficam bloqueados com o motivo. `"Corrigir automaticamente"` gera novo rascunho e repete as verificações (H3).
   - *Apontamentos (H3)*: Crítica bloqueia; Alta pede esclarecimento ou confirmação de premissa; Média, Baixa e Informativa são opcionais e podem ser aceitos um a um ou em conjunto. Cada um mostra a justificativa e separa objeção de erro comprovado.
   - *Aprovação*: Bottom Sheet `"Explicador aprovado e salvo offline!"`.
-- **Gestos**: arrastar sliders (alvo ≥ 48 dp), alternar abas `"Reduzir prazo"` / `"Reduzir parcela"`, toque em `"Aprovar"` ou `"Ajustar pedido"`. Alvo V0.4: `"Pedir segunda opinião"` (só por pedido do gerente, com o filtro de privacidade antes do envio) e `"Comparar versões"` (H2, H3, H6).
+- **Gestos**: arrastar sliders (alvo ≥ 48 dp), alternar abas `"Reduzir prazo"` / `"Reduzir parcela"`, toque em `"Aprovar"` ou `"Ajustar pedido"`. Alvo V0.4: `"Pedir segunda opinião"` (só por pedido do gerente) e `"Comparar versões"` (H2, H3, H6).
 - **Microcopy**:
   - Selo topo: `"Rascunho · Revisar"`
   - Selo de verificação (proposta, a validar): `"Verificado"`, `"Revisão necessária"`, `"Inconsistência"`
@@ -138,7 +132,7 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
 - **Estados**:
   - *Padrão*: `PDF` selecionado (`"Padrão"`), `HTML` como alternativa (`"Interativo"`), switch `"Incluir memória de cálculo e fontes"` ligado.
   - *Cenários e versão (alvo H11)*: seleção de um ou mais cenários, inclusive o original; versões `Resumida`, `Completa`, `Executiva`, `Educativa` e `Interativa`. A prévia mostra os valores. Formatos além de PDF e HTML ficam para V0.7.
-  - *Validação antes do envio (H11)*: aprovação, cenários, privacidade, ausência de comentários internos e de dados de outros atendimentos, avisos e funcionamento do arquivo. Falha bloqueia com o motivo. Texto, premissa ou cálculo novo exige nova revisão (D7).
+  - *Validação antes do envio (H11)*: aprovação, cenários, ausência de comentários internos, avisos e funcionamento do arquivo. Falha bloqueia com o motivo. Texto, premissa ou cálculo novo exige nova revisão (D7).
   - *HTML interativo (alvo H11, V0.7)*: `Somente leitura`, `Editar parâmetros selecionados` ou `Todos os controles autorizados`, com `Restaurar cenário original`.
   - *Prévia atualizada*: nome do arquivo alterna entre `.pdf` e `.html`, rodapé da prévia reflete estado do switch.
   - *Sucesso*: Bottom Sheet `"Arquivo PDF pronto para o WhatsApp"` (ou HTML) simulando a Share Sheet nativa do Android. O app não presume entrega; o histórico de preparação guarda data, versão, formato, cenários e valores (H11).
@@ -150,7 +144,7 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
 
 ### `09-configuracoes.html` — Configurações e Conta IA
 
-- **Dados e preferências (R5)** — escolher tema Claro, Escuro ou Sistema e padrão de envio PDF ou HTML. Refletir a escolha na próxima prévia. Manter o bloqueio CPF/CNPJ ativo e explicar “O que vai para a IA”.
+- **Dados e preferências (R5)** — escolher tema Claro, Escuro ou Sistema e padrão de envio PDF ou HTML. Refletir a escolha na próxima prévia. Explicar “O que vai para a IA”.
 - **Exportar biblioteca** — escolher destino para a cópia local. Mostrar conclusão, cancelamento ou erro. O backup não é o documento para o cliente.
 - **Importar biblioteca** — validar o arquivo, apresentar itens e conflitos antes de confirmar e encaminhar itens à revisão. Falha preserva o acervo existente.
 - **Estados**:
@@ -160,12 +154,11 @@ Para manter o foco do cliente e evitar ruído operacional na mesa:
   - *Desconectar*: toque em `"Desconectar conta"` limpa token local e volta para `01-login.html` (explicadores salvos permanecem na biblioteca offline).
 - **Gestos**: toque nos itens de diagnóstico abre `10-erros.html` no estado escolhido.
 
-### `10-erros.html` — Estados de Erro e Bloqueio
+### `10-erros.html` — Estados de Erro
 - **Estados**:
   - *Sem internet (`?estado=offline`)*: informa que nova geração exige rede e lista atalhos clicáveis dos explicadores já salvos offline.
   - *Cota esgotada (`?estado=cota`)*: oferece `"Gerar com o outro provedor"` quando houver (T6.2), `"Trocar conta ou provedor"` (`09`) ou `"Abrir biblioteca offline"` (`02`).
-  - *CPF/CNPJ bloqueado (`?estado=cpf`)*: mostra trecho mascarado (`"••.•••.•••/••••-••"`) e botão `"Remover dado e editar pedido"` (`03`).
-- **Gestos**: alternar abas superiores (`Sem internet`, `Cota da IA`, `CPF / CNPJ`) ou usar botão voltar do Android para retornar ao fluxo anterior.
+- **Gestos**: alternar abas superiores (`Sem internet`, `Cota da IA`) ou usar botão voltar do Android para retornar ao fluxo anterior.
 
 ---
 

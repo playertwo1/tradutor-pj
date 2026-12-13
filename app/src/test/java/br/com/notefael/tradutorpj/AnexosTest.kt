@@ -95,7 +95,6 @@ class AnexosTest {
         assertEquals(listOf(x), a.itens())
         assertThrows(IllegalArgumentException::class.java) { a.item(y.id) }
         assertThrows(IllegalArgumentException::class.java) { a.remover(y.id) }
-        assertThrows(IllegalArgumentException::class.java) { a.autorizar(y, "provedor") }
         a.remover(x.id)
         assertEquals(setOf(y.caminho), disco.arquivos.keys)
     }
@@ -177,7 +176,6 @@ class AnexosTest {
         val disco = Memoria()
         val a = atendimento(disco = disco)
         val x = a.ler(fonte("a.txt", "proposta ficticia"))
-        a.autorizar(x, "provedor")
         val c = Cancelamento()
         val f = fonte("b.txt", "outra proposta ficticia")
         f.aoLer = { c.cancelar() }
@@ -188,11 +186,11 @@ class AnexosTest {
         assertEquals(x, a.item(x.id))
 
         var chamadas = 0
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(y.id), "provedor") { chamadas++ } }
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id, y.id), "provedor") { chamadas++ } }
-        assertThrows(LeituraCancelada::class.java) { a.enviar(listOf(x.id), "provedor", c) { chamadas++ } }
+        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(y.id)) { chamadas++ } }
+        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id, y.id)) { chamadas++ } }
+        assertThrows(LeituraCancelada::class.java) { a.enviar(listOf(x.id), c) { chamadas++ } }
         assertEquals(0, chamadas)
-        a.enviar(listOf(x.id), "provedor") { chamadas++ }
+        a.enviar(listOf(x.id)) { chamadas++ }
         assertEquals(1, chamadas)
     }
 
@@ -268,21 +266,14 @@ class AnexosTest {
         assertTrue(disco.arquivos.isEmpty())
     }
 
-    @Test fun envioExigeRevisaoEAutorizacaoParaODestino() {
+    @Test fun envioLevaSoOTextoEItemRemovidoNaoSai() {
         val a = atendimento()
         val x = a.ler(fonte("cliente-ficticio.txt", "taxa de 16% em 120 meses"))
         var chamadas = 0
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id), "provedor-1") { chamadas++ } }
-        a.autorizar(x, "provedor-1")
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id), "provedor-2") { chamadas++ } }
-        assertEquals(0, chamadas)
-        val enviado = a.enviar(listOf(x.id), "provedor-1") { chamadas++; it }
-        assertEquals(listOf("taxa de 16% em 120 meses"), enviado)
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id), "provedor-1") { chamadas++ } }
-        a.autorizar(x, "provedor-1")
+        assertEquals(listOf("taxa de 16% em 120 meses"), a.enviar(listOf(x.id)) { chamadas++; it })
+        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id, x.id)) { chamadas++ } }
         a.remover(x.id)
-        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id), "provedor-1") { chamadas++ } }
-        assertThrows(IllegalArgumentException::class.java) { a.autorizar(x, "provedor-1") }
+        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id)) { chamadas++ } }
         assertEquals(1, chamadas)
     }
 
@@ -301,7 +292,7 @@ class AnexosTest {
         val a = atendimento()
         val x = a.ler(fonte("a.pdf", "%PDF ficticio"))
         assertNull(texto(x))
-        assertThrows(IllegalArgumentException::class.java) { a.autorizar(x, "provedor") }
+        assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id)) { } }
     }
 
     @Test fun armazenamentoEmArquivosFicaDentroDaAreaPrivada() {

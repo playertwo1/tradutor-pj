@@ -28,8 +28,7 @@ enum class RecusaLink(val mensagem: String) {
     ENDERECO("Endereço inválido."),
     SEM_HTTPS("Só links https são aceitos."),
     CREDENCIAL("O link carrega usuário, senha ou sessão. Use um link público."),
-    NAO_PUBLICO("O endereço não é público."),
-    DADO_SENSIVEL("O link contém número de documento, conta ou credencial.")
+    NAO_PUBLICO("O endereço não é público.")
 }
 
 enum class FalhaLink(val mensagem: String) {
@@ -50,7 +49,6 @@ sealed class ResultadoLink {
         val texto: String
     ) : ResultadoLink() {
         fun comoMaterial(id: String) = MaterialComparado.Lido(id, origem, texto)
-        override fun toString() = "Lido($origem, $consultadoEm)"
     }
 
     /** Não foi lido: não tem texto nem trecho. */
@@ -68,7 +66,6 @@ private val hostLocal = Regex("""(?i)localhost|.*\.local(?:host)?|.*\.internal|[
 private val caminhoDeLogin = Regex("""(?i)/(?:login|signin|sign-in|entrar|auth)(?:[/.]|$)""")
 
 private fun recusaDe(url: String): RecusaLink? {
-    if (bloqueado(url)) return RecusaLink.DADO_SENSIVEL
     val uri = runCatching { URI(url) }.getOrNull() ?: return RecusaLink.ENDERECO
     if (!"https".equals(uri.scheme, ignoreCase = true)) return RecusaLink.SEM_HTTPS
     if (uri.rawUserInfo != null) return RecusaLink.CREDENCIAL
@@ -166,9 +163,7 @@ sealed class MaterialComparado {
     abstract val id: String
     abstract val nome: String
 
-    data class Lido(override val id: String, override val nome: String, val texto: String) : MaterialComparado() {
-        override fun toString() = "Lido($id)"
-    }
+    data class Lido(override val id: String, override val nome: String, val texto: String) : MaterialComparado()
 
     data class NaoLido(override val id: String, override val nome: String, val motivo: String) : MaterialComparado()
 }

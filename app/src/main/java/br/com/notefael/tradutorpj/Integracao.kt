@@ -26,7 +26,7 @@ internal fun dadosDaResposta(leitura: PacoteHibrido.Leitura): JSONObject = when 
     is PacoteHibrido.Leitura.Novo -> leitura.pacote.getJSONObject("visual").getJSONObject("dadosIniciais")
 }
 
-/** Primeira falha da resposta, ou null quando leitura, fórmulas, conta e D9 passam. */
+/** Primeira falha da resposta, ou null quando leitura, fórmulas e conta passam. */
 internal fun diagnosticar(resposta: String, produto: String, conferir: (JSONObject) -> Diagnostico?): Diagnostico? {
     val leitura = runCatching { PacoteHibrido.ler(resposta) }.getOrNull()
         ?: return Diagnostico(Categoria.LEITURA, "resposta", "Envelope ou registro completo e válido")
@@ -39,8 +39,8 @@ internal fun diagnosticar(resposta: String, produto: String, conferir: (JSONObje
     } else if (!(esperado >= 0 && kotlin.math.abs(esperado - o.optDouble("resultado")) <= 0.011)) {
         return Diagnostico(Categoria.CALCULO, "resultado", "Valor que confere com a fórmula do produto")
     }
-    if (runCatching { Historico.verificarPrivacidade(conteudoDe(o)) }.isFailure) {
-        return Diagnostico(Categoria.LEITURA, "explicacao", "Textos dentro do tamanho e sem sequência que pareça documento ou conta")
+    if (runCatching { conteudoDe(o) }.isFailure) {
+        return Diagnostico(Categoria.LEITURA, "explicacao", "Textos completos e dentro do tamanho")
     }
     return conferir(o)
 }
@@ -104,12 +104,11 @@ internal fun conferirConstantes(origem: Conteudo): (JSONObject) -> Diagnostico? 
  * ou controle mexido). Nenhuma revisão existente é alterada.
  */
 internal fun registrarRevisao(repo: RepositorioRevisoes, grupo: String, id: String, dados: String): Revisao {
-    val conteudo = conteudoDe(JSONObject(dados))
+    val conteudo = conteudoDe(registroPlano(dados))
     val historico = Historico(repo, grupo) { id }
     val anteriores = historico.revisoes()
     anteriores.lastOrNull { (it.id == id || it.origemId == id) && it.conteudo == conteudo }?.let { return it }
     if (anteriores.isEmpty()) return historico.iniciar(conteudo)
-    Historico.verificarPrivacidade(conteudo)
     val repetido = anteriores.any { it.id == id }
     return Revisao(
         if (repetido) UUID.randomUUID().toString() else id,

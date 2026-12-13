@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /*
  * M46 · PowerPoint editável (Kotlin puro). PPTX = ZIP + XML (PresentationML), sem biblioteca.
- * Só aprovado (D7); o conteúdo passa por fichaParaCliente, que recorta como a prévia e recusa o que a D9 bloqueia.
+ * Só aprovado (D7); o conteúdo passa por fichaParaCliente, que recorta como a prévia.
  * Tudo é texto, tabela ou forma nativa: nenhuma imagem. Interação vira tabela e barras estáticas.
  */
 
@@ -151,7 +151,7 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
 
     val lista = o.optJSONArray("cenarios")
     val cenarios = (0 until (lista?.length() ?: 0)).map { lista!!.getJSONObject(it) }
-    val escolhido = if (!base && cenarios.isNotEmpty()) cenarios[o.optInt("selecionado", 0)].optString("nome") else ""
+    val escolhido = if (!base && cenarios.isNotEmpty()) cenarios[o.optInt("selecionado", 0).coerceIn(0, cenarios.lastIndex)].optString("nome") else ""
 
     fun premissasDe(c: JSONObject) = listOf(
         c.optString("valor").toBigDecimalOrNull()?.let { reais(it.toDouble()) } ?: "—",
@@ -226,7 +226,7 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
         slidesDeTexto("Fontes", fontes)
 }
 
-/** Recusa rascunho, dado bloqueado e número que diverge do recálculo. Devolve o arquivo .pptx inteiro. */
+/** Recusa rascunho e número que diverge do recálculo. Devolve o arquivo .pptx inteiro. */
 fun gerarPowerPoint(f: Ficha, cenario: Int? = null, fuso: ZoneId = ZoneId.systemDefault()): ByteArray =
     empacotarPptx(montarSlides(f, cenario, fuso).map(::xmlDoSlide))
 

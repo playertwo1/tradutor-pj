@@ -1,18 +1,14 @@
 package br.com.notefael.tradutorpj
 
-import java.math.BigDecimal
-import java.net.URLDecoder
-import java.nio.ByteBuffer
 import java.text.NumberFormat
 import java.text.Normalizer
-import java.util.Base64
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
 /*
  * M21 · O que sai para o cliente (Kotlin puro). Separado do backup da biblioteca (`Biblioteca.exportar`).
- * Só explicador aprovado (D7); só campos do explicador; nada recusado pela D9.
+ * Só explicador aprovado (D7); só campos do explicador.
  */
 
 private val CAMPOS_CLIENTE = setOf(
@@ -25,16 +21,11 @@ private val CAMPOS_DO_CENARIO = listOf("valor", "prazo", "taxa", "formula", "cal
 /** Chaves de trabalho interno. No pacote visual o JS pode usar campos próprios, então a recusa é por nome. */
 private val chaveInterna = Regex("(?i)coment|interno|observa|anota|hist[oó]ric|revis|corre[cç]|confer|rascunho|pedido|atendimento|provedor|diagn|laudo")
 
-private val data = Regex("""\b(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b""")
-
-/** D9 sobre um texto de saída. Datas (memória e fonte, D15) não se somam a códigos de série como documento. */
-fun proibidoNaSaida(texto: String): Boolean = bloqueado(data.replace(texto, " data "))
-
 /** Nomes dos cenários que o usuário pode escolher ao exportar. Os quatro produtos base não têm escolha. */
 fun cenariosDeExportacao(produto: String, dados: String): List<String> {
     if (produto in produtos) return emptyList()
-    val lista = JSONObject(dados).optJSONArray("cenarios") ?: return emptyList()
-    return (0 until lista.length()).map { "${it + 1}. " + lista.getJSONObject(it).optString("nome") }
+    val lista = runCatching { registroPlano(dados).optJSONArray("cenarios") }.getOrNull() ?: return emptyList()
+    return (0 until lista.length()).map { "${it + 1}. " + lista.optJSONObject(it)?.optString("nome").orEmpty() }
 }
 
 private fun filtrar(o: JSONObject, aceita: (String) -> Boolean): JSONObject {
@@ -62,62 +53,8 @@ fun dadosParaCliente(dadosDoLeitor: String, visual: Boolean, cenario: Int? = nul
     return saida
 }
 
-/** Identificadores do app (UUID) e limites de controle não são documento. */
-private val SEM_CONFERENCIA = setOf("atendimentoId", "revisaoOrigem")
-private val LIMITES = setOf("minimo", "maximo")
-
-/** Tudo o que o JSON leva para o arquivo: chaves, textos e números inteiros (um documento pode vir como número). */
-private fun textos(valor: Any?): Sequence<String> = when (valor) {
-    is String -> sequenceOf(valor)
-    is Number -> sequenceOf(BigDecimal(valor.toString()).stripTrailingZeros().let { if (it.scale() <= 0) it.toPlainString() else "" })
-    is JSONObject -> valor.keys().asSequence().filter { it !in SEM_CONFERENCIA }.flatMap { k ->
-        val v = valor.get(k)
-        sequenceOf(k) + if (k in LIMITES && v is Number) emptySequence() else textos(v)
-    }
-    is JSONArray -> (0 until valor.length()).asSequence().flatMap { textos(valor.get(it)) }
-    else -> emptySequence()
-}
-
-private val dataUri = Regex("""data:[^,"'\s()<>]*,[A-Za-z0-9+/=%._~-]*""")
-private val base64 = Regex("""[A-Za-z0-9+/]{16,}={0,2}""")
-private val marcacao = Regex("<[^>]*>")
-
-private fun textoDeBase64(s: String): String? = runCatching {
-    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(Base64.getDecoder().decode(s))).toString()
-}.getOrNull()?.takeIf { t -> t.none { it.isISOControl() && it !in "\n\r\t" } }
-
-/**
- * Troca recurso embutido pelo texto que ele carrega. Binário sai da conferência: letras soltas do base64
- * formariam palavras como "ag" por acaso.
- */
-private fun decodificado(texto: String): String {
-    if (base64.matches(texto)) textoDeBase64(texto)?.let { return "$texto\n$it" }
-    return dataUri.replace(texto) { m ->
-        val corpo = m.value.substringAfter(',')
-        val aberto = if (m.value.substringBefore(',').endsWith(";base64")) textoDeBase64(corpo).orEmpty()
-            else runCatching { URLDecoder.decode(corpo, "UTF-8") }.getOrDefault(corpo)
-        " $aberto "
-    }
-}
-
-/** Partes do pacote como vão para o arquivo (recursos já no lugar) e também o texto visível, sem marcação. */
-private fun textosDoVisual(html: String, css: String, js: String, recursos: JSONObject): Sequence<String> {
-    fun embutido(s: String) = recursos.keys().asSequence().toList().sortedByDescending { it.length }
-        .fold(s) { t, id -> t.replace("resource://$id", recursos.optString(id)) }
-    val corpo = embutido(html)
-    return (sequenceOf(corpo, corpo.replace(marcacao, "\n"), embutido(css), js) +
-        recursos.keys().asSequence().map { recursos.optString(it) }).map(::decodificado)
-}
-
-/** D9 sobre a ficha inteira, como vai para o arquivo da biblioteca. Dados ilegíveis contam como bloqueados. */
-fun temDadoBloqueado(f: Ficha): Boolean = runCatching {
-    val dados = JSONObject(f.dados)
-    val visual = dados.optJSONObject("visual")
-    val doVisual = if (visual == null) emptySequence() else textosDoVisual(
-        visual.optString("html"), visual.optString("css"), visual.optString("js"), visual.optJSONObject("recursos") ?: JSONObject()
-    )
-    (sequenceOf(f.cliente, f.produto) + textos(dados).map(::decodificado) + doVisual).any(::proibidoNaSaida)
-}.getOrDefault(true)
+/** Dados que não abrem como JSON: a ficha não entra nem sai pelo arquivo da biblioteca. */
+fun fichaIlegivel(f: Ficha): Boolean = runCatching { JSONObject(f.dados) }.isFailure
 
 /**
  * A CSP não impede o JS de navegar levando dados. Lista de recusa do que navega ou envia; não é um sandbox:
@@ -128,6 +65,7 @@ private val saidaDeDados = Regex(
         """|\.\s*(?:href|action|formAction|submit)\b|\.\s*open\s*\(|(?<![\w$.])open\s*\(|\bimport\s*\(|\bFunction\s*\(""" +
         """|\b(?:window|self|top|parent|globalThis|document|frames)\s*\[|http-equiv"""
 )
+private val marcacao = Regex("<[^>]*>")
 private val escapeUnicode = Regex("""\\u\{?([0-9a-fA-F]{4})\}?""")
 private val blocoScript = Regex("""(?is)<script.*?(?:</script>|$)""")
 
@@ -145,21 +83,16 @@ private val comentarioCss = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
 private val remoto = Regex("""(?i)(?:\b(?:src|href|action|poster)\s*=\s*["']?\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|@import)""")
 private val scripts = Regex("""(?is)<script.*?</script>""")
 
-private fun exigirSemIdentificador(partes: Sequence<String>) =
-    require(partes.none(::proibidoNaSaida)) { "O arquivo teria dado bloqueado (CPF, CNPJ ou conta). Ajuste o explicador." }
-
-/** Registro da ficha aprovada com os dados já recortados. Recusa rascunho e dado bloqueado. */
+/** Registro da ficha aprovada com os dados já recortados. Recusa rascunho. */
 fun fichaParaCliente(f: Ficha, cenario: Int? = null): Ficha {
     require(f.aprovada) { "Aprove o explicador antes de enviar." }
     val visual = visualEmbutido(f.dados)
     val dados = dadosParaCliente(f.dadosDoLeitor(), visual != null, cenario)
-    exigirSemIdentificador(sequenceOf(f.cliente) + textos(dados))
     if (visual != null) {
         val html = comentarioHtml.replace(visual.optString("html"), "")
         val css = comentarioCss.replace(visual.optString("css"), "")
         val js = visual.optString("js")
         val recursos = visual.optJSONObject("recursos") ?: JSONObject()
-        exigirSemIdentificador(textosDoVisual(html, css, js, recursos))
         dados.put("visual", JSONObject().put("html", html).put("css", css).put("js", js).put("recursos", recursos))
     }
     return f.copy(dados = dados.toString())
@@ -174,13 +107,11 @@ fun htmlDoCliente(f: Ficha, cenario: Int? = null): String {
     return saida
 }
 
-/** Nome de arquivo ASCII. Nome de cliente com dado bloqueado fica de fora. */
+/** Nome de arquivo ASCII. */
 fun nomeArquivo(produto: String, cliente: String, versao: Int, pdf: Boolean): String {
     fun limpo(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "")
         .replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(40).trim('-')
-    val nome = if (bloqueado(cliente)) "" else limpo(cliente)
-    var base = listOf("Tradutor-PJ", limpo(produto), nome, "v$versao").filter { it.isNotEmpty() }.joinToString("-")
-    if (bloqueado(base)) base = "Tradutor-PJ-v$versao"
+    val base = listOf("Tradutor-PJ", limpo(produto), limpo(cliente), "v$versao").filter { it.isNotEmpty() }.joinToString("-")
     return base + if (pdf) ".pdf" else ".html"
 }
 

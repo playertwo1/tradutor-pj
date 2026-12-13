@@ -40,4 +40,3 @@ Contrato curto para qualquer agente (Claude, Codex, Gemini). O que não serve à
 - Sem marca, logo ou cores de banco. Dados de exemplo e de teste sempre fictícios.
 - Prompt de geração e modelo HTML base são versionados; mudou o texto, suba a versão e grave-a em cada explicador.
 - Priorize a geração inédita com dois provedores na V0.2 e o ciclo até o cliente na V0.3. R7 mantém logins reais suspensos até liberação do autor. Não confundir acesso ao provedor com autorização para auditoria por segunda IA (H2).
-- Pesquisa pública sem identidade do cliente. Anexos só saem após revisão e autorização (H8). Preserve o isolamento entre atendimentos (H9).

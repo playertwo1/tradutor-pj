@@ -213,7 +213,6 @@ class IndicesTest {
         assertTrue(primeiro.contains("confirmado"))
         assertFalse(primeiro.contains("432") || primeiro.contains("433") || primeiro.contains("226"))
         assertFalse(primeiro.contains("Oficina"))
-        assertFalse(bloqueado(primeiro))
         falhar = true
         dia = LocalDate.of(2026, 12, 20)
         val segundo = indicesOficiais("Antecipação", pedido, cliente)
@@ -225,7 +224,6 @@ class IndicesTest {
         assertTrue(semHistorico.contains("SGS 226"))
         assertTrue(semHistorico.contains("Sem valor."))
         assertFalse(Regex("\\d+[.,]\\d+").containsMatchIn(semHistorico))
-        assertFalse(bloqueado(semHistorico))
         val vazio = indicesOficiais("Tema livre", "torno fictício", ClienteSgs(TransporteSgs { error("não consultar") }, hoje = { hoje }))
         assertTrue(vazio.contains("nenhuma série"))
         val ilegivel = textoDosIndices(listOf(ResultadoIndice.Falha(SerieOficial.IPCA, FalhaConsulta.ILEGIVEL)))

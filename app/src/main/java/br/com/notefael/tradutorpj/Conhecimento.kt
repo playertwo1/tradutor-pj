@@ -8,16 +8,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Base de conhecimento e memória local (M35, H8, H9, D9). Lógica pura: nada é gravado nem enviado aqui.
+ * Base de conhecimento e memória local (M35). Lógica pura: nada é gravado nem enviado aqui.
  * Toda operação devolve uma nova [BaseConhecimento]; quem chama decide quando persistir com [BaseConhecimento.paraJson].
- * O índice global e o de cada atendimento são separados, e a consulta só enxerga o global e o da conversa ativa.
+ * O índice global e o de cada atendimento são separados, e a consulta percorre o global e o da conversa ativa.
  */
 enum class EstadoFonte(val rotulo: String) {
     ATUALIZADO("Atualizado"),
     REVISAR("Revisar"),
     DESATUALIZADO("Desatualizado"),
-    REFERENCIA("Referência"),
-    RESTRITO("Restrito")
+    REFERENCIA("Referência")
 }
 
 /** Validade a menos destes dias pede revisão. */
@@ -25,18 +24,15 @@ const val DIAS_PARA_REVISAR = 30L
 private const val TRECHOS_POR_MATERIAL = 3
 private const val TAMANHO_TRECHO = 400
 
-/** Dados digitados no cadastro manual. [autorizado] é a confirmação explícita de quem cadastra. */
+/** Dados digitados no cadastro manual. */
 data class MaterialNovo(
     val titulo: String,
     val colecao: String,
     val origem: String,
     val texto: String,
     val validade: LocalDate? = null,
-    val somenteReferencia: Boolean = false,
-    val autorizado: Boolean = false
-) {
-    override fun toString() = "MaterialNovo"
-}
+    val somenteReferencia: Boolean = false
+)
 
 /** [atendimentoId] nulo: índice global. */
 data class Material(
@@ -51,24 +47,18 @@ data class Material(
     /** Cadastrado em conversa temporária: nunca é serializado. */
     val temporario: Boolean = false
 ) {
-    val restrito: Boolean get() = atendimentoId != null
-
     fun vencido(hoje: LocalDate): Boolean = validade != null && validade.isBefore(hoje)
 
     /**
      * Calculado a cada consulta e nunca gravado, então reutilizar não renova a vigência.
-     * Vencido prevalece sobre restrito e referência; sem validade, pede revisão.
+     * Vencido prevalece sobre referência; sem validade, pede revisão.
      */
     fun estado(hoje: LocalDate): EstadoFonte = when {
         vencido(hoje) -> EstadoFonte.DESATUALIZADO
-        restrito -> EstadoFonte.RESTRITO
         somenteReferencia -> EstadoFonte.REFERENCIA
         validade == null || validade.isBefore(hoje.plusDays(DIAS_PARA_REVISAR)) -> EstadoFonte.REVISAR
         else -> EstadoFonte.ATUALIZADO
     }
-
-    /** Sem título nem conteúdo: seguro para log. */
-    override fun toString() = "Material(id=$id)"
 }
 
 /** Conversa em andamento. [temporaria] é escolhida antes de iniciar. */
@@ -92,9 +82,7 @@ data class MemoriaLocal(
     val atendimentoId: String?,
     val texto: String,
     val fontes: List<String> = emptyList()
-) {
-    override fun toString() = "MemoriaLocal(id=$id)"
-}
+)
 
 data class TrechoCitavel(
     val materialId: String,
@@ -107,15 +95,12 @@ data class TrechoCitavel(
     /** Cópia literal de parte do material. */
     val texto: String,
     val estado: EstadoFonte,
-    val restrito: Boolean,
     val vencido: Boolean
 ) {
     fun citacao(): String {
         val ate = validade?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))?.let { "válido até $it" } ?: "sem validade informada"
         return "$titulo · $origem · $ate · trecho $posicao"
     }
-
-    override fun toString() = "TrechoCitavel(material=$materialId, posicao=$posicao)"
 }
 
 /** Resultado de uma consulta, com as memórias de fato usadas (inspeção). */
@@ -125,17 +110,14 @@ data class ConsultaConhecimento(
 )
 
 enum class RecusaCadastro(val mensagem: String) {
-    NAO_AUTORIZADO("Confirme que o material é autorizado."),
     CAMPO_VAZIO("Preencha título, coleção, origem e texto."),
-    DADO_BLOQUEADO("O material tem documento, conta ou credencial e não pode ser cadastrado."),
     GLOBAL_EM_TEMPORARIA("Conversa temporária não alimenta a base geral."),
     ANEXO_SEM_TEXTO("O anexo não tem texto revisável.")
 }
 
 sealed class ResultadoCadastro {
     data class Aceito(val base: BaseConhecimento, val material: Material) : ResultadoCadastro()
-    /** [motivos] traz só categorias, nunca o trecho recusado. */
-    data class Recusado(val causa: RecusaCadastro, val motivos: Set<Motivo> = emptySet()) : ResultadoCadastro()
+    data class Recusado(val causa: RecusaCadastro) : ResultadoCadastro()
 }
 
 enum class RecusaMemoria(val mensagem: String) {
@@ -212,11 +194,8 @@ data class BaseConhecimento(
         noIndiceGlobal: Boolean = false,
         id: String = UUID.randomUUID().toString()
     ): ResultadoCadastro {
-        if (!novo.autorizado) return ResultadoCadastro.Recusado(RecusaCadastro.NAO_AUTORIZADO)
         val campos = listOf(novo.titulo, novo.colecao, novo.origem, novo.texto)
         if (campos.any { it.isBlank() }) return ResultadoCadastro.Recusado(RecusaCadastro.CAMPO_VAZIO)
-        val achados = campos.flatMap { motivos(it) }.toSet()
-        if (achados.isNotEmpty()) return ResultadoCadastro.Recusado(RecusaCadastro.DADO_BLOQUEADO, achados)
         if (noIndiceGlobal && sessao.temporaria) return ResultadoCadastro.Recusado(RecusaCadastro.GLOBAL_EM_TEMPORARIA)
 
         val material = Material(
@@ -242,29 +221,26 @@ data class BaseConhecimento(
     }
 
     /**
-     * Cadastra o texto revisado de um anexo (Anexos.kt), sempre no índice do atendimento dele (H9).
+     * Cadastra o texto revisado de um anexo (Anexos.kt), no índice da conversa.
      * O id é "anexo:<id do anexo>": use-o em [removerFonte] quando o anexo for removido.
      */
     fun cadastrarAnexo(
         sessao: SessaoConhecimento,
         anexo: Anexo,
         colecao: String,
-        validade: LocalDate? = null,
-        autorizado: Boolean = false
+        validade: LocalDate? = null
     ): ResultadoCadastro {
-        require(anexo.atendimentoId == sessao.atendimentoId) { "Anexo de outro atendimento" }
         val texto = (anexo.estado as? EstadoAnexo.PreviaPronta)?.texto
         if (texto.isNullOrBlank()) return ResultadoCadastro.Recusado(RecusaCadastro.ANEXO_SEM_TEXTO)
         return cadastrar(
             sessao,
-            MaterialNovo(anexo.nome, colecao, "Anexo do atendimento", texto, validade, autorizado = autorizado),
+            MaterialNovo(anexo.nome, colecao, "Anexo do atendimento", texto, validade),
             id = "anexo:${anexo.id}"
         )
     }
 
     /**
-     * Remove uma fonte visível nesta conversa. Memórias apoiadas nela deixam de ser usadas.
-     * Fonte de outro atendimento recebe a mesma resposta de fonte inexistente.
+     * Remove uma fonte do índice global ou desta conversa. Memórias apoiadas nela deixam de ser usadas.
      */
     fun removerFonte(sessao: SessaoConhecimento, materialId: String): BaseConhecimento {
         require(materiais(sessao).any { it.id == materialId }) { "Fonte desconhecida" }
@@ -281,22 +257,20 @@ data class BaseConhecimento(
     }
 
     /**
-     * Grava uma memória confirmada pelo gerente. Memória geral não aceita nomes das fichas ([identidades]),
-     * dados sensíveis nem fonte restrita.
+     * Grava uma memória confirmada pelo gerente. Memória geral não aceita texto que contorne proteções.
      */
     fun memorizar(
         sessao: SessaoConhecimento,
         texto: String,
         geral: Boolean = false,
         fontes: List<String> = emptyList(),
-        identidades: Collection<String> = emptyList(),
         id: String = UUID.randomUUID().toString()
     ): ResultadoMemoria {
         if (sessao.temporaria) return ResultadoMemoria.Recusada(RecusaMemoria.TEMPORARIA)
         if (!memoriaLigada) return ResultadoMemoria.Recusada(RecusaMemoria.DESLIGADA)
-        val recusado = if (geral) impedimentoDaRegra(texto, identidades) != null else texto.isBlank() || bloqueado(texto)
+        val recusado = if (geral) impedimentoDaRegra(texto) != null else texto.isBlank()
         if (recusado) return ResultadoMemoria.Recusada(RecusaMemoria.TEXTO_RECUSADO)
-        val disponiveis = (if (geral) global else materiais(sessao)).filterNot { it.temporario }.map { it.id }.toSet()
+        val disponiveis = materiais(sessao).filterNot { it.temporario }.map { it.id }.toSet()
         if (!disponiveis.containsAll(fontes)) return ResultadoMemoria.Recusada(RecusaMemoria.FONTE_INDISPONIVEL)
 
         val memoria = MemoriaLocal(id, if (geral) null else sessao.atendimentoId, texto.trim(), fontes.distinct())
@@ -316,7 +290,7 @@ data class BaseConhecimento(
         return copy(memoriasPorAtendimento = memoriasPorAtendimento + (sessao.atendimentoId to restantes))
     }
 
-    /** Pesquisa por assunto, sem distinguir acentos. Os materiais de outros atendimentos nem são percorridos. */
+    /** Pesquisa por assunto, sem distinguir acentos. */
     fun consultar(sessao: SessaoConhecimento, assunto: String, hoje: LocalDate = LocalDate.now()): ConsultaConhecimento {
         val termos = termosDeBusca(assunto)
         if (termos.isEmpty()) return ConsultaConhecimento(emptyList(), emptyList())
@@ -334,13 +308,14 @@ data class BaseConhecimento(
                 escolhidas.map { (posicao, texto, _) ->
                     TrechoCitavel(
                         m.id, m.titulo, m.colecao, m.origem, m.validade, posicao, texto,
-                        m.estado(hoje), m.restrito, m.vencido(hoje)
+                        m.estado(hoje), m.vencido(hoje)
                     )
                 }
             }
 
         val usadas = if (!persistencia(sessao).usaMemorias) emptyList() else {
-            val ids = visiveis.map { it.id }.toSet()
+            // Fonte removida derruba a memória; fonte de outra conversa continua valendo.
+            val ids = (global + porAtendimento.values.flatten()).map { it.id }.toSet()
             memorias(sessao).filter { ids.containsAll(it.fontes) && acertos(termos, it.texto) > 0 }
         }
         return ConsultaConhecimento(trechos, usadas)
@@ -375,7 +350,7 @@ data class BaseConhecimento(
     }
 
     companion object {
-        /** Lança exceção em JSON ilegível ou de versão desconhecida. Itens reprovados por D9 são descartados. */
+        /** Lança exceção em JSON ilegível ou de versão desconhecida. */
         fun deJson(json: String): BaseConhecimento {
             val raiz = JSONObject(json)
             require(raiz.getInt("versao") == 1) { "Versão da base não suportada" }
@@ -389,7 +364,7 @@ data class BaseConhecimento(
                     if (o.has("validade")) LocalDate.parse(o.getString("validade")) else null,
                     o.getBoolean("somenteReferencia")
                 )
-            }.filterNot { m -> listOf(m.titulo, m.colecao, m.origem, m.texto).any { bloqueado(it) } }
+            }
 
             fun memorias(a: JSONArray, atendimento: String?) = objetos(a).map { o ->
                 val fontes = o.getJSONArray("fontes")
@@ -397,7 +372,7 @@ data class BaseConhecimento(
                     o.getString("id"), atendimento, o.getString("texto"),
                     (0 until fontes.length()).map { fontes.getString(it) }
                 )
-            }.filterNot { bloqueado(it.texto) }
+            }
 
             fun chaves(o: JSONObject): List<String> = o.keys().asSequence().map { it.toString() }.toList()
 

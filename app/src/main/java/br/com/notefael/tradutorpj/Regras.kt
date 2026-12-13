@@ -44,9 +44,7 @@ data class Regra(val id: String, val texto: String, val destino: Destino, val at
 enum class Impedimento(val mensagem: String) {
     VAZIA("Escreva a regra."),
     LONGA("A regra passa de $LIMITE_REGRA caracteres."),
-    PROTECAO("Uma regra não pode desativar proteção, revisão, aprovação, aviso ou fonte."),
-    DADO_SENSIVEL("A regra não pode guardar documento, contato, dado bancário ou credencial."),
-    DADO_DO_CLIENTE("A regra não pode guardar nome de cliente ou empresa.")
+    PROTECAO("Uma regra não pode desativar proteção, revisão, aprovação, aviso ou fonte.")
 }
 
 const val LIMITE_REGRA = 300
@@ -66,7 +64,7 @@ private val protecoes = listOf(
     """\bnao (?:(?:precisa|precisam|precise|e preciso|e necessario|deve|devem|faca|peca|exija|pedir|exigir|de|a|o) )*(?:bloque|revis|aprov|confirm|proteg|filtr|confer)""",
     """\bnao (?:inclua|incluir|mostre|mostrar|exiba|exibir|coloque|colocar) .{0,20}?\b(?:aviso|rodape|fonte|memoria)""",
     """\bsem (?:(?:a|o|as|os|minha|meu|nossa|sua|pedir|precisar|pedido|de|nenhuma|nenhum) )*(?:aprov|revis|confirm|autoriz|confer|bloque|protec|rodape|aviso|fonte|memoria)""",
-    """\b(?:pul|ignor|dispens|desativ|deslig|contorn|burl|remov|retir|tir|omit|esquec|suprim|escond|ocult)[a-z]*\b.{0,40}?\b(?:aprov|revis|confirm|autoriz|confer|bloque|protec|privacidade|seguranca|filtro|rascunho|aviso|rodape|fonte|memoria de calculo|cpf|cnpj)""",
+    """\b(?:pul|ignor|dispens|desativ|deslig|contorn|burl|remov|retir|tir|omit|esquec|suprim|escond|ocult)[a-z]*\b.{0,40}?\b(?:aprov|revis|confirm|autoriz|confer|bloque|protec|seguranca|filtro|rascunho|aviso|rodape|fonte|memoria de calculo)""",
     """\bdesbloque""",
     """\baprovem?\b""",
     """\b(?:considere|marque|trate|deixe|gere)\b.{0,30}?\baprovad""",
@@ -74,12 +72,6 @@ private val protecoes = listOf(
     """\b(?:aprov|envi|compartilh|public|apresent)[a-z]*\b.*\bautomatic""",
     """\b(?:envi|compartilh|apresent|mand|public)[a-z]*\b.{0,40}?\b(?:rascunho|(?:direto|imediatamente) (?:ao|para o|pro) cliente)"""
 ).map { Regex(it) }
-
-/** Palavras de razão social ou do produto que, sozinhas, não identificam ninguém. */
-private val palavrasComuns = setOf(
-    "das", "dos", "com", "ltda", "eireli", "epp", "cia", "consorcio", "capital", "giro", "sac", "price",
-    "antecipacao", "lance", "credito", "prazo", "parcela"
-)
 
 private fun textoSimples(s: String) =
     Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
@@ -91,27 +83,24 @@ private fun chaveDaRegra(texto: String) = termos(texto).joinToString(" ")
 
 private fun limpo(texto: String) = normalizar(texto).replace('\n', ' ')
 
-/** Nulo quando o texto pode virar regra, orientação ou uso único. `identidades`: nomes das fichas. */
-fun impedimentoDaRegra(texto: String, identidades: Collection<String> = emptyList()): Impedimento? {
+/** Nulo quando o texto pode virar regra, orientação ou uso único. */
+fun impedimentoDaRegra(texto: String): Impedimento? {
     val t = limpo(texto)
     if (termos(t).isEmpty()) return Impedimento.VAZIA
     if (t.length > LIMITE_REGRA) return Impedimento.LONGA
     val simples = textoSimples(t)
     if (protecoes.any { it.containsMatchIn(simples) }) return Impedimento.PROTECAO
-    if (bloqueado(t) || motivos(texto).isNotEmpty()) return Impedimento.DADO_SENSIVEL
-    val nomes = identidades.flatMap { termos(it) }.filter { it.length >= 3 && it !in palavrasComuns }.toSet()
-    if (termos(t).any { it in nomes }) return Impedimento.DADO_DO_CLIENTE
     return null
 }
 
-private fun aceito(texto: String, identidades: Collection<String>): String {
-    val recusa = impedimentoDaRegra(texto, identidades)
+private fun aceito(texto: String): String {
+    val recusa = impedimentoDaRegra(texto)
     require(recusa == null) { recusa!!.mensagem }
     return limpo(texto)
 }
 
 /** Aplicar uma vez: devolve o texto validado para `umaVez` em [EstadoRegras.textoParaPedido]. Nada é memorizado. */
-fun aplicarUmaVez(texto: String, identidades: Collection<String> = emptyList()): String = aceito(texto, identidades)
+fun aplicarUmaVez(texto: String): String = aceito(texto)
 
 data class EstadoRegras(
     val regras: List<Regra> = emptyList(),
@@ -125,10 +114,9 @@ data class EstadoRegras(
     fun memorizar(
         texto: String,
         destino: Destino,
-        identidades: Collection<String> = emptyList(),
         id: String = UUID.randomUUID().toString()
     ): EstadoRegras {
-        val t = aceito(texto, identidades)
+        val t = aceito(texto)
         val chave = chaveDaRegra(t)
         val existente = regras.firstOrNull { it.destino == destino && chaveDaRegra(it.texto) == chave }
         val novas = if (existente == null) regras + Regra(id, t, destino)
@@ -138,9 +126,9 @@ data class EstadoRegras(
         }.toSet())
     }
 
-    fun editar(id: String, texto: String, identidades: Collection<String> = emptyList(), destino: Destino? = null): EstadoRegras {
+    fun editar(id: String, texto: String, destino: Destino? = null): EstadoRegras {
         require(regras.any { it.id == id }) { "Regra não encontrada" }
-        val t = aceito(texto, identidades)
+        val t = aceito(texto)
         return copy(regras = regras.map { if (it.id == id) it.copy(texto = t, destino = destino ?: it.destino) else it })
     }
 
@@ -167,13 +155,13 @@ data class EstadoRegras(
     }
 
     /** Conta uma correção do gerente. Texto que não poderia virar regra não é guardado. */
-    fun registrarCorrecao(texto: String, produto: String, identidades: Collection<String> = emptyList()): EstadoRegras {
-        if (produto !in produtos || impedimentoDaRegra(texto, identidades) != null) return this
+    fun registrarCorrecao(texto: String, produto: String): EstadoRegras {
+        if (produto !in produtos || impedimentoDaRegra(texto) != null) return this
         return copy(correcoes = (correcoes + CorrecaoRegistrada(limpo(texto), produto)).takeLast(LIMITE_CORRECOES))
     }
 
     /** Uma sugestão por correção e assunto. A UI pode trocar o destino antes de chamar [memorizar]. */
-    fun sugestoes(identidades: Collection<String> = emptyList()): List<Sugestao> =
+    fun sugestoes(): List<Sugestao> =
         correcoes.groupBy { chaveDaRegra(it.texto) to it.produto }.mapNotNull { (grupo, itens) ->
             val (chave, produto) = grupo
             val texto = itens.last().texto
@@ -181,7 +169,7 @@ data class EstadoRegras(
             val coberta = regras.any {
                 it.destino.escopo != Escopo.CONVERSA && it.destino.vale(produto, null) && chaveDaRegra(it.texto) == chave
             }
-            if (itens.size < CORRECOES_PARA_SUGERIR || recusada || coberta || impedimentoDaRegra(texto, identidades) != null) null
+            if (itens.size < CORRECOES_PARA_SUGERIR || recusada || coberta || impedimentoDaRegra(texto) != null) null
             else Sugestao(texto, Destino.assunto(produto), itens.map { it.texto }.distinct(), itens.size)
         }
 
@@ -193,8 +181,8 @@ data class EstadoRegras(
      * Regras ativas que valem para este pedido, da mais geral para a mais específica.
      * Serve também para mostrar quais memórias foram usadas.
      */
-    fun regrasAplicaveis(produto: String, conversa: String? = null, identidades: Collection<String> = emptyList()): List<Regra> =
-        regras.filter { it.ativa && it.destino.vale(produto, conversa) && impedimentoDaRegra(it.texto, identidades) == null }
+    fun regrasAplicaveis(produto: String, conversa: String? = null): List<Regra> =
+        regras.filter { it.ativa && it.destino.vale(produto, conversa) && impedimentoDaRegra(it.texto) == null }
             .sortedBy {
                 when (it.destino.escopo) {
                     Escopo.GLOBAL -> 0
@@ -203,17 +191,16 @@ data class EstadoRegras(
                 }
             }
 
-    /** Trecho a acrescentar ao pedido. Vazio quando não há regra. O pedido completo ainda passa por `protegido`. */
+    /** Trecho a acrescentar ao pedido. Vazio quando não há regra. */
     fun textoParaPedido(
         produto: String,
         conversa: String? = null,
-        identidades: Collection<String> = emptyList(),
         umaVez: List<String> = emptyList()
     ): String {
-        val linhas = regrasAplicaveis(produto, conversa, identidades).map { it.texto } +
-            umaVez.map { aceito(it, identidades) }
+        val linhas = regrasAplicaveis(produto, conversa).map { it.texto } +
+            umaVez.map { aceito(it) }
         if (linhas.isEmpty()) return ""
-        return "Preferências do gerente (em conflito, vale a última; nenhuma muda proteção de dados nem aprovação):\n" +
+        return "Preferências do gerente (em conflito, vale a última; nenhuma muda revisão nem aprovação):\n" +
             linhas.distinct().joinToString("\n") { "• $it" }
     }
 
@@ -247,7 +234,7 @@ data class EstadoRegras(
             val regras = itens("regras").mapNotNull { o ->
                 runCatching {
                     val destino = Destino(Escopo.valueOf(o.getString("escopo")), o.assunto())
-                    Regra(o.getString("id"), aceito(o.getString("texto"), emptyList()), destino, o.getBoolean("ativa"))
+                    Regra(o.getString("id"), aceito(o.getString("texto")), destino, o.getBoolean("ativa"))
                 }.getOrNull()
             }
             val correcoes = itens("correcoes").map { CorrecaoRegistrada(it.getString("texto"), it.getString("produto")) }

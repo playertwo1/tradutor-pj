@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 class ModelosReusoTest {
     private val hoje = LocalDate.of(2026, 12, 12)
     private val marcadores = listOf(
-        "padaria", "aurora", "137911", "137.911", "8642753", "8.642.753", "413733", "139800", "1.37", "1,37",
+        "Padaria Aurora Teste", "137911", "137.911", "8642753", "8.642.753", "413733", "139800", "1.37", "1,37",
         "NOTA-SECRETA-A", "METADADO-A", "QUxGQQ"
     )
 
@@ -107,8 +107,8 @@ class ModelosReusoTest {
         assertNotEquals("Sem garantia de contemplação", risco(CaminhoReuso.REUTILIZAR_ESTRUTURA))
     }
 
-    @Test fun falhaPrevista_restoEmIdentificadorRecusaACopia() {
-        for (js in listOf("var aurora_total=1;", "var auroraTotal=1;", "var total137911=1;")) {
+    @Test fun falhaPrevista_numeroEmIdentificadorRecusaACopia() {
+        for (js in listOf("var total137911=1;", "var total_137911=1;")) {
             val r = reusar(CaminhoReuso.ADAPTAR_COPIA, envelope(js), hoje = hoje)
             assertTrue(js, r is ResultadoReuso.Recusado)
             semMarcadores("motivo", (r as ResultadoReuso.Recusado).motivo)

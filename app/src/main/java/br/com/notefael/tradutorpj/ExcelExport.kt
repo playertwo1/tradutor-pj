@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /*
  * M47 · Excel reproduzível (Kotlin puro). XLSX = ZIP + XML, sem biblioteca.
- * Só aprovado (D7); o conteúdo passa por fichaParaCliente, que recusa o que a D9 bloqueia.
+ * Só aprovado (D7); o conteúdo passa por fichaParaCliente.
  * Texto vindo do registro entra como inlineStr, nunca como fórmula. As únicas fórmulas são as daqui.
  */
 
@@ -122,7 +122,7 @@ private fun decimalDe(o: JSONObject, chave: String, padrao: BigDecimal?): BigDec
 
 private class CenarioXlsx(val nome: String, val numeros: Map<String, BigDecimal>, val formula: String, val calculo: String)
 
-/** Recusa rascunho, dado bloqueado e número que diverge do recálculo. Devolve o arquivo .xlsx inteiro. */
+/** Recusa rascunho e número que diverge do recálculo. Devolve o arquivo .xlsx inteiro. */
 fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
     val o = JSONObject(fichaParaCliente(f).dados)
     val produto = f.produto

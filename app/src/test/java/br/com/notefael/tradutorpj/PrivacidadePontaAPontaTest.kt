@@ -31,7 +31,7 @@ private const val CONTA = "conta 12345-6"
 private val DIGITOS_PROIBIDOS = listOf(CPF, CNPJ, "12345-6", "12345678909", "11222333000181")
 
 /**
- * M57 · Privacidade e isolamento ponta a ponta. Só dados fictícios; nenhum transporte real.
+ * M57 · Offline, leitor isolado, token e saídas ao cliente. Só dados fictícios; nenhum transporte real.
  * Testes `vazamento_` guardam vazamentos já corrigidos.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -146,15 +146,6 @@ class PrivacidadePontaAPontaTest {
     private val respostaValida =
         """{"valor":200000,"prazo":120,"taxa":16,"reserva":2,"lance":20,"explicacao":"Exemplo","risco":"Sem garantia","fonte":"Teste","formula":"v*(1+i+r)/n","calculo":"236000/120","resultado":1966.67}"""
 
-    @Test fun m572_geracaoLimpaEnviaSoOPedido() {
-        val enviados = mutableListOf<String>()
-        solicitar("Consórcio para $CLIENTE", "Consórcio", "t", Ia { texto, _ -> enviados += texto; respostaValida }) { "BCB SGS 432" }
-        assertEquals(1, enviados.size)
-        // D9: nome de cliente pode ir na geração.
-        assertTrue(enviados.single().contains(CLIENTE))
-        semProibido("pedido à IA", enviados.single(), listOf(OUTRO, SIGILO))
-    }
-
     @Test fun m572_reparoNaoDevolveConteudoDaResposta() {
         val enviados = mutableListOf<String>()
         val suja = JSONObject(respostaValida).put("explicacao", "Documento $CPF do $OUTRO").put("resultado", 1).toString()
@@ -203,103 +194,6 @@ class PrivacidadePontaAPontaTest {
         assertFalse(guardado.values.contains("token-gpt-1"))
     }
 
-    // ---- M57.2 · pesquisa ----
-
-    @Test fun m572_pesquisaNaoLevaNomeNemDocumento() {
-        val consultas = mutableListOf<String>()
-        val busca = BuscaPublica { consultas += it; emptyList() }
-        val pedido = "Qual a Selic para $CLIENTE e $OUTRO? Regras de consórcio para o $CLIENTE, valor 87654,32 em 2026."
-        val extracao = extrairQuestoes(pedido, listOf(CLIENTE, OUTRO)) as Extracao.Questoes
-        pesquisar(extracao, busca)
-        assertTrue(consultas.isNotEmpty())
-        consultas.forEach { semProibido("consulta pública", it, listOf("MARCADOR", "QX7", "ZK9", "CLIENTE", "87654")) }
-    }
-
-    // ---- M57.2 · segunda opinião ----
-
-    private fun revisao(premissa: String = "Premissa do $CLIENTE") = Revisao(
-        "rev1", "g1", 1, null,
-        Conteudo("Texto sobre $CLIENTE $INTERNO", listOf(premissa), mapOf("taxa" to 1.5), listOf(Cenario("Plano $CLIENTE", mapOf("valor" to 1000.0)))),
-    )
-
-    @Test fun m572_segundaOpiniaoEnviaCopiaSemIdentidade() {
-        val enviados = mutableListOf<String>()
-        val proposta = proporRevisao(revisao(), GPT, listOf("v/n para $CLIENTE"), listOf("Planilha do $OUTRO"), listOf(CLIENTE, OUTRO))
-        assertTrue(enviados.isEmpty())
-        pedirParecer(proposta.autorizar(), Revisor { _, copia -> enviados += copia; RespostaRevisor("ok") })
-        assertEquals(listOf(proposta.dados), enviados)
-        assertEquals(GEM, proposta.provedor)
-        semProibido("revisor", enviados.single(), listOf("MARCADOR", "QX7", "ZK9", CLIENTE, OUTRO, INTERNO))
-    }
-
-    // ---- M57.2 · envio de material ----
-
-    private fun fonte(nomeArquivo: String, conteudo: String) = object : FonteAnexo {
-        override val nome = nomeArquivo
-        override val mime: String? = null
-        override val tamanho: Long? = null
-        override val origem = OrigemAnexo.ARQUIVOS
-        override fun abrir() = ByteArrayInputStream(conteudo.toByteArray())
-    }
-
-    private fun anexos(atendimento: String) = AnexosAtendimento(
-        atendimento, ArmazenamentoArquivos(File(pasta.root, "area")), LimitesAnexo(reservaLivre = 0),
-    )
-
-    private fun AnexosAtendimento.anexar(nome: String, conteudo: String) = processar(selecionar(listOf(fonte(nome, conteudo))).single().id)
-
-    @Test fun m572_materialEnviadoSemNomeDeArquivo() {
-        val area = anexos("g1")
-        val a = area.anexar(
-            "extrato-$CLIENTE.txt",
-            "Arquivo extrato-$CLIENTE.txt\nFaturamento mensal ilustrativo\nCPF $CPF\nCNPJ $CNPJ\nDepósito na $CONTA",
-        )
-        val item = itemDeAnexo(a, (1..5).toSet())
-        val envio = EnvioAtendimento("g1")
-        val enviados = mutableListOf<String>()
-        val previa = envio.previa(listOf(item), GPT, "rev1")
-        envio.autorizar(previa)
-        envio.enviar(listOf(item), GPT, "rev1", TransporteEnvio { _, c -> enviados += c })
-        assertEquals(listOf(previa.conteudo), enviados)
-        assertFalse(enviados.single().contains("extrato-"))
-        assertTrue(enviados.single().contains("Faturamento"))
-        // A autorização vale uma vez.
-        recusa { envio.enviar(listOf(item), GPT, "rev1", TransporteEnvio { _, c -> enviados += c }) }
-        assertEquals(1, enviados.size)
-    }
-
-    @Test fun m572_confidencialNaoSai() {
-        val restrito = Material("m1", "g1", "Contrato $CLIENTE", "c", "o", "Cláusula ilustrativa", null, false)
-        val envio = EnvioAtendimento("g1")
-        val casos = listOf(
-            itemDeMaterial(restrito, BaseConhecimento(porAtendimento = mapOf("g1" to listOf(restrito))).consultar(SessaoConhecimento("g1"), "cláusula").trechos),
-        )
-        var chamadas = 0
-        for (item in casos) {
-            val previa = envio.previa(listOf(item), GPT, "rev1")
-            assertFalse(previa.podeAutorizar)
-            assertEquals("", previa.conteudo)
-            recusa { envio.autorizar(previa) }
-            recusa { envio.enviar(listOf(item), GPT, "rev1", TransporteEnvio { _, _ -> chamadas++ }) }
-        }
-        assertEquals(0, chamadas)
-    }
-
-    // ---- M57.2 · regras ----
-
-    @Test fun m572_regrasNaoGuardamNemLevamCliente() {
-        recusa { EstadoRegras().memorizar("Sempre citar $CLIENTE", Destino.global, listOf(CLIENTE)) }
-        var estado = EstadoRegras()
-        repeat(CORRECOES_PARA_SUGERIR) { estado = estado.registrarCorrecao("Citar $CLIENTE", "Consórcio", listOf(CLIENTE)) }
-        assertTrue(estado.correcoes.isEmpty())
-        estado = estado.memorizar("Use frases curtas", Destino.global).memorizar("Compare com o plano da $OUTRO", Destino.conversa("g2"))
-        assertFalse(estado.textoParaPedido("Consórcio", "g1", listOf(CLIENTE)).contains(OUTRO))
-        assertFalse(estado.paraJson().contains(OUTRO))
-        // Regra antiga com nome que virou identidade deixa de ser enviada.
-        val antiga = EstadoRegras().memorizar("Citar a $OUTRO", Destino.global)
-        assertEquals("", antiga.textoParaPedido("Consórcio", "g1", listOf(OUTRO)))
-    }
-
     // ---- M57.3 · saídas ----
 
     @Test fun m573_saidasDoClienteSemMarcadorProibidoNemCampoInterno() {
@@ -324,42 +218,8 @@ class PrivacidadePontaAPontaTest {
 
     // ---- M57.4 · isolamento, temporário, revogação, restrito ----
 
-    @Test fun m574_saidasDeUmAtendimentoNaoCitamOutro() {
-        val a = ficha("a", "g1", CLIENTE)
-        val b = ficha("b", "g2", OUTRO, dados = registro("Explicação exclusiva $SIGILO"))
-        saidasDoCliente(a).forEach { (onde, texto) -> semProibido(onde, texto, listOf(OUTRO, SIGILO)) }
-        saidasDoCliente(b).forEach { (onde, texto) -> semProibido(onde, texto, listOf(CLIENTE)) }
-        val material = prepararHtml(a, cenariosDePreparacao(a), VersaoMaterial.COMPLETA)
-        assertTrue(impedimentosDoMaterial(material, a, material.html, listOf(OUTRO)).isEmpty())
-        val cita = ficha("c", "g3", CLIENTE, dados = registro("Como fizemos para a $OUTRO"))
-        val sujo = prepararHtml(cita, cenariosDePreparacao(cita), VersaoMaterial.COMPLETA)
-        assertTrue(impedimentosDoMaterial(sujo, cita, sujo.html, listOf(OUTRO)).contains("O material cita outro cliente."))
-    }
-
-    @Test fun m574_anexosNaoAtravessamAtendimento() {
-        val um = anexos("g1")
-        val dois = anexos("g2")
-        val a = um.anexar("um.txt", "Conteúdo ilustrativo do $CLIENTE")
-        var chamadas = 0
-        recusa { dois.item(a.id) }
-        recusa { dois.autorizar(a, GPT) }
-        recusa { dois.enviar(listOf(a.id), GPT) { chamadas++ } }
-        recusa { EnvioAtendimento("g2").previa(listOf(itemDeAnexo(a, setOf(1))), GPT, "r") }
-        recusa { BaseConhecimento().cadastrarAnexo(SessaoConhecimento("g2"), a, "c", autorizado = true) }
-        // Revogação: remover o anexo derruba a autorização.
-        um.autorizar(a, GPT)
-        um.remover(a.id)
-        recusa { um.enviar(listOf(a.id), GPT) { chamadas++ } }
-        val envio = EnvioAtendimento("g1")
-        val item = ItemEnvio("x", "g1", TipoAnexo.TEXTO, listOf("ilustrativo"))
-        envio.autorizar(envio.previa(listOf(item), GPT, "r"))
-        envio.recusar()
-        recusa { envio.enviar(listOf(item), GPT, "r", TransporteEnvio { _, _ -> chamadas++ }) }
-        assertEquals(0, chamadas)
-    }
-
     private fun BaseConhecimento.com(sessao: SessaoConhecimento, id: String, texto: String) =
-        (cadastrar(sessao, MaterialNovo("Nota $id", "Geral", "Cadastro", texto, autorizado = true), id = id) as ResultadoCadastro.Aceito).base
+        (cadastrar(sessao, MaterialNovo("Nota $id", "Geral", "Cadastro", texto, ), id = id) as ResultadoCadastro.Aceito).base
 
     @Test fun m574_conhecimentoSeparadoTemporarioERevogado() {
         val g1 = SessaoConhecimento("g1")
@@ -386,19 +246,15 @@ class PrivacidadePontaAPontaTest {
         assertFalse(revogada.paraJson().contains(CLIENTE))
     }
 
-    private val colecaoRestrita = EstadoColecoes(listOf(Colecao("c1", "Sigilosos", setOf("gr"), restrita = true)))
-
-    @Test fun m574_pacotePortavelDeixaRestritoTemporarioERascunhoDeFora() {
+    @Test fun m574_pacotePortavelDeixaTemporarioERascunhoDeFora() {
         val local = AcervoLocal(
             listOf(
-                ficha("a", "ga"), ficha("r", "gr", SIGILO), ficha("t", "gt", OUTRO), ficha("d", "gd", INTERNO, aprovada = false),
+                ficha("a", "ga"), ficha("t", "gt", OUTRO), ficha("d", "gd", INTERNO, aprovada = false),
             ),
-            colecaoRestrita, setOf("ga", "gr", "gt"),
+            favoritos = setOf("ga", "gt"),
         )
         val pacote = exportarPortavel(local, gruposTemporarios = setOf("gt"))
-        assertEquals(1, pacote.restritas)
-        semProibido("backup portátil", pacote.texto, listOf(SIGILO, OUTRO, INTERNO, "Sigilosos"))
-        assertTrue(sugestoesGerais(local.fichas, colecaoRestrita, "Consórcio").none { it.grupo == "gr" })
+        semProibido("backup portátil", pacote.texto, listOf(OUTRO, INTERNO))
     }
 
     // ---- Logs e backup do sistema (inspeção estática) ----
@@ -411,24 +267,7 @@ class PrivacidadePontaAPontaTest {
         assertTrue(File("src/main/AndroidManifest.xml").readText().contains("android:allowBackup=\"false\""))
     }
 
-    @Test fun m573_toStringDeObjetosSensiveisNaoLevaConteudo() {
-        val anexo = anexos("g1").anexar("$CLIENTE.txt", "Texto $SIGILO")
-        val material = Material("m", "g1", CLIENTE, "c", "o", SIGILO, null, false)
-        val item = itemDeAnexo(anexo, setOf(1))
-        listOf(anexo, anexo.estado, material, item, MemoriaLocal("x", "g1", SIGILO), EnvioAtendimento("g1").previa(listOf(item), GPT, "r"))
-            .forEach { semProibido("toString", it.toString(), listOf(CLIENTE, SIGILO)) }
-    }
-
     // ---- Regressão dos vazamentos corrigidos ----
-
-    @Test fun vazamento_exportarBibliotecaLevaDocumentoRestrito() {
-        val texto = noFundo { b ->
-            b.dao.gravar(ficha("r", "gr", SIGILO))
-            b.dao.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(colecaoRestrita)))
-            b.exportar()
-        }
-        assertFalse(texto.contains(SIGILO))
-    }
 
     private fun htmlSeSair(dados: JSONObject) = runCatching { htmlDoCliente(ficha(dados = dados)) }.getOrDefault("")
 

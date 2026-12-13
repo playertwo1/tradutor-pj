@@ -26,6 +26,8 @@ O autor escolheu a opção E. Por padrão, usar funções financeiras testadas, 
 
 Consultar uma segunda IA somente a pedido do gerente, respeitando D9 em cada envio. A auditoria pode examinar premissas, fontes e cálculos. Concordância entre modelos não vale como verificação matemática independente.
 
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
+
 ### H3 — Auditoria por gravidade, correção automática e controle humano
 
 O autor escolheu a opção D. Exibir a justificativa de cada apontamento e distinguir objeção de erro comprovado.
@@ -66,9 +68,13 @@ O autor escolheu a opção D. Em Automático, o assistente escolhe e adapta o mo
 
 Priorizar rapidez e poucas perguntas durante o atendimento, e profundidade ao preparar uma reunião. Se faltarem dados, oferecer perguntas, hipóteses identificadas ou controles editáveis. Nos ajustes, preservar o contexto e o conteúdo fora do pedido. Alertar sobre riscos relevantes mesmo no modo Rápido. Manter D7, D9 e H2–H3, inclusive a exigência de pedido explícito para consultar a segunda IA.
 
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
+
 ### H7 — Pesquisa inteligente, atualização, histórico e rastreabilidade
 
 O autor escolheu a opção D. Identificar as necessidades de pesquisa pelo assunto, priorizar APIs, documentos oficiais e normas vigentes, e complementar com instituições reconhecidas e pesquisa na web. Respeitar instruções como “somente fontes oficiais” e “sem projeções”. Permitir pesquisa aprofundada sob demanda. As instituições sugeridas são candidatas, com acesso e adequação a verificar. Aplicar D9 antes das chamadas.
+
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
 
 Manter histórico local dos indicadores com origem e data de referência. Ao reabrir, oferecer manter os valores, atualizar e recalcular ou comparar os cenários. Preservar o aprovado e criar novo rascunho para alterações (D7).
 
@@ -76,11 +82,17 @@ Em “Fontes e metodologia”, indicar a origem de cada dado (oficial, informado
 
 Se uma fonte falhar, procurar alternativa confiável. Conforme o caso, oferecer o último valor datado, pedir o dado ou usar controle editável ou hipótese identificada. Não apresentar como vigente uma norma não confirmada nem como atual um dado histórico. Bloquear afirmações que exijam confirmação oficial indisponível.
 
+> H7 (pesquisa sem dados do atendimento, chamadas sob D9): Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade. Fontes, histórico e rastreabilidade continuam.
+
 ### H8 — Anexos, base de conhecimento própria e rastreabilidade documental
 
 O autor escolheu a opção D. Aceitar texto, voz, conteúdo colado, PDF, fotos e imagens com OCR local, Excel, CSV, Word e links públicos. Permitir múltiplos anexos, comparação entre documentos, cadastro de materiais autorizados, pesquisa interna e reutilização. Vincular cada informação extraída à origem, com página e trecho ou, para planilhas, aba e células quando disponíveis.
 
 Extrair e conferir o conteúdo localmente antes de qualquer envio. Remover dados proibidos, mostrar ao gerente o conteúdo a enviar e exigir autorização. Se não for possível assegurar a remoção, bloquear o envio (D9). Respeitar a confidencialidade dos materiais internos. Em buscas públicas, usar consultas genéricas sem nome do cliente ou detalhes privados do atendimento.
+
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
+
+> H8 (autorização antes do envio, remoção de dados, confidencialidade e busca sem nome do cliente): Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade. Anexos, OCR e rastreabilidade continuam.
 
 ### H9 — Memória local em múltiplas camadas
 
@@ -90,7 +102,11 @@ Organizar o conhecimento técnico autorizado em coleções pesquisáveis por ass
 
 Isolar por atendimento mensagens, anexos, valores, premissas, versões, ajustes, auditorias e aprovações. Nenhum anexo entra automaticamente na base global. Exigir seleção manual para reutilizar materiais autorizados e aplicar D9 antes de qualquer envio.
 
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
+
 Sugerir apresentações semelhantes e oferecer reutilizar a estrutura, adaptar uma apresentação ou começar do zero. Ao reutilizar, remover os dados específicos do atendimento anterior e preservar os componentes visuais e interativos. A adaptação nasce como rascunho (D7).
+
+> H9, só a parte de privacidade (isolamento entre atendimentos como proteção): Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade. A organização dos dados por atendimento e a memória continuam.
 
 ### H10 — Motor de apresentações multiformato
 
@@ -110,6 +126,10 @@ Preparar mensagem de acompanhamento com tom ajustável. O envio depende de açã
 
 Antes de compartilhar, validar aprovação, cenários, privacidade, ausência de comentários internos e dados de outros atendimentos, avisos e funcionamento do arquivo. Novos textos, premissas ou cálculos exigem nova revisão (D7, D9, D15).
 
+> D9: Revogada em 2026-12-13 pelo autor: dados fictícios, sem bloqueio no aparelho.
+
+> H11, validação de privacidade e de dados de outros atendimentos: Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade. A ausência de comentários internos continua.
+
 ### H12 — Entregas progressivas da V0.2 à V1.0
 
 O autor escolheu a opção D. Esta sequência substitui a proposta preliminar F0–F12. Partir do APK 0.1.0, preservar dados e funcionalidades existentes e distinguir implementação, validação local, integração real e aceite humano.
@@ -125,6 +145,8 @@ O autor escolheu a opção D. Esta sequência substitui a proposta preliminar F0
 | V0.8 | Consolidar preferências, regras, reutilização, favoritos, coleções, sugestões e gestão de armazenamento. |
 | V0.9 | Homologar segurança, privacidade, desempenho, acessibilidade, situações adversas e uso real, corrigindo os problemas encontrados. |
 | V1.0 | Consolidar funcionalidades, identidade visual, migração e preservação de dados, documentação e validação final do release assinado. |
+
+> V0.9, homologação de privacidade: Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade.
 
 Cada marco exige APK de release assinado, critérios de aceite objetivos, testes automatizados, emulador, conferência visual e registro de evidências e pendências. Simulações não substituem integração real. Não concluir marcos com ações fictícias ou botões inoperantes. Manter R7 até autorização do autor para os logins reais.
 

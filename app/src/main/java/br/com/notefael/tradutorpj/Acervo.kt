@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M19 · Biblioteca e reuso offline: busca, reabertura congelada, troca de cliente e acervo (D9, D12, D15, H9).
+ * M19 · Biblioteca e reuso offline: busca, reabertura congelada, troca de cliente e acervo (D12, D15, H9).
  * Nenhuma função daqui usa rede. As de `Biblioteca` acessam o Room: chame fora da thread principal.
  */
 
@@ -107,7 +107,6 @@ private fun mapear(valor: Any, transformar: (String) -> String): Any = when (val
 fun copiaParaCliente(origem: Ficha, novoCliente: String, agora: Long = System.currentTimeMillis()): CopiaLimpa {
     val novo = Normalizer.normalize(novoCliente.trim(), Normalizer.Form.NFC).replace('\'', '’')
     require(novo.isNotEmpty() && novo.length <= 120 && novo.none { it in "<>\"\\`\n" }) { "Nome de cliente inválido" }
-    require(!bloqueado(novo)) { "Pedido bloqueado: ${motivos(novo).joinToString()}" }
     val anterior = origem.cliente.trim()
     require(semAcentos(anterior) != semAcentos(novo)) { "O cliente é o mesmo" }
     val nomes = if (anterior.isEmpty() || anterior == SEM_CLIENTE) emptyList()
@@ -122,7 +121,6 @@ fun copiaParaCliente(origem: Ficha, novoCliente: String, agora: Long = System.cu
     dados.optJSONObject("pedido")?.put("atendimentoId", grupo)?.put("revisaoOrigem", id)
     dados.optJSONObject("visual")?.optJSONObject("dadosIniciais")?.let { if (it.has("cliente")) it.put("cliente", novo) }
     val ficha = origem.copy(id = id, grupo = grupo, cliente = novo, versao = 1, dados = dados.toString(), data = agora, aprovada = false)
-    exigirSemDadoBloqueado(ficha)
 
     val textos = semAcentos(folhas(dados).joinToString("\n"))
     val doNovo = semAcentos(novo)
@@ -137,7 +135,7 @@ fun copiaParaCliente(origem: Ficha, novoCliente: String, agora: Long = System.cu
 fun Biblioteca.trocarCliente(origem: Ficha, novoCliente: String): CopiaLimpa =
     copiaParaCliente(origem, novoCliente).also { dao.gravar(it.ficha) }
 
-// ---- D9 ----
+// ---- Textos da ficha ----
 
 private val IDENTIFICADORES_TECNICOS = setOf("atendimentoId", "revisaoOrigem", "css", "js", "html", "recursos")
 
@@ -146,16 +144,6 @@ private fun folhas(valor: Any?): Sequence<String> = when (valor) {
     is JSONObject -> valor.keys().asSequence().filter { it !in IDENTIFICADORES_TECNICOS }.flatMap { folhas(valor.get(it)) }
     is JSONArray -> (0 until valor.length()).asSequence().flatMap { folhas(valor.get(it)) }
     else -> emptySequence()
-}
-
-private fun exigirSemDadoBloqueado(f: Ficha) {
-    val visual = JSONObject(f.dados).optJSONObject("visual")
-    val doVisual = if (visual == null) emptySequence() else sequenceOf(
-        visual.optString("html").replace(Regex("""(?s)<!--.*?-->"""), "").replace(Regex("<[^>]*>"), "\n")
-    ) + Regex(""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""").findAll(visual.optString("js")).map { it.value }
-    require((sequenceOf(f.cliente, f.produto) + folhas(JSONObject(f.dados)) + doVisual).none(::proibidoNaSaida)) {
-        "Dado bloqueado (CPF, CNPJ ou conta)"
-    }
 }
 
 // ---- M19.4 · Exportar e reimportar ----
@@ -200,7 +188,7 @@ private fun fichaImportada(o: JSONObject): Ficha {
         prompt = o.optInt("prompt", 1), modelo = o.optInt("modelo", 1), aprovada = false)
     require(f.versao >= 1 && f.cliente.length <= 120 && f.produto.isNotBlank() && f.produto.length <= 80) { "Campo inválido" }
     if (PacoteHibrido.ler(f.dados) is PacoteHibrido.Leitura.Legado) validar(JSONObject(f.dados).let { it.optJSONObject("dados") ?: it })
-    exigirSemDadoBloqueado(f)
+    require(!fichaIlegivel(f)) { "Dados ilegíveis" }
     return f
 }
 
@@ -226,7 +214,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     val gruposTrocados = mutableMapOf<List<String>, String>()
     for (i in 0 until itens.length()) {
         var f = runCatching { fichaImportada(itens.getJSONObject(i)) }.getOrElse {
-            rejeitados += Rejeitado(i + 1, if (it.message?.startsWith("Dado bloqueado") == true) "Dado bloqueado (CPF, CNPJ ou conta)" else "Registro inválido")
+            rejeitados += Rejeitado(i + 1, "Registro inválido")
             null
         } ?: continue
         if (!conhecidos.add(chaveDeConteudo(f))) { duplicadas++; continue }
@@ -234,7 +222,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
         val local = locais.find { it.id == f.id }
             ?: doGrupo.find { it.versao == f.versao && it.cliente == f.cliente && it.produto == f.produto }
         if (local != null) { conflitos += Conflito(local, f); continue }
-        // Mesmo grupo com outro cliente ou produto é outro atendimento (H9).
+        // Mesmo grupo com outro cliente ou produto é outro atendimento.
         if (doGrupo.any { it.cliente != f.cliente || it.produto != f.produto })
             f = f.copy(grupo = gruposTrocados.getOrPut(listOf(f.grupo, f.cliente, f.produto)) { UUID.randomUUID().toString() })
         if (!idsNovos.add(f.id)) f = f.copy(id = UUID.randomUUID().toString())

@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M44 · Central de preparação e prévia (H11, D7, D9). Kotlin puro.
+ * M44 · Central de preparação e prévia (H11, D7). Kotlin puro.
  * Parte sempre do aprovado; cenário explorado só muda os controles do leitor (`estadoDeExploracao`).
  */
 
@@ -106,7 +106,6 @@ fun cenariosDePreparacao(aprovada: Ficha, explorados: List<Explorado> = emptyLis
         .put("produto", aprovada.produto).put("cliente", aprovada.cliente)
 
     fun cenario(id: String, nome: String, dados: JSONObject, aprovado: Boolean): CenarioPreparacao {
-        require(!proibidoNaSaida(nome)) { "Nome de cenário com dado bloqueado." }
         dados.remove("cenarios")
         dados.remove("selecionado")
         dados.remove("resultado")
@@ -146,7 +145,6 @@ fun cenarioDePremissas(
     calculo: String,
     aprovado: Boolean,
 ): CenarioPreparacao {
-    require(!proibidoNaSaida(nome)) { "Nome de cenário com dado bloqueado." }
     val original = cenariosDePreparacao(aprovada).first()
     val conhecida = JSONObject().put("formula", formula).put("calculo", calculo)
     requireNotNull(estadoDeExploracao(fichaParaCliente(aprovada).dados, conhecida.toString())) { "Novo conteúdo exige revisão." }
@@ -266,7 +264,7 @@ fun prepararHtml(
 }
 
 private val BLOCO_MATERIAL = Regex("""(?s)<script type="application/json" id="material">(.*?)</script>""")
-private val SECAO = Regex("""(?s)<section id="cenario-([A-Za-z0-9]+)">(.*?)</section>""")
+private val SECAO = Regex("""(?s)<section id="cenario-([A-Za-z0-9_-]+)">(.*?)</section>""")
 private val VALOR_EXIBIDO = Regex("""<dd data-campo="([a-z]+)">(.*?)</dd>""")
 
 /** M44.4 · O que difere entre a prévia e o documento final. Vazio quando bate. */
@@ -302,38 +300,19 @@ fun diferencasDaPrevia(escolhidos: List<CenarioPreparacao>, documento: String): 
     return saida
 }
 
-private fun citaNome(texto: String, nome: String): Boolean {
-    fun limpo(s: String) = " " + java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-        .replace(Regex("""\p{M}"""), "").lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() + " "
-    return limpo(nome).length > 4 && limpo(texto).contains(limpo(nome))
-}
-
 /**
  * M44.4 · Última checagem antes da folha Android. Lista vazia libera.
- * [atual] é a ficha lida de novo do acervo; [outrosClientes] são nomes que não podem aparecer.
+ * [atual] é a ficha lida de novo do acervo.
  */
 fun impedimentosDoMaterial(
     material: MaterialPreparado,
     atual: Ficha,
     documento: String,
-    outrosClientes: Collection<String> = emptyList(),
 ): List<String> {
     val saida = mutableListOf<String>()
     if (!atual.aprovada) saida += "Aprove o explicador antes de enviar."
     if (atual.id != material.fichaId || atual.versao != material.versao) saida += "O aprovado mudou. Prepare de novo."
     if (sha(documento) != material.sha256) saida += "O arquivo foi alterado depois da prévia."
     saida += diferencasDaPrevia(material.cenarios, documento)
-
-    // D9 campo a campo: juntar o documento inteiro somaria números de linhas vizinhas.
-    val textos = mutableListOf(material.cliente)
-    material.cenarios.forEach { c ->
-        textos += c.nome
-        val d = JSONObject(c.dados)
-        textos += (TEXTOS_APROVADOS + listOf("formula", "calculo")).map { d.optString(it) }
-    }
-    if (textos.any(::proibidoNaSaida)) saida += "O arquivo teria dado bloqueado (CPF, CNPJ ou conta)."
-    if (outrosClientes.filter { !it.equals(material.cliente, ignoreCase = true) }.any { nome -> textos.any { citaNome(it, nome) } }) {
-        saida += "O material cita outro cliente."
-    }
     return saida
 }

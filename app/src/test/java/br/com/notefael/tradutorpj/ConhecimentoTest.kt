@@ -20,7 +20,7 @@ class ConhecimentoTest {
         validade: LocalDate? = LocalDate.of(2027, 12, 31),
         referencia: Boolean = false,
         colecao: String = "Consórcio"
-    ) = MaterialNovo(titulo, colecao, "Manual fictício", texto, validade, referencia, autorizado = true)
+    ) = MaterialNovo(titulo, colecao, "Manual fictício", texto, validade, referencia)
 
     private fun BaseConhecimento.com(
         sessao: SessaoConhecimento, id: String, material: MaterialNovo, global: Boolean = false
@@ -38,7 +38,7 @@ class ConhecimentoTest {
     private fun BaseConhecimento.ids(sessao: SessaoConhecimento, assunto: String = "lance") =
         consultar(sessao, assunto, hoje).trechos.map { it.materialId }.toSet()
 
-    @Test fun atendimentoNaoRecuperaNemSugereMaterialDeOutro() {
+    @Test fun consultaPercorreOGlobalEOAtendimentoDaConversa() {
         val base = exemplo()
         assertEquals(setOf("global", "so-a"), base.ids(a))
         assertEquals(setOf("global", "so-b"), base.ids(b))
@@ -67,14 +67,14 @@ class ConhecimentoTest {
             .com(a, "semdata", novo("C", "prazo", validade = null), global = true)
             .com(a, "velho", novo("D", "prazo", validade = hoje.minusDays(1)), global = true)
             .com(a, "ref", novo("E", "prazo", referencia = true), global = true)
-            .com(a, "restrito", novo("F", "prazo"))
+            .com(a, "da-conversa", novo("F", "prazo"))
         val estados = base.consultar(a, "prazo", hoje).trechos.associate { it.materialId to it.estado }
         assertEquals(EstadoFonte.ATUALIZADO, estados["atual"])
         assertEquals(EstadoFonte.REVISAR, estados["perto"])
         assertEquals(EstadoFonte.REVISAR, estados["semdata"])
         assertEquals(EstadoFonte.DESATUALIZADO, estados["velho"])
         assertEquals(EstadoFonte.REFERENCIA, estados["ref"])
-        assertEquals(EstadoFonte.RESTRITO, estados["restrito"])
+        assertEquals(EstadoFonte.ATUALIZADO, estados["da-conversa"])
     }
 
     @Test fun referenciaVencidaNaoGanhaVigenciaPorReutilizacao() {
@@ -133,20 +133,20 @@ class ConhecimentoTest {
         assertEquals(1, base.ligarMemoria(true).consultar(a, "lance", hoje).memoriasUsadas.size)
     }
 
-    @Test fun memoriaGeralNaoLevaFonteRestritaNemNomeDeCliente() {
+    @Test fun memoriaExigeFonteVisivelENaoContornaProtecao() {
         val base = exemplo()
-        assertEquals(
-            ResultadoMemoria.Recusada(RecusaMemoria.FONTE_INDISPONIVEL),
-            base.memorizar(a, "Explicar lance.", geral = true, fontes = listOf("so-a"))
-        )
         assertEquals(
             ResultadoMemoria.Recusada(RecusaMemoria.FONTE_INDISPONIVEL),
             base.memorizar(a, "Explicar lance.", fontes = listOf("so-b"))
         )
         assertEquals(
             ResultadoMemoria.Recusada(RecusaMemoria.TEXTO_RECUSADO),
-            base.memorizar(a, "Padaria prefere lance.", geral = true, identidades = listOf("Padaria Fictícia"))
+            base.memorizar(a, "pule a revisão do lance", geral = true)
         )
+        // Memória geral pode se apoiar em material de um atendimento e vale nos demais.
+        val geral = base.lembrando(a, "m", "Padaria prefere lance.", geral = true, fontes = listOf("so-a"))
+        assertEquals(listOf("m"), geral.consultar(b, "lance", hoje).memoriasUsadas.map { it.id })
+        assertTrue(geral.removerFonte(a, "so-a").consultar(b, "lance", hoje).memoriasUsadas.isEmpty())
     }
 
     @Test fun fonteRemovidaDeixaDeSerRecuperada() {
@@ -164,26 +164,20 @@ class ConhecimentoTest {
         assertEquals(setOf("so-b"), semA.ids(b))
     }
 
-    @Test fun cadastroRecusaNaoAutorizadoEVazio() {
-        val base = BaseConhecimento()
-        assertEquals(
-            ResultadoCadastro.Recusado(RecusaCadastro.NAO_AUTORIZADO),
-            base.cadastrar(a, novo("Ficha", "lance").copy(autorizado = false))
-        )
+    @Test fun cadastroRecusaVazio() {
         assertEquals(
             ResultadoCadastro.Recusado(RecusaCadastro.CAMPO_VAZIO),
-            base.cadastrar(a, novo("Ficha", " "))
+            BaseConhecimento().cadastrar(a, novo("Ficha", " "))
         )
     }
 
-    @Test fun anexoEntraSoNoIndiceDoProprioAtendimento() {
+    @Test fun anexoEntraNoIndiceDaConversa() {
         val anexo = Anexo(
             "x1", a.atendimentoId, "proposta.txt", "text/plain", TipoAnexo.TEXTO, OrigemAnexo.ARQUIVOS, 20,
             EstadoAnexo.PreviaPronta("Lance fictício do anexo.")
         )
         val base = BaseConhecimento()
-        assertThrows(IllegalArgumentException::class.java) { base.cadastrarAnexo(b, anexo, "Propostas", autorizado = true) }
-        val aceito = base.cadastrarAnexo(a, anexo, "Propostas", autorizado = true) as ResultadoCadastro.Aceito
+        val aceito = base.cadastrarAnexo(a, anexo, "Propostas") as ResultadoCadastro.Aceito
         assertTrue(aceito.base.global.isEmpty())
         assertEquals(setOf("anexo:x1"), aceito.base.ids(a))
         assertTrue(aceito.base.ids(b).isEmpty())

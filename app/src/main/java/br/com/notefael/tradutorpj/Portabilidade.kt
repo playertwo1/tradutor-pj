@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M54 · Armazenamento e portabilidade (H9, H12, D7, D9, D12). Sem rede.
+ * M54 · Armazenamento e portabilidade (H9, H12, D7, D12). Sem rede.
  * Funções de `Biblioteca` acessam o Room e o disco: chame fora da thread principal.
  */
 
@@ -97,13 +97,12 @@ data class AcervoLocal(
     val favoritos: Set<String> = emptySet(),
 )
 
-/** `restritas` e `recusadas` contam fichas aprovadas que ficaram de fora. */
+/** `recusadas` conta fichas aprovadas que ficaram de fora. */
 data class PacotePortavel(
     val texto: String,
     val fichas: Int,
     val colecoes: Int,
     val favoritos: Int,
-    val restritas: Int,
     val recusadas: Int,
 )
 
@@ -118,24 +117,23 @@ private fun itemDoPacote(tipo: String, id: String, conteudo: String) =
     JSONObject().put("tipo", tipo).put("id", id).put("sha256", resumo(conteudo)).put("conteudo", conteudo)
 
 /**
- * Só o que é autorizado: fichas aprovadas (D7), fora de coleção restrita e de [gruposTemporarios],
- * aprovadas por D9; coleções e favoritos apenas com esses grupos. Credenciais, anexos, base de
+ * Só fichas aprovadas (D7), fora de [gruposTemporarios],
+ * legíveis pela importação; coleções e favoritos apenas com esses grupos. Credenciais, anexos, base de
  * conhecimento, rascunhos, arquivos temporários e HTML congelado não entram.
  */
 fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): PacotePortavel {
     val aprovadas = local.fichas.filter { it.aprovada }
-    val restritos = gruposRestritos(local.colecoes)
-    val permitidas = aprovadas.filter { it.grupo !in restritos && it.grupo !in gruposTemporarios }
+    val permitidas = aprovadas.filter { it.grupo !in gruposTemporarios }
     // A própria leitura de importação decide: o que seria recusado lá não sai daqui.
     val fichas = permitidas.filter { f ->
-        !temDadoBloqueado(f) && runCatching { analisarAcervo(acervoParaJson(listOf(f)), emptyList()).rejeitados.isEmpty() }.getOrDefault(false)
+        runCatching { analisarAcervo(acervoParaJson(listOf(f)), emptyList()).rejeitados.isEmpty() }.getOrDefault(false)
     }
     require(fichas.isNotEmpty()) { "Não há explicador aprovado que possa ser exportado" }
     require(fichas.size <= 500) { "Acervo grande demais para um pacote" }
     val grupos = fichas.map { it.grupo }.toSet()
     val colecoes = EstadoColecoes(
         local.colecoes.colecoes
-            .filter { !it.restrita && it.id.matches(idPortavel) && !it.id.matches(soDigitos) && !bloqueado(it.nome) }
+            .filter { it.id.matches(idPortavel) && !it.id.matches(soDigitos) }
             .map { it.copy(grupos = it.grupos intersect grupos) }
     )
     val favoritos = local.favoritos intersect grupos
@@ -152,7 +150,7 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         .toString()
     return PacotePortavel(
         texto, fichas.size, colecoes.colecoes.size, favoritos.size,
-        restritas = aprovadas.count { it.grupo in restritos }, recusadas = permitidas.size - fichas.size
+        recusadas = permitidas.size - fichas.size
     )
 }
 
@@ -268,7 +266,7 @@ fun restaurarPortavel(
                     ?: colecoes.find { it.nome.equals(vinda.nome, ignoreCase = true) }
                 colecoes = if (existente == null) colecoes + vinda.copy(grupos = mapear(vinda.grupos))
                     else colecoes.map {
-                        if (it === existente) it.copy(grupos = it.grupos + mapear(vinda.grupos), restrita = it.restrita || vinda.restrita)
+                        if (it === existente) it.copy(grupos = it.grupos + mapear(vinda.grupos))
                         else it
                     }
             }

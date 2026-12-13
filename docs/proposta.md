@@ -11,7 +11,7 @@ O gerente conhece produtos e condições, mas precisa adaptar a explicação rap
 Uma biblioteca interativa de conceitos e produtos, com explicações em português simples, analogias por segmento, cenários transparentes e modo apresentação. O objetivo é melhorar a qualidade da conversa, não recomendar crédito automaticamente nem substituir uma proposta oficial.
 ## Jornada principal
 1. Selecionar — Produto ou problema: falta de caixa, estoque, recebíveis, investimento.
-2. Contextualizar — Segmento genérico, prazo, objetivo e valores hipotéticos; sem CPF, CNPJ ou dados de conta.
+2. Contextualizar — Segmento genérico, prazo, objetivo e valores hipotéticos.
 3. Explicar — Resumo em 30 segundos, exemplo visual e perguntas para diagnóstico.
 4. Simular — Comparar cenários, custo total e impactos no fluxo de caixa; premissas sempre visíveis.
 5. Apresentar — Tela limpa, sem anotações internas; compartilhar somente conteúdo aprovado.
@@ -33,6 +33,8 @@ R2 · 2 semanas — Piloto com 10 conversas autorizadas ou simuladas; medir comp
 R3 · após validação — PDF educativo, novos segmentos e IA com respostas limitadas a conteúdo aprovado; integração somente se autorizada.
 ## Aceite e riscos
 Meta piloto: preparar explicação em até 60 s; 8/10 participantes conseguem explicar custo e risco; 100% dos cálculos de teste conferem. Bloquear valores inválidos, mostrar data/versão da ficha, impedir dados reais em serviço externo. Não usar marca, dados internos, taxas comerciais ou compartilhamento com clientes sem autorização do banco.
+
+> “Impedir dados reais em serviço externo”: Revogada em 2026-12-13 pelo autor: dados fictícios, sem regras de privacidade.
 
 01 / TRADUTOR PJ
 # Referências de interface

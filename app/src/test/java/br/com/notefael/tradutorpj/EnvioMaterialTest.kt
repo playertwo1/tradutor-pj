@@ -8,8 +8,6 @@ import org.junit.Test
 
 /** Dados fictícios; transporte falso, sem rede. */
 class EnvioMaterialTest {
-    private val cpf = "123.456.789-09"
-
     private class TransporteFalso : TransporteEnvio {
         val recebidos = mutableListOf<Pair<String, String>>()
         override fun transmitir(destino: String, conteudo: String) {
@@ -17,21 +15,20 @@ class EnvioMaterialTest {
         }
     }
 
-    private val envio = EnvioAtendimento("atendimento-1")
     private val transporte = TransporteFalso()
 
     private fun item(vararg trechos: String, id: String = "a1") =
-        ItemEnvio(id, "atendimento-1", TipoAnexo.TEXTO, trechos.toList(), nomeOriginal = "Contrato Padaria Fictícia.txt")
+        ItemEnvio(id, "atendimento-1", TipoAnexo.TEXTO, trechos.toList())
 
     private fun anexo(nome: String, texto: String, tipo: TipoAnexo = TipoAnexo.TEXTO) = Anexo(
         "x1", "atendimento-1", nome, null, tipo, OrigemAnexo.ARQUIVOS, 10, EstadoAnexo.PreviaPronta(texto)
     )
 
     private fun causas(vararg itens: ItemEnvio) =
-        envio.previa(itens.toList(), "gemini", "r1").impedimentos.map { it.causa }
+        previaDeEnvio(itens.toList()).impedimentos.map { it.causa }
 
-    private fun naoEnvia(itens: List<ItemEnvio>, destino: String = "gemini", revisao: String = "r1") {
-        assertThrows(IllegalArgumentException::class.java) { envio.enviar(itens, destino, revisao, transporte) }
+    private fun naoEnvia(itens: List<ItemEnvio>) {
+        assertThrows(IllegalArgumentException::class.java) { enviarMaterial(itens, "gemini", transporte) }
         assertTrue(transporte.recebidos.isEmpty())
     }
 
@@ -44,32 +41,15 @@ class EnvioMaterialTest {
                 tabelas = listOf(TabelaEnvio(listOf("Parcela", "Valor"), listOf(listOf("1", "R$ 1.500,00"), listOf("2", "R$ 1.480,00"))))
             )
         )
-        val previa = envio.previa(itens, "gemini", "r1")
+        val previa = previaDeEnvio(itens)
         assertEquals(
             "Material 1 (texto; data de referência: 10/12/2026)\nTaxa de 1,5% ao mês\nPrazo de 60 meses\n\n" +
                 "Material 2 (PDF)\n| Parcela | Valor |\n| 1 | R$ 1.500,00 |\n| 2 | R$ 1.480,00 |",
             previa.conteudo
         )
-        envio.autorizar(previa)
-        envio.enviar(itens, "gemini", "r1", transporte)
+        enviarMaterial(itens, "gemini", transporte)
         assertEquals(listOf("gemini" to previa.conteudo), transporte.recebidos.toList())
-        assertFalse(transporte.recebidos.single().second.contains("balanco-ficticio"))
         assertFalse(transporte.recebidos.single().second.contains("linha interna"))
-    }
-
-    @Test fun nomeDeArquivoNaoSai() {
-        val itens = listOf(
-            item("Cliente Padaria Fictícia, CPF $cpf, parcela de R$ 2.000,00", "Ver contrato padaria fictícia.txt, anexo")
-                .copy(metadados = mapOf(MetadadoEnvio.PAGINAS to "CNPJ 11.222.333/0001-81"))
-        )
-        val previa = envio.previa(itens, "gemini", "r1")
-        assertTrue(previa.podeAutorizar)
-        envio.autorizar(previa)
-        envio.enviar(itens, "gemini", "r1", transporte)
-        val saiu = transporte.recebidos.single().second
-        assertFalse(saiu.contains(".txt"))
-        assertTrue(saiu.contains("Padaria Fictícia"))
-        assertTrue(saiu.contains("R$ 2.000,00"))
     }
 
     @Test fun ocrDuvidosoBloqueia() {
@@ -81,57 +61,24 @@ class EnvioMaterialTest {
         assertTrue(causas(foto.copy(confiancaOcr = CONFIANCA_MINIMA_OCR)).isEmpty())
     }
 
-    @Test fun confidencialExigePermissaoERestricaoDeUsoNuncaSai() {
-        val segredo = item("Margem interna de 2%").copy(confidencial = true)
-        assertEquals(listOf(BloqueioEnvio.CONFIDENCIAL_SEM_PERMISSAO), causas(segredo))
-        naoEnvia(listOf(segredo))
-        assertTrue(causas(segredo.copy(permitido = true)).isEmpty())
-        val proibido = item("texto já anonimizado").copy(usoProibido = true, permitido = true)
+    @Test fun restricaoDeUsoNuncaSai() {
+        val proibido = item("texto qualquer").copy(usoProibido = true)
         assertEquals(listOf(BloqueioEnvio.USO_PROIBIDO), causas(proibido))
+        naoEnvia(listOf(proibido))
     }
 
-    @Test fun materialRestritoDaBaseExigePermissaoENaoLevaTitulo() {
+    @Test fun materialDaBaseSegueSemEtapaDeAutorizacao() {
         val material = Material(
-            "m1", "atendimento-1", "Tabela interna fictícia", "Coleção", "Origem", "Tarifa de R$ 10,00", null, false
+            "m1", "atendimento-1", "Tabela fictícia", "Coleção", "Origem", "Tarifa de R$ 10,00", null, false
         )
         val trechos = BaseConhecimento(porAtendimento = mapOf("atendimento-1" to listOf(material)))
             .consultar(SessaoConhecimento("atendimento-1"), "tarifa").trechos
-        assertEquals(listOf(BloqueioEnvio.CONFIDENCIAL_SEM_PERMISSAO), causas(itemDeMaterial(material, trechos)))
-        val previa = envio.previa(listOf(itemDeMaterial(material, trechos, permitido = true)), "gemini", "r1")
-        assertEquals("Material 1 (texto)\nTarifa de R$ 10,00", previa.conteudo)
+        enviarMaterial(listOf(itemDeMaterial(material, trechos)), "gemini", transporte)
+        assertEquals(listOf("gemini" to "Material 1 (texto)\nTarifa de R$ 10,00"), transporte.recebidos.toList())
     }
 
-    @Test fun mudancaDeConjuntoRevisaoProvedorOuConteudoInvalida() {
-        val itens = listOf(item("Taxa 1%"))
-        fun autorizar() = envio.autorizar(envio.previa(itens, "gemini", "r1"))
-
-        autorizar(); naoEnvia(itens + item("Prazo 12", id = "a2"))
-        autorizar(); naoEnvia(itens, destino = "chatgpt")
-        autorizar(); naoEnvia(itens, revisao = "r2")
-        autorizar(); naoEnvia(listOf(item("Taxa 2%")))
-        autorizar(); naoEnvia(listOf(item("Taxa 1%", id = "outro")))
-        // A tentativa recusada consumiu a autorização.
-        naoEnvia(itens)
-    }
-
-    @Test fun autorizacaoValeUmaVezERecusaNaoAfetaOLocal() {
-        val origem = anexo("nota.txt", "Taxa 1%")
-        val itens = listOf(itemDeAnexo(origem, setOf(1)))
-        envio.autorizar(envio.previa(itens, "gemini", "r1"))
-        envio.recusar()
-        naoEnvia(itens)
-        // Local segue disponível: nova prévia e o anexo intactos.
-        assertEquals("Material 1 (texto)\nTaxa 1%", envio.previa(itens, "gemini", "r1").conteudo)
-        assertTrue(origem.estado is EstadoAnexo.PreviaPronta)
-
-        envio.autorizar(envio.previa(itens, "gemini", "r1"))
-        envio.enviar(itens, "gemini", "r1", transporte)
-        assertThrows(IllegalArgumentException::class.java) { envio.enviar(itens, "gemini", "r1", transporte) }
-        assertEquals(1, transporte.recebidos.size)
-    }
-
-    @Test fun outroAtendimentoEListaVaziaRecusados() {
-        assertThrows(IllegalArgumentException::class.java) { causas(item("x").copy(atendimentoId = "atendimento-2")) }
+    @Test fun listaVaziaNaoSai() {
         assertEquals(listOf(BloqueioEnvio.SEM_CONTEUDO), causas())
+        naoEnvia(emptyList())
     }
 }

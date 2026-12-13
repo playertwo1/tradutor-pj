@@ -4,13 +4,14 @@ import androidx.room.*
 import android.content.Context
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.*
 import org.json.*
 
 const val aviso="Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
-const val promptVersao=4
+const val promptVersao=5
 const val modeloVersao=6
 val produtos=listOf("Consórcio","SAC × Price","Capital de giro","Antecipação")
-// bloqueado, remover e protegido ficam em Privacidade.kt (mesmo pacote, mesmas assinaturas).
 @Entity
 data class Ficha(@PrimaryKey val id:String=UUID.randomUUID().toString(),val grupo:String,val produto:String,val cliente:String,val versao:Int,val dados:String,val data:Long=System.currentTimeMillis(),val prompt:Int=promptVersao,val modelo:Int=modeloVersao,val aprovada:Boolean=false) {
  fun verificar(){require(aprovada)}
@@ -27,6 +28,18 @@ data class Preferencia(@PrimaryKey val chave:String,val valor:String)
 @Database(entities=[Ficha::class,Preferencia::class,RevisaoGravada::class,Aprovacao::class],version=2,exportSchema=false)
 abstract class Banco:RoomDatabase(){ abstract fun catalogo():Catalogo; abstract fun revisoes():CatalogoRevisoes }
 class Biblioteca(val contexto:Context){
+ companion object{
+  private var doApp:Biblioteca?=null
+  private val gravacao=Mutex()
+  /** Um Room por processo, nunca fechado pela tela. Outro Application (só nos testes) troca e fecha o anterior. */
+  @Synchronized fun doProcesso(ctx:Context):Biblioteca{
+   val app=ctx.applicationContext
+   doApp?.let{if(it.contexto===app)return it else it.db.close()}
+   return Biblioteca(app).also{doApp=it}
+  }
+  /** Gravações uma de cada vez, na ordem em que foram pedidas. */
+  suspend fun <T> emOrdem(bloco:()->T):T=gravacao.withLock{withContext(Dispatchers.IO){bloco()}}
+ }
  val db=Room.databaseBuilder(contexto,Banco::class.java,"biblioteca.db").addMigrations(MIGRACAO_1_2).build()
  val dao=db.catalogo()
  val revisoes=RepositorioRoom(db.revisoes())
@@ -71,13 +84,11 @@ class Biblioteca(val contexto:Context){
   }
  }
  fun exportar():String = exportarComResumo().texto
- /** Fora do arquivo: coleção restrita e ficha com dado bloqueado (D9). As demais saem normalmente. */
+ /** Fora do arquivo: ficha com dados ilegíveis. As demais saem normalmente. */
  fun exportarComResumo():ExportacaoBiblioteca{
   val local=acervoLocal()
-  val restritos=gruposRestritos(local.colecoes)
-  val (restritas,abertas)=local.fichas.filter{it.aprovada}.partition{it.grupo in restritos}
-  val (bloqueadas,limpas)=abertas.partition(::temDadoBloqueado)
-  return ExportacaoBiblioteca(acervoParaJson(limpas),restritas.size,bloqueadas.size)
+  val (ilegiveis,limpas)=local.fichas.filter{it.aprovada}.partition(::fichaIlegivel)
+  return ExportacaoBiblioteca(acervoParaJson(limpas),ilegiveis.size)
  }
  /** Caminho atual da tela: rascunhos para revisão, sem sobrescrever nada. Conflito entra como cópia separada. */
  fun importar(s:String):List<Ficha>{
@@ -88,10 +99,9 @@ class Biblioteca(val contexto:Context){
   return (analise.novos+copias).also{require(it.isNotEmpty()){"Nada novo para importar"}}
  }
 }
-data class ExportacaoBiblioteca(val texto:String,val restritas:Int,val bloqueadas:Int){
+data class ExportacaoBiblioteca(val texto:String,val ilegiveis:Int){
  val aviso get()=listOfNotNull("Biblioteca exportada.",
-  "$restritas de coleção restrita ficaram de fora.".takeIf{restritas>0},
-  "$bloqueadas com dado bloqueado (CPF, CNPJ ou conta) ficaram de fora.".takeIf{bloqueadas>0}).joinToString(" ")
+  "$ilegiveis com dados ilegíveis ficaram de fora.".takeIf{ilegiveis>0}).joinToString(" ")
 }
 fun resultadoEsperado(produto:String,valor:Double,prazo:Int,taxa:Double,reserva:Double):Double?{
  val i=taxa/100
@@ -115,15 +125,16 @@ fun validar(o:JSONObject){
  for(k in listOf("explicacao","risco","fonte","formula","calculo")) require(o.getString(k).isNotBlank())
  require(o.getDouble("valor") in 1.0..1e10 && o.getInt("prazo") in 1..1200 && o.getDouble("taxa") in 0.0..1000.0)
 }
-fun Ficha.dadosDoLeitor():String{
+/** Registro financeiro guardado, sem envelope (1.0.0 ou 0.1.0) e sem o visual. */
+internal fun registroPlano(dados:String):JSONObject{
  val raiz=JSONObject(dados)
- if(raiz.optString("formato")==PacoteHibrido.VERSAO&&raiz.has("visual")){
-  val iniciais=JSONObject(raiz.getJSONObject("visual").getJSONObject("dadosIniciais").toString())
-  return iniciais.put("cliente",cliente).put("produto",produto).toString()
- }
- if(raiz.has("visual"))raiz.remove("visual")
- return raiz.put("cliente",cliente).put("produto",produto).toString()
+ if(raiz.optString("formato")==PacoteHibrido.VERSAO&&raiz.has("visual"))
+  return raiz.getJSONObject("visual").getJSONObject("dadosIniciais")
+ if(raiz.optString("formato")=="0.1.0"&&raiz.has("dados"))return raiz.getJSONObject("dados")
+ raiz.remove("visual")
+ return raiz
 }
+fun Ficha.dadosDoLeitor():String=registroPlano(dados).put("cliente",cliente).put("produto",produto).toString()
 fun html(f:Ficha,escuro:Boolean?=null):String {
  val dados=f.dadosDoLeitor().replace("<","\\u003c")
  return """<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

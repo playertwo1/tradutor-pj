@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M49 · Mensagem e histórico de preparação (H11, D9). Kotlin puro.
+ * M49 · Mensagem e histórico de preparação (H11). Kotlin puro.
  * Modelos locais, sem IA. Não há destinatário, envio automático nem confirmação de recebimento.
  */
 
@@ -16,9 +16,6 @@ enum class TomMensagem(val rotulo: String, val abertura: String, val fecho: Stri
     PERSONALIZADO("Personalizado", "", ""),
 }
 
-private fun exigirTextoSemRestrito(texto: String) =
-    require(!proibidoNaSaida(texto)) { "A mensagem teria dado bloqueado (CPF, CNPJ ou conta)." }
-
 /** M49.1 · Texto exibido antes de copiar. Citando valores, o aviso fixo vai junto. */
 fun mensagemDeEnvio(
     material: MaterialPreparado,
@@ -28,7 +25,7 @@ fun mensagemDeEnvio(
 ): String {
     val abertura = if (tom == TomMensagem.PERSONALIZADO) {
         require(personalizado.isNotBlank()) { "Escreva o texto personalizado." }
-        personalizado.trim().also(::exigirTextoSemRestrito)
+        personalizado.trim()
     } else {
         tom.abertura.replace("{produto}", material.produto).replace("{cliente}", material.cliente)
     }
@@ -39,7 +36,6 @@ fun mensagemDeEnvio(
         "Arquivo: ${material.arquivo}",
         tom.fecho.ifBlank { null },
     )
-    linhas.forEach(::exigirTextoSemRestrito)
     // Um personalizado que já traga números também leva o aviso.
     val temValor = citarValores || abertura.any { it.isDigit() }
     return (linhas + listOfNotNull(aviso.takeIf { temValor })).joinToString("\n")
@@ -57,12 +53,6 @@ data class TextoVinculado(
 
 fun vincular(texto: String, material: MaterialPreparado): TextoVinculado {
     require(texto.isNotBlank()) { "Mensagem vazia." }
-    // Edição manual do autor: linha a linha, mais o par de linhas vizinhas para número quebrado.
-    val linhas = texto.lines()
-    linhas.forEach(::exigirTextoSemRestrito)
-    linhas.zipWithNext().forEach { (a, b) ->
-        if (a.lastOrNull()?.isDigit() == true && b.firstOrNull()?.isDigit() == true) exigirTextoSemRestrito("$a\n$b")
-    }
     return TextoVinculado(texto, material.arquivo, material.sha256, material.fichaId, material.versao, material.cenarios.map { it.id })
 }
 
@@ -117,7 +107,6 @@ fun registrarPreparacao(
     opcoes: Map<String, String> = emptyMap(),
 ): RegistroPreparacao {
     require(formato.disponivel) { "Formato ${formato.rotulo} ainda não disponível." }
-    opcoes.values.forEach(::exigirTextoSemRestrito)
     val premissas = material.cenarios.map { c ->
         val d = JSONObject(c.dados)
         PremissaCenario(
@@ -218,7 +207,6 @@ fun regerarComIndices(aprovada: Ficha, indices: String, agora: Long, novoId: Str
     aprovada.verificar()
     require(novoId != aprovada.id) { "O rascunho precisa de identificador próprio." }
     require(indices.isNotBlank()) { "Sem índices novos." }
-    exigirTextoSemRestrito(indices)
     val dados = JSONObject(aprovada.dados).put("indices", indices)
     // O pacote híbrido é lido de visual.dadosIniciais.
     dados.optJSONObject("visual")?.optJSONObject("dadosIniciais")?.put("indices", indices)

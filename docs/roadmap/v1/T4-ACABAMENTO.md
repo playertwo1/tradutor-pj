@@ -11,7 +11,7 @@
 ## Subfases
 - [ ] **T4.1** Aplicar os tokens do `DESIGN.md` no tema Compose, claro e escuro, seguindo o sistema. (D11)
 - [ ] **T4.2** Explicadores e PDF legíveis no escuro, com o aviso legível.
-- [ ] **T4.3** Estados de erro de `design/ux/estados-e-interacoes.md`: sem internet, cota esgotada, erro na geração (conta que não fecha), CPF/CNPJ bloqueado. (D15)
+- [ ] **T4.3** Estados de erro de `design/ux/estados-e-interacoes.md`: sem internet, cota esgotada, erro na geração (conta que não fecha). (D15)
 - [ ] **T4.4** Configurações: conta de IA, tema, formato padrão de envio, tela "O que vai para a IA".
 - [ ] **T4.5** Acessibilidade de `design/ux/acessibilidade.md`: TalkBack com valores dos gráficos, fonte 200%, alvos ≥ 48 dp.
 

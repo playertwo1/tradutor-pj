@@ -22,8 +22,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Word e planilha (M32, H8, D9). Lógica pura: não envia, não chama a IA e não abre vínculo externo.
- * O texto extraído ainda passa pelo bloqueio no aparelho antes de qualquer saída.
+ * Word e planilha (M32, H8). Lógica pura: não envia, não chama a IA e não abre vínculo externo.
  * DOCX e XLSX são lidos como ZIP + XML. Macro, OLE e objeto ativo são só sinalizados.
  *
  * Parser: DocumentBuilder com DOCTYPE e entidades externas desligados (XXE).
@@ -91,9 +90,7 @@ data class ParteWord(
     val papel: PapelParte,
     val texto: String,
     val tabela: List<List<String>> = emptyList()
-) {
-    override fun toString() = "ParteWord($referencia, $papel)"
-}
+)
 
 enum class OrigemCelula { ARMAZENADO, FORMULA, VAZIO }
 
@@ -115,26 +112,20 @@ data class ValorCelula(
     val vinculoExterno: Boolean,
     val moeda: Boolean,
     val data: Boolean
-) {
-    override fun toString() = "ValorCelula($referencia, $origem)"
-}
+)
 
 data class FolhaPlanilha(
     val nome: String,
     val cabecalhos: List<String>,
     val valores: List<ValorCelula>,
     val falha: String? = null
-) {
-    override fun toString() = "FolhaPlanilha($nome, falha=$falha, valores=${valores.size})"
-}
+)
 
 data class LeituraWord(
     val partes: List<ParteWord>,
     val alertas: List<AlertaDocumento>,
     val recusa: RecusaDocumento? = null
-) {
-    override fun toString() = "LeituraWord(partes=${partes.size}, recusa=$recusa)"
-}
+)
 
 data class LeituraPlanilha(
     val folhas: List<FolhaPlanilha>,
@@ -143,8 +134,6 @@ data class LeituraPlanilha(
 ) {
     /** Verdadeiro quando uma aba falhou ou o arquivo foi recusado. Fórmula sem valor só gera alerta. */
     val exigeRevisao: Boolean = recusa != null || folhas.any { it.falha != null }
-
-    override fun toString() = "LeituraPlanilha(folhas=${folhas.size}, exigeRevisao=$exigeRevisao, recusa=$recusa)"
 }
 
 data class LeituraCsv(
@@ -153,9 +142,7 @@ data class LeituraCsv(
     val valores: List<ValorCelula>,
     val alertas: List<AlertaDocumento>,
     val recusa: RecusaDocumento? = null
-) {
-    override fun toString() = "LeituraCsv(valores=${valores.size}, recusa=$recusa)"
-}
+)
 
 sealed class LeituraDocumento {
     data class Word(val leitura: LeituraWord) : LeituraDocumento()
@@ -267,7 +254,7 @@ fun lerCsv(bytes: ByteArray, limites: LimitesDocumento = LimitesDocumento.PADRAO
     if (registros.size > limites.linhasMaximas) return csvRecusado(RecusaDocumento.LIMITE)
     if (registros.isEmpty()) return LeituraCsv(delim, emptyList(), emptyList(), emptyList(), null)
     val largura = registros.maxOf { it.campos.size }
-    if (registros.sumOf { it.campos.size.coerceAtLeast(largura) } > limites.celulasMaximas) {
+    if (registros.sumOf { it.campos.size.coerceAtLeast(largura).toLong() } > limites.celulasMaximas) {
         return csvRecusado(RecusaDocumento.LIMITE)
     }
     val (cabecalhos, alertasCab) = desduplicar(
@@ -306,7 +293,7 @@ fun lerCsv(bytes: ByteArray, limites: LimitesDocumento = LimitesDocumento.PADRAO
 /**
  * Nulo enquanto alguma aba tiver falha e [revisado] for falso: nada segue sem a pessoa ver o buraco.
  * Com revisão, devolve só as abas íntegras. Arquivo recusado não devolve valor.
- * Não envia. O bloqueio D9 continua obrigatório antes de qualquer saída.
+ * Não envia.
  */
 fun valoresAposRevisao(leitura: LeituraPlanilha, revisado: Boolean): List<ValorCelula>? {
     if (leitura.recusa != null) return null

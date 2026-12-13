@@ -1,7 +1,6 @@
 package br.com.notefael.tradutorpj
 
 import java.math.BigDecimal
-import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -9,9 +8,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M52 · Modelos e reuso limpo (H9, H1, D7). Lógica pura, sem rede. As funções de `Biblioteca` acessam o Room.
+ * M52 · Modelos e reuso limpo (H1, D7). Lógica pura, sem rede. As funções de `Biblioteca` acessam o Room.
  * A cópia limpa é montada por lista do que fica, não do que sai. Onde o visual não pode ser limpo com
- * segurança, a cópia é recusada em vez de sair com resto do atendimento de origem.
+ * segurança, a cópia é recusada em vez de sair com número do atendimento de origem.
  */
 
 enum class CaminhoReuso { REUTILIZAR_ESTRUTURA, ADAPTAR_COPIA, DO_ZERO }
@@ -19,7 +18,6 @@ enum class CaminhoReuso { REUTILIZAR_ESTRUTURA, ADAPTAR_COPIA, DO_ZERO }
 /** O que se pretende montar. `hibrido` nulo aceita os dois formatos. */
 data class PedidoDeReuso(val produto: String, val campos: Set<String> = emptySet(), val hibrido: Boolean? = null)
 
-/** `porques` não repete nome de cliente nem valores da origem. */
 data class EstruturaSugerida(val origem: Ficha, val campos: Set<String>, val hibrido: Boolean, val porques: List<String>)
 
 data class RevalidacaoReuso(val referencias: List<String>, val limites: List<String>, val dependencias: List<String>) {
@@ -30,7 +28,6 @@ sealed class ResultadoReuso {
     /** Nada da origem é levado: seguir para uma geração comum. */
     object DoZero : ResultadoReuso()
     data class Criado(val ficha: Ficha, val revalidacao: RevalidacaoReuso, val avisos: List<String>) : ResultadoReuso()
-    /** `motivo` não repete o conteúdo recusado. */
     data class Recusado(val motivo: String) : ResultadoReuso()
 }
 
@@ -43,35 +40,17 @@ private const val FORMULA_NEUTRA = "Fórmula a conferir no novo atendimento."
 private const val PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 private const val DIAS_FONTE = 30L
 private const val RECUSA_VISUAL =
-    "O visual guarda nome ou valor do atendimento de origem em um trecho que não dá para limpar. Crie do zero."
+    "O visual guarda valor do atendimento de origem em um trecho que não dá para limpar. Crie do zero."
 
 private val CAMPOS_DE_TEXTO = setOf(
     "cliente", "produto", "explicacao", "risco", "fonte", "indices", "formula", "calculo", "resultado", "limiteValor", "selecionado"
 )
 private val chaveDeNota = Regex("(?i)coment|interno|observa|anota|hist[oó]ric|rascunho|laudo|diagn|^notas?$")
-private val palavrasSemIdentidade = setOf(
-    "dados", "ilustrativos", "ltda", "eireli", "comercio", "comercial", "servicos", "industria", "empresa", "cliente",
-    "consorcio", "capital", "giro", "price", "antecipacao", "lance", "credito", "prazo", "parcela"
-)
-
-private fun semMarcas(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
-private fun soAlfanumerico(s: String) = semMarcas(s).replace(Regex("""[^\p{L}\p{N}]"""), "")
-
-private fun palavrasDoNome(nome: String, novo: String): List<String> =
-    semMarcas(nome).split(Regex("""[^\p{L}\p{N}]+"""))
-        .filter { it.length >= 4 && it !in palavrasSemIdentidade && it !in semMarcas(novo) }
-
-private fun contemPalavra(texto: String, palavras: List<String>): Boolean {
-    val t = semMarcas(texto)
-    return palavras.any { Regex("""(?<![\p{L}\p{N}])${Regex.escape(it)}(?![\p{L}\p{N}])""").containsMatchIn(t) }
-}
-
 // ---- M52.1 · Sugestões ----
 
 private fun camposDaEstrutura(f: Ficha): Set<String> {
-    val nomes = palavrasDoNome(f.cliente, "")
     return JSONObject(f.dadosDoLeitor()).keys().asSequence().filter { k ->
-        k !in CAMPOS_DE_TEXTO && !chaveDeNota.containsMatchIn(k) && nomes.none { it in semMarcas(k) }
+        k !in CAMPOS_DE_TEXTO && !chaveDeNota.containsMatchIn(k)
     }.toSortedSet()
 }
 
@@ -250,7 +229,6 @@ private class Limpeza(
     val cliente: String,
     val adaptar: Boolean,
     val novos: Map<String, Double>,
-    val nomes: List<String>,
     val trocas: List<Pair<Double, String>>
 ) {
     fun valor(k: String) = novos[k] ?: when (k) {
@@ -262,10 +240,10 @@ private class Limpeza(
 
     fun semNumeros(s: String) = trocas.fold(s) { t, (n, novo) -> isolado(n).replace(t) { novo } }
 
-    /** Texto livre da origem só fica na adaptação, e sem número nem parte do nome. */
+    /** Texto livre da origem só fica na adaptação, e sem número. */
     private fun texto(o: JSONObject, k: String, neutro: String): String {
         val t = o.optString(k)
-        return if (adaptar && t.isNotBlank() && t.none { it.isDigit() } && !contemPalavra(t, nomes)) t else neutro
+        return if (adaptar && t.isNotBlank() && t.none { it.isDigit() }) t else neutro
     }
 
     private fun cenarios(lista: JSONArray) = JSONArray().also { saida ->
@@ -363,32 +341,6 @@ private class Limpeza(
     }
 }
 
-/** IDs de recurso podem carregar o nome do cliente: viram `img1`, `img2`... junto com as referências. */
-private fun renomearRecursos(dados: String): String {
-    val raiz = JSONObject(dados)
-    val visual = raiz.optJSONObject("visual") ?: return dados
-    val recursos = visual.optJSONObject("recursos") ?: return dados
-    val ids = recursos.keys().asSequence().toList().sortedByDescending { it.length }
-    var html = visual.optString("html")
-    var css = visual.optString("css")
-    val novos = JSONObject()
-    ids.forEachIndexed { i, id ->
-        html = html.replace("resource://$id", "\u0001$i\u0001")
-        css = css.replace("resource://$id", "\u0001$i\u0001")
-        novos.put("img${i + 1}", recursos.get(id))
-    }
-    ids.indices.forEach { i ->
-        html = html.replace("\u0001$i\u0001", "resource://img${i + 1}")
-        css = css.replace("\u0001$i\u0001", "resource://img${i + 1}")
-    }
-    visual.put("html", html).put("css", css).put("recursos", novos)
-    return raiz.toString()
-}
-
-/** Separa `auroraTotal` e desfaz `\n` do JSON, para a palavra do nome não se esconder em identificador. */
-private fun separarPalavras(s: String) =
-    s.replace(Regex("""\\[nrt]"""), " ").replace(Regex("""(?<=\p{Ll})(?=\p{Lu})"""), " ")
-
 /**
  * M52.2. `origem` precisa estar aprovada; ela não é alterada. `valores` são os do novo atendimento
  * (chaves dos campos, como "valor", "prazo", "taxa"); o que faltar recebe um número ilustrativo.
@@ -404,16 +356,13 @@ fun reusar(
     if (caminho == CaminhoReuso.DO_ZERO) return ResultadoReuso.DoZero
     if (!origem.aprovada) return ResultadoReuso.Recusado("Só um explicador aprovado serve de base.")
     return try {
-        val preparada = origem.copy(dados = renomearRecursos(origem.dados))
         // Sem nome anterior a trocar quando a origem já é neutra.
-        val paraCopiar = if (preparada.cliente == CLIENTE_NEUTRO) preparada.copy(cliente = "") else preparada
+        val paraCopiar = if (origem.cliente == CLIENTE_NEUTRO) origem.copy(cliente = "") else origem
         val base = copiaParaCliente(paraCopiar, novoCliente, agora).ficha
         val cliente = base.cliente
-        val nomeAnterior = origem.cliente.takeIf { it != CLIENTE_NEUTRO }.orEmpty()
-        val nomes = palavrasDoNome(nomeAnterior, cliente)
 
         val leitor = JSONObject(origem.dadosDoLeitor())
-        val doNovo = Limpeza(origem.produto, cliente, false, valores, nomes, emptyList())
+        val doNovo = Limpeza(origem.produto, cliente, false, valores, emptyList())
         val mantidos = setOf("valor", "prazo", "taxa", "reserva", "lance").map { doNovo.valor(it) } + valores.values
         val particulares = numeros(JSONObject(origem.dados)).filter { distintivo(it) && it !in mantidos }.distinct()
             .sortedByDescending { plano(it).length }.toList()
@@ -421,7 +370,7 @@ fun reusar(
             val campo = listOf("valor", "prazo", "taxa").firstOrNull { leitor.has(it) && leitor.optDouble(it) == n }
             n to if (campo == null) "0" else plano(doNovo.valor(campo))
         }
-        val limpeza = Limpeza(origem.produto, cliente, caminho == CaminhoReuso.ADAPTAR_COPIA, valores, nomes, trocas)
+        val limpeza = Limpeza(origem.produto, cliente, caminho == CaminhoReuso.ADAPTAR_COPIA, valores, trocas)
 
         val raiz = JSONObject(base.dados)
         val visual = raiz.optJSONObject("visual")?.let(limpeza::visual)
@@ -452,9 +401,7 @@ fun reusar(
                 r.keys().asSequence().toList().forEach { if (r.optString(it) == PIXEL) r.remove(it) }
             }
         }.toString().replace("\\/", "/")
-        val nomeColado = soAlfanumerico(nomeAnterior.replace(Regex("""(?i)[\s,]+(ltda\.?|me|epp|eireli|s\.?\s?a\.?|s/a)$"""), ""))
-        val restoDeNome = nomeColado.length >= 5 && nomeColado !in soAlfanumerico(cliente) && nomeColado in soAlfanumerico(conferir)
-        if (restoDeNome || contemPalavra(separarPalavras(conferir), nomes) || particulares.any { restou(it, conferir) })
+        if (particulares.any { restou(it, conferir) })
             return ResultadoReuso.Recusado(RECUSA_VISUAL)
 
         val ficha = base.copy(dados = dados.toString())
@@ -464,8 +411,7 @@ fun reusar(
     } catch (e: Exception) {
         val motivo = e.message.orEmpty()
         ResultadoReuso.Recusado(
-            if (motivo.startsWith("Pedido bloqueado") || motivo.startsWith("Dado bloqueado") ||
-                motivo == "Nome de cliente inválido" || motivo == "O cliente é o mesmo"
+            if (motivo == "Nome de cliente inválido" || motivo == "O cliente é o mesmo"
             ) motivo else "Não foi possível montar uma cópia limpa desta estrutura. Crie do zero."
         )
     }

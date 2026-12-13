@@ -8,6 +8,7 @@ import android.webkit.WebView
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.*
 import org.json.JSONArray
 
 private const val LARGURA=515
@@ -22,27 +23,35 @@ fun compartilhar(ctx:Context,f:Ficha,web:WebView,pdf:Boolean,cenario:Int?=null){
   const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
   return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
  })()"""){raw->
-  runCatching {
-   val dados=JSONArray(JSONArray("[$raw]").getString(0))
-   require(webViewJsonEquivalente(dados.getString(0),f.dadosDoLeitor())) { "Aprove as alterações antes de enviar." }
-   // Sobras de envios com mais de um dia; o destino já teve tempo de ler.
-   File(ctx.cacheDir,"envios").listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86_400_000L}?.forEach{it.deleteRecursively()}
-   val dir=File(ctx.cacheDir,"envios/"+UUID.randomUUID()).apply{mkdirs()}
-   val arq=File(dir,nomeArquivo(f.produto,f.cliente,f.versao,pdf))
-   if(!pdf)arq.writeText(htmlDoCliente(f,cenario))
-   else gravarPdf(arq,blocosDoPdf(f,cenario,Tela(dados.getString(1),dados.getString(2),dados.getString(3),dados.getString(4),dados.getString(5))))
-   val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",arq)
-   ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
-    type=tipoMime(pdf)
-    putExtra(Intent.EXTRA_STREAM,uri)
-    clipData=ClipData.newRawUri(arq.name,uri)
-    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-   },"Compartilhar com o cliente"))
-  }.onFailure{
-   val motivo=(it as? IllegalArgumentException)?.message?:"Não foi possível preparar o arquivo."
-   android.widget.Toast.makeText(ctx,motivo,1).show()
+  MainScope().launch {
+   runCatching {
+    val dados=JSONArray(JSONArray("[$raw]").getString(0))
+    require(webViewJsonEquivalente(dados.getString(0),f.dadosDoLeitor())) { "Aprove as alterações antes de enviar." }
+    val arq=prepararArquivo(ctx,f,pdf,cenario,Tela(dados.getString(1),dados.getString(2),dados.getString(3),dados.getString(4),dados.getString(5)))
+    val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",arq)
+    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
+     type=tipoMime(pdf)
+     putExtra(Intent.EXTRA_STREAM,uri)
+     clipData=ClipData.newRawUri(arq.name,uri)
+     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    },"Compartilhar com o cliente"))
+   }.onFailure{
+    val motivo=(it as? IllegalArgumentException)?.message?:"Não foi possível preparar o arquivo."
+    android.widget.Toast.makeText(ctx,motivo,1).show()
+   }
   }
  }
+}
+
+/** Limpeza, montagem e gravação fora da main. */
+internal suspend fun prepararArquivo(ctx:Context,f:Ficha,pdf:Boolean,cenario:Int?,tela:Tela,onde:CoroutineDispatcher=Dispatchers.IO):File=withContext(onde){
+ // Sobras de envios com mais de um dia; o destino já teve tempo de ler.
+ File(ctx.cacheDir,"envios").listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86_400_000L}?.forEach{it.deleteRecursively()}
+ val dir=File(ctx.cacheDir,"envios/"+UUID.randomUUID()).apply{mkdirs()}
+ val arq=File(dir,nomeArquivo(f.produto,f.cliente,f.versao,pdf))
+ if(!pdf)arq.writeText(htmlDoCliente(f,cenario))
+ else gravarPdf(arq,blocosDoPdf(f,cenario,tela))
+ arq
 }
 
 private fun texto(s:String,paint:TextPaint)=StaticLayout.Builder.obtain(s,0,s.length,paint,LARGURA).build()

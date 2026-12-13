@@ -16,12 +16,11 @@ class SegundaOpiniaoTest {
         listOf(Cenario("Plano da Aurora", mapOf("valor" to 80000.0))),
     )
     private val revisao = Revisao("r1", "a1", 1, null, conteudo)
-    private val identidades = listOf("Padaria Aurora Fictícia", "Zé")
     private val chamadas = AtomicInteger()
     private val revisor = Revisor { _, _ -> chamadas.incrementAndGet(); RespostaRevisor("concordo") }
 
     private fun proposta(origem: String = GPT, r: Revisao = revisao) =
-        proporRevisao(r, origem, listOf("(valor + taxas) ÷ prazo"), listOf("BCB SGS 432 em 01/12/2026"), identidades)
+        proporRevisao(r, origem, listOf("(valor + taxas) ÷ prazo"), listOf("BCB SGS 432 em 01/12/2026"))
 
     @Test fun semAutorizacaoNaoHaChamadaEComAutorizacaoHaUmaEmCadaDirecao() {
         for ((origem, outro) in listOf(GPT to GEM, GEM to GPT)) {
@@ -46,7 +45,7 @@ class SegundaOpiniaoTest {
         for (parte in listOf("Fórmula: (valor + taxas) ÷ prazo", "Sem lance", "SGS 432", "Número valor: 100000", "1966.67", "Cenário 1:")) {
             assertTrue(parte, dados.contains(parte))
         }
-        for (proibido in listOf("Aurora", "Padaria", "pedido original", "Plano")) assertFalse(proibido, dados.contains(proibido, true))
+        for (proibido in listOf("Padaria", "pedido original", "Plano")) assertFalse(proibido, dados.contains(proibido, true))
     }
 
     @Test fun falhasNaoProduzemParecerNemAlteramARevisao() {

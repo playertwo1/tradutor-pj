@@ -22,7 +22,6 @@ class DitadoTest {
         assertEquals(falado, taxa, p.taxas.singleOrNull()?.percentual?.toPlainString())
         assertEquals(falado, periodo, p.taxas.singleOrNull()?.periodo)
         assertEquals(falado, reserva, p.reserva?.toPlainString())
-        assertFalse(falado, p.bloqueado)
         assertEquals(falado, emptyList<Ambiguidade>(), p.ambiguidades)
     }
 
@@ -152,10 +151,5 @@ class DitadoTest {
         assertNull(p.produto)
         assertNull(p.valor)
         assertEquals(listOf(CampoDitado.PRODUTO, CampoDitado.VALOR), p.ambiguidades.map { it.campo })
-    }
-
-    @Test fun valoresFinanceirosNaoSaoDocumento() {
-        assertFalse(interpretarDitado("dois milhões e meio em cento e vinte meses").bloqueado)
-        assertFalse(interpretarDitado("duzentos mil e cento e vinte meses").bloqueado)
     }
 }

@@ -1,6 +1,6 @@
 # Tradutor PJ · Roadmap
 
-**V0.1.0** · [Base existente](docs/roadmap/BASE.md) · [M01 concluída](docs/reviews/M01.md) · **Em validação** · [M03 — Privacidade antes da rede](docs/roadmap/v02/M03.md) · [Como validar](docs/roadmap/ACEITE.md)
+**V0.1.0** · [Base existente](docs/roadmap/BASE.md) · [M01 concluída](docs/reviews/M01.md) · **Em validação** · [M03 — Mapa de saídas e transporte de teste](docs/roadmap/v02/M03.md) · [Como validar](docs/roadmap/ACEITE.md)
 
 Abra a versão para ver os resultados ou o número para ir direto à fatia. A última de cada linha valida o APK.
 

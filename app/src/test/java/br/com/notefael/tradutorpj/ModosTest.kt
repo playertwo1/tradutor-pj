@@ -74,7 +74,6 @@ class ModosTest {
         assertTrue(enviado.contains("Hipóteses assumidas:"))
         assertTrue(enviado.contains("Taxa não informada"))
         assertFalse(rapido.plano.hipoteses.any { it.contains("Padaria") })
-        assertFalse(bloqueado(enviado))
     }
 
     @Test
@@ -137,6 +136,5 @@ class ModosTest {
         val editavel = efeito(forcar(ouvir(abrirConversa(SELECAO_AUTOMATICA), base + "Deixe a taxa editável."), "Conversacional"))
         assertFalse(editavel.plano.perguntas.contains(PERGUNTA_TAXA))
         assertTrue(editavel.plano.hipoteses.any { it.contains("Controle editável") })
-        assertFalse(bloqueado(textoEnviado(base, naoSei.plano)))
     }
 }

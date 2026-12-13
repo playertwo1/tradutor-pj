@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * M53 · Favoritos, coleções e busca (H5, H9, D7, D9). Funções puras: nada grava HTML nem muda aprovação.
+ * M53 · Favoritos, coleções e busca (H5, D7). Funções puras: nada grava HTML nem muda aprovação.
  * Coleção é preferência JSON por id de grupo. Favoritos continuam em [CHAVE_FAVORITOS].
  */
 
@@ -20,7 +20,7 @@ const val CHAVE_COLECOES = "colecoes"
 private const val DIAS_IDADE_FONTE = 30L
 private val DIA_FILTRO: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
 
-data class Colecao(val id: String, val nome: String, val grupos: Set<String>, val restrita: Boolean = false)
+data class Colecao(val id: String, val nome: String, val grupos: Set<String>)
 
 data class EstadoColecoes(val colecoes: List<Colecao> = emptyList())
 
@@ -60,7 +60,7 @@ private fun semAcento(s: String) =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
 
 private fun nomeValido(nome: String) =
-    nome.isNotBlank() && nome.length <= 80 && nome.none { it in "<>\"\\\n" } && !bloqueado(nome)
+    nome.isNotBlank() && nome.length <= 80 && nome.none { it in "<>\"\\\n" }
 
 private fun lerDia(s: String): LocalDate? =
     runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_FILTRO) }.getOrNull()
@@ -71,19 +71,15 @@ fun millisDoDia(texto: String, zona: ZoneId = ZoneId.systemDefault()): Long? {
     return dia.atStartOfDay(zona).toInstant().toEpochMilli()
 }
 
-fun gruposRestritos(estado: EstadoColecoes): Set<String> =
-    estado.colecoes.filter { it.restrita }.flatMap { it.grupos }.toSet()
-
 fun criarColecao(
     estado: EstadoColecoes,
     nome: String,
-    restrita: Boolean = false,
     id: String = UUID.randomUUID().toString(),
 ): EstadoColecoes {
     val nomeLimpo = nome.trim()
     if (!nomeValido(nomeLimpo) || id.isBlank()) return estado
     if (estado.colecoes.any { it.id == id || semAcento(it.nome) == semAcento(nomeLimpo) }) return estado
-    return estado.copy(colecoes = estado.colecoes + Colecao(id, nomeLimpo, emptySet(), restrita))
+    return estado.copy(colecoes = estado.colecoes + Colecao(id, nomeLimpo, emptySet()))
 }
 
 /** Só muda o nome. Os ids de grupo permanecem; nenhum arquivo entra aqui. */
@@ -113,7 +109,7 @@ fun gravarColecoes(estado: EstadoColecoes): String {
     estado.colecoes.forEach { c ->
         val grupos = JSONArray()
         c.grupos.filter { it.isNotBlank() }.sorted().forEach { grupos.put(it) }
-        arr.put(JSONObject().put("id", c.id).put("nome", c.nome).put("restrita", c.restrita).put("grupos", grupos))
+        arr.put(JSONObject().put("id", c.id).put("nome", c.nome).put("grupos", grupos))
     }
     return JSONObject().put("versao", 1).put("colecoes", arr).toString()
 }
@@ -136,7 +132,7 @@ fun lerColecoes(valor: String?): EstadoColecoes {
                     if (g.isNotBlank()) add(g)
                 }
             }
-            add(Colecao(id, nome, grupos, o.optBoolean("restrita")))
+            add(Colecao(id, nome, grupos))
         }
     }
     return EstadoColecoes(lista)
@@ -222,36 +218,20 @@ fun recentes(fichas: List<Ficha>, hoje: LocalDate, limite: Int = 8): List<Recent
         .map { Recente(it, acaoDe(situacaoDaFicha(it, hoje))) }
 
 /**
- * Sugestão geral: não lista grupo de coleção restrita e não devolve nome nem trecho desses itens.
- * O rótulo dos demais é só produto e cliente, nunca o texto do explicador.
+ * Sugestão geral pela última versão de cada atendimento. O rótulo é produto e cliente, nunca o texto do explicador.
  */
 fun sugestoesGerais(
     fichas: List<Ficha>,
-    estado: EstadoColecoes,
     texto: String,
     hoje: LocalDate = LocalDate.now(),
 ): List<SugestaoGeral> {
     val palavras = semAcento(texto).split(Regex("""\s+""")).filter { it.isNotEmpty() }
     if (palavras.isEmpty()) return emptyList()
-    val restritos = gruposRestritos(estado)
     return fichas.groupBy { it.grupo }.values.mapNotNull { versoes ->
         val f = versoes.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data })
         val publico = semAcento("${f.produto} ${f.cliente}")
         val interno = semAcento(runCatching { JSONObject(f.dados).optString("explicacao") }.getOrDefault(""))
         if (palavras.any { it !in publico && it !in interno }) return@mapNotNull null
-        if (f.grupo in restritos) return@mapNotNull null
         SugestaoGeral(f.grupo, "${f.produto} · ${f.cliente}")
     }.sortedBy { it.rotulo }
-}
-
-/** Estruturas reutilizáveis fora de coleção restrita. O grupo restrito nem entra na lista. */
-fun estruturasGerais(
-    fichas: List<Ficha>,
-    estado: EstadoColecoes,
-    pedido: PedidoDeReuso,
-    memoriaLigada: Boolean,
-    grupoAtual: String? = null,
-): List<EstruturaSugerida> {
-    val ocultos = gruposRestritos(estado)
-    return sugerirEstruturas(fichas.filter { it.grupo !in ocultos }, pedido, memoriaLigada, grupoAtual)
 }

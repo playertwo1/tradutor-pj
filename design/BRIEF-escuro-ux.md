@@ -11,7 +11,7 @@ Contexto: as 10 telas em `C:\Users\notefael\projetos\tradutor-pj\design\telas\` 
 
 ## 2. UX (documentar e prototipar a experiência, não só o visual)
 Criar `design\ux\` com:
-- `fluxos.html` — mapa navegável dos fluxos principais com setas entre telas (diagrama em SVG/HTML, sem biblioteca externa): (a) primeiro uso → login → biblioteca; (b) conversa com cliente: novo pedido por voz → conferir → gerando → rascunho → ajustar ou aprovar → apresentação → compartilhar PDF; (c) reuso: biblioteca → abrir salvo → trocar nome e valores → apresentar; (d) erros: sem internet, cota esgotada, CPF/CNPJ bloqueado. Cada nó linka para a tela correspondente.
+- `fluxos.html` — mapa navegável dos fluxos principais com setas entre telas (diagrama em SVG/HTML, sem biblioteca externa): (a) primeiro uso → login → biblioteca; (b) conversa com cliente: novo pedido por voz → conferir → gerando → rascunho → ajustar ou aprovar → apresentação → compartilhar PDF; (c) reuso: biblioteca → abrir salvo → trocar nome e valores → apresentar; (d) erros: sem internet, cota esgotada. Cada nó linka para a tela correspondente.
 - `jornada.md` — a cena real: gerente na mesa do cliente, celular na mão, até 1 min para gerar; para cada passo, o que o gerente faz, o que o cliente vê, o que pode dar errado e como a tela resolve.
 - `estados-e-interacoes.md` — para cada tela: estados (vazio, carregando, erro, sucesso), gestos e feedback (toque, segurar, voltar do Android, vibração, transições), o que fica escondido no modo apresentação, textos de botões e mensagens (microcopy) definitivos.
 - `acessibilidade.md` — alvos ≥ 48 dp, tamanho de fonte dinâmico, leitor de tela (rótulos dos controles e dos gráficos com valores falados), contraste nos dois temas, uso com uma mão.

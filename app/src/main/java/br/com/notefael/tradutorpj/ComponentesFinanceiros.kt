@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * O Painel recalcula offline a cada definir(), sem chamar Ia.
  */
 
-const val VERSAO_PROMPT_INEDITO = 1
+const val VERSAO_PROMPT_INEDITO = 2
 const val VERSAO_MODELO_INEDITO = 1
 
 private val IDENTIFICADOR_COMPONENTE = Regex("[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -334,7 +334,7 @@ data class LeituraPainel(
 /** Fonte de dado oficial ou de exemplo, enviada com a data e a referência. */
 data class FonteDado(val orgao: String, val referencia: String, val data: String)
 
-/** Composição do pedido inédito (M08.1). Aplica D9 antes de montar o texto. Não chama Ia. */
+/** Composição do pedido inédito (M08.1). Não chama Ia. */
 object ComposicaoPedido {
     const val GUIA_VISUAL = "Guia visual: layout de uma coluna em telas estreitas, texto em português, sem marcas, logos ou cores de banco. Controles numéricos com unidade, mínimo, máximo e valor inicial. Use apenas o catálogo de funções."
     const val MAXIMO_PEDIDO = 2_000
@@ -342,10 +342,7 @@ object ComposicaoPedido {
     fun compor(pedido: String, fontes: List<FonteDado>, maximo: Int = MAXIMO_PEDIDO): String {
         require(pedido.isNotBlank() && pedido.length <= maximo) { "Pedido vazio ou grande demais" }
         require(fontes.size in 1..32) { "Informe de uma a 32 fontes" }
-        // " · " entre os campos evita que código da série e data formem uma corrida de dígitos tratada como documento (D9).
         val textoFontes = fontes.joinToString("; ") { "${it.orgao} · ${it.referencia} · ${it.data}" }
-        protegido(pedido) { Unit }
-        protegido(textoFontes) { Unit }
         val catalogo = Expressao.DESCRICOES.entries.joinToString("\n") { "- ${it.key}: ${it.value}" }
         return buildString {
             appendLine("Prompt inédito v$VERSAO_PROMPT_INEDITO, modelo v$VERSAO_MODELO_INEDITO.")
@@ -354,7 +351,7 @@ object ComposicaoPedido {
             appendLine("Cada resultado usa fórmula com os ids declarados e somente estas funções:")
             appendLine(catalogo)
             appendLine("Fontes disponíveis, com órgão, referência e data: $textoFontes.")
-            appendLine("Não invente dados. Não envie nem peça dados pessoais.")
+            appendLine("Não invente dados.")
             append("Pedido: $pedido")
         }
     }

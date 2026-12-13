@@ -30,7 +30,7 @@ class ColecoesTest {
     fun colecoesSobrevivemAoReinicio() {
         val estado = incluirNaColecao(
             incluirNaColecao(
-                criarColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "Mesa", restrita = true, id = "c2"),
+                criarColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "Mesa", id = "c2"),
                 "c1",
                 "g-aurora",
             ),
@@ -144,35 +144,11 @@ class ColecoesTest {
     }
 
     @Test
-    fun colecaoRestritaNaoVazaNomeNemTrecho() {
-        val secreto = ficha(
-            "s",
-            grupo = "g-secreto",
-            cliente = "Padaria Sigilosa",
-            dados = JSONObject().put("explicacao", "trecho-unico-da-colecao").put("valor", 1000).toString(),
-        )
-        val publico = ficha("p", grupo = "g-publico", cliente = "Oficina Boreal", dados = JSONObject().put("valor", 1000).toString())
-        val estado = incluirNaColecao(
-            criarColecao(criarColecao(EstadoColecoes(), "Interna", restrita = true, id = "cr"), "Mesa", id = "cu"),
-            "cr",
-            secreto.grupo,
-        )
-        val fichas = listOf(secreto, publico)
-        val porNome = sugestoesGerais(fichas, estado, "sigilosa", hoje)
-        val porTrecho = sugestoesGerais(fichas, estado, "trecho-unico", hoje)
-        val porProduto = sugestoesGerais(fichas, estado, "consorcio", hoje)
-        assertTrue(porNome.isEmpty())
-        assertTrue(porTrecho.isEmpty())
-        assertEquals(listOf("g-publico"), porProduto.map { it.grupo })
-        val texto = (porNome + porTrecho + porProduto).joinToString { it.rotulo }
-        assertFalse(texto.contains("Sigilosa"))
-        assertFalse(texto.contains("trecho-unico"))
-        assertTrue(texto.contains("Oficina Boreal"))
-        val estruturas = estruturasGerais(fichas, estado, PedidoDeReuso("Consórcio", setOf("valor")), memoriaLigada = true)
-        assertEquals(listOf("g-publico"), estruturas.map { it.origem.grupo })
-        assertFalse(estruturas.joinToString { it.origem.cliente + it.porques.joinToString() }.contains("Sigilosa"))
-        assertFalse(estruturas.joinToString { it.origem.dados }.contains("trecho-unico"))
-        assertEquals(secreto.id, filtrarBiblioteca(fichas, emptySet(), estado, FiltroColecao(colecaoId = "cr"), hoje).single().ficha.id)
+    fun sugestaoGeralAchaPorNomeOuTrechoERotulaSoProdutoECliente() {
+        val f = ficha("p", grupo = "g", cliente = "Oficina Boreal", dados = JSONObject().put("explicacao", "trecho-unico").toString())
+        for (busca in listOf("boreal", "trecho-unico")) {
+            assertEquals(listOf(SugestaoGeral("g", "${f.produto} · Oficina Boreal")), sugestoesGerais(listOf(f), busca, hoje))
+        }
     }
 
     @Test

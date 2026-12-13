@@ -2,7 +2,6 @@ package br.com.notefael.tradutorpj
 
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.Normalizer
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -56,43 +55,27 @@ class Autorizacao internal constructor(val proposta: PropostaRevisao) {
     internal fun consumir() = check(usada.compareAndSet(false, true)) { "Autorização já usada" }
 }
 
-private val ignoradas = setOf("de", "da", "do", "das", "dos")
-
-private fun palavras(s: String) = Regex("""\p{L}+|\p{N}+""")
-    .findAll(Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase())
-    .map { it.value }.toList()
-
-/** D9 no texto original e, depois, retirada das palavras do nome do cliente e da empresa. */
-internal fun semIdentidade(texto: String, identidades: Collection<String>): String {
-    protegido(texto) { Unit }
-    val ids = identidades.flatMap { palavras(it) }.filter { it.length >= 2 && it !in ignoradas }.toSet()
-    return normalizar(texto).split(' ', '\n').filter { t -> palavras(t).none { it in ids } }.joinToString(" ")
-}
-
 private fun numero(v: Double): String = BigDecimal.valueOf(v)
     .setScale(if (Math.abs(v) < 1000) 4 else 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 /**
  * Cópia mínima (M27.2): fórmulas, premissas, fontes e números da revisão. O texto do explicador, o pedido original
- * e os nomes dos cenários não entram. `identidades` são o nome do cliente e da empresa.
+ * e os nomes dos cenários não entram.
  */
 fun proporRevisao(
     revisao: Revisao,
     provedorOrigem: String,
     formulas: List<String>,
     fontes: List<String>,
-    identidades: Collection<String>,
 ): PropostaRevisao {
     val c = revisao.conteudo
-    fun limpo(s: String) = semIdentidade(s, identidades)
-    fun numeros(m: Map<String, Double>) = m.toSortedMap().map { (k, v) -> "Número ${limpo(k)}: ${numero(v)}" }
-    val linhas = formulas.map { "Fórmula: ${limpo(it)}" } +
-        c.premissas.map { "Premissa: ${limpo(it)}" } +
-        fontes.map { "Fonte: ${limpo(it)}" } +
+    fun numeros(m: Map<String, Double>) = m.toSortedMap().map { (k, v) -> "Número $k: ${numero(v)}" }
+    val linhas = formulas.map { "Fórmula: $it" } +
+        c.premissas.map { "Premissa: $it" } +
+        fontes.map { "Fonte: $it" } +
         numeros(c.valores) +
         c.cenarios.flatMapIndexed { i, cenario -> listOf("Cenário ${i + 1}:") + numeros(cenario.valores) }
     val dados = linhas.joinToString("\n")
-    protegido(dados) { Unit }
     return PropostaRevisao(revisao.atendimentoId, revisao.id, provedorRevisor(provedorOrigem), dados, 1)
 }
 

@@ -77,7 +77,11 @@ class WebViewIsolada(context: Context) : WebView(context) {
             }
             capturar { raw ->
                 raw?.let { observador?.invoke(it) }
-                if (!falhaEntregue) handler.postDelayed(this, WEBVIEW_SNAPSHOT_INTERVAL_MS)
+                // Fora da janela o laço para; ao voltar, iniciarObservador abre um só.
+                if (!falhaEntregue && observando) {
+                    handler.removeCallbacks(this)
+                    handler.postDelayed(this, WEBVIEW_SNAPSHOT_INTERVAL_MS)
+                }
             }
         }
     }
@@ -216,8 +220,10 @@ class WebViewIsolada(context: Context) : WebView(context) {
         handler.removeCallbacks(limiteCarga)
         handler.removeCallbacks(limiteScript)
         handler.removeCallbacks(observarEstado)
+        val callbacks = callbacksSnapshot.toList()
         callbacksSnapshot.clear()
         snapshotPendente = false
+        callbacks.forEach { it(null) }
         stopLoading()
         destroy()
     }
@@ -242,6 +248,12 @@ class WebViewIsolada(context: Context) : WebView(context) {
         handler.removeCallbacks(limiteCarga)
         handler.removeCallbacks(limiteScript)
         handler.removeCallbacks(observarEstado)
+        observando = false
         super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        iniciarObservador()
     }
 }

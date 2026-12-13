@@ -69,7 +69,7 @@ class RegressaoTest {
     ) = Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000 + versao, prompt, modelo, aprovada)
 
     private val colecoes = EstadoColecoes(
-        listOf(Colecao("c-1", "Carteira fictícia", setOf("g-aurora")), Colecao("c-2", "Reservada", setOf("g-horizonte"), restrita = true))
+        listOf(Colecao("c-1", "Carteira fictícia", setOf("g-aurora")), Colecao("c-2", "Reservada", setOf("g-horizonte")))
     )
 
     /** Acervo representativo de quem usou a 0.1.0: duas versões, rascunho, dois clientes e preferências. */

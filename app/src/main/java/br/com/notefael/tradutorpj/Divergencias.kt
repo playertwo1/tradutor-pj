@@ -31,8 +31,8 @@ private val CAMPOS_NUMERICOS = setOf("valor", "prazo", "taxa", "reserva", "lance
 private val CAMPOS_AJUSTAVEIS = CAMPOS_NUMERICOS + setOf("explicacao", "risco", "fonte", "formula", "calculo")
 
 /** Validações repetidas sobre a cópia. `laudo` é nulo quando o produto não tem conferência matemática. */
-data class Validacao(val formatoValido: Boolean, val privacidadeLivre: Boolean, val laudo: LaudoConferencia?) {
-    val passou = formatoValido && privacidadeLivre && laudo?.classificacao != ClassificacaoConferencia.Inconsistencia
+data class Validacao(val formatoValido: Boolean, val laudo: LaudoConferencia?) {
+    val passou = formatoValido && laudo?.classificacao != ClassificacaoConferencia.Inconsistencia
 }
 
 enum class Situacao { PENDENTE, APLICADO, MANTIDO }
@@ -62,8 +62,7 @@ class Auditoria(
     fun validacao(): Validacao {
         val o = runCatching { JSONObject(dados) }.getOrNull()
         val formato = o != null && runCatching { validar(o) }.isSuccess
-        val livre = o != null && CAMPOS_AJUSTAVEIS.none { it !in CAMPOS_NUMERICOS && bloqueado(o.optString(it)) }
-        return Validacao(formato, livre, laudoParaRevisao(produto, dados))
+        return Validacao(formato, laudoParaRevisao(produto, dados))
     }
 
     fun diferencas(): List<Mudanca> {
@@ -78,7 +77,7 @@ class Auditoria(
 
     private fun conferida(m: Mudanca): Any {
         require(m.campo in CAMPOS_AJUSTAVEIS) { "Campo não ajustável" }
-        if (m.campo !in CAMPOS_NUMERICOS) return protegido(m.depois) { m.depois }
+        if (m.campo !in CAMPOS_NUMERICOS) return m.depois
         val n = m.depois.toDoubleOrNull()
         require(n != null && n.isFinite()) { "Número inválido" }
         return n
@@ -118,7 +117,7 @@ class Auditoria(
         val a = achado(id)
         check(a.gravidade == Gravidade.MEDIO && situacoes[id] == Situacao.PENDENTE) { "Inclusão de risco não se aplica" }
         val novo = (JSONObject(dados).optString("risco") + " " + a.achado).trim()
-        gravar("risco", protegido(novo) { novo })
+        gravar("risco", novo)
         situacoes[id] = Situacao.APLICADO
     }
 
@@ -165,19 +164,16 @@ const val MAXIMO_RODADAS_DEBATE = 3
 fun proporDebate(
     revisaoEnviada: PropostaRevisao,
     achado: AchadoAuditoria,
-    identidades: Collection<String>,
     rodadas: Int = MAXIMO_RODADAS_DEBATE,
 ): PropostaRevisao {
     require(rodadas in 1..MAXIMO_RODADAS_DEBATE) { "Limite de rodadas inválido" }
-    fun limpo(s: String) = semIdentidade(s, identidades)
     val dados = listOfNotNull(
         revisaoEnviada.dados,
-        "Achado em debate: ${limpo(achado.achado)}",
-        "Justificativa: ${limpo(achado.justificativa)}",
-        "Referência: ${limpo(achado.referencia)}",
-        achado.diferenca?.let { "Diferença proposta em ${limpo(it.campo)}: de ${limpo(it.antes)} para ${limpo(it.depois)}" },
+        "Achado em debate: ${achado.achado}",
+        "Justificativa: ${achado.justificativa}",
+        "Referência: ${achado.referencia}",
+        achado.diferenca?.let { "Diferença proposta em ${it.campo}: de ${it.antes} para ${it.depois}" },
     ).joinToString("\n")
-    protegido(dados) { Unit }
     return PropostaRevisao(revisaoEnviada.atendimentoId, revisaoEnviada.revisaoId, revisaoEnviada.provedor, dados, rodadas)
 }
 

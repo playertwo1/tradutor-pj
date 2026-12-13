@@ -59,11 +59,6 @@ fun conservarControles(estado: String, passo: PassoApresentacao): String = estad
 fun versaoGravada(aprovada: String): String = aprovada
 
 /** Sair não publica texto. O nome do atendimento anterior não entra em notificação. */
-fun notificacaoAoSair(clienteAnterior: String): String = ""
-
-fun notificacaoExpoeAtendimento(texto: String, clienteAnterior: String): Boolean =
-    clienteAnterior.isNotBlank() && texto.contains(clienteAnterior)
-
 fun limitesDoControle(chave: String, aprovado: JSONObject): LimiteControle {
     val valor = aprovado.optDouble("valor", 1.0).takeIf { it > 0.0 } ?: 1.0
     val prazo = aprovado.optDouble("prazo", 1.0)

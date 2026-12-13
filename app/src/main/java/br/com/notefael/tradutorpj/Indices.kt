@@ -76,7 +76,7 @@ fun serieDefasada(serie: SerieOficial, referencia: LocalDate, hoje: LocalDate): 
 }
 
 /**
- * URL do último ponto. Só entra o código numérico da série (D9): nenhum texto de atendimento.
+ * URL do último ponto. Só entra o código numérico da série: nenhum texto de atendimento.
  */
 fun urlUltimo(serie: SerieOficial): String =
     "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados/ultimos/1?formato=json"

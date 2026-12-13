@@ -39,8 +39,6 @@ import org.json.JSONObject
 class MainActivity:ComponentActivity(){
  override fun onCreate(state:Bundle?){
   super.onCreate(state)
-  // Decisão do autor (M57): sem captura de tela, gravação ou miniatura em recentes com dados do atendimento.
-  window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,android.view.WindowManager.LayoutParams.FLAG_SECURE)
   enableEdgeToEdge()
   setContent { Aplicativo() }
  }
@@ -57,9 +55,18 @@ class MainActivity:ComponentActivity(){
  }
 }
 fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace(Regex("\\p{M}"),"")
+/** O ajuste parte da ficha anterior: só o pedido novo precisa de produto e texto. */
+internal fun faltaParaGerar(ajustando:Boolean,produto:String,pedido:String)=!ajustando&&(produto.isBlank()||pedido.isBlank())
+internal fun reservaConfere(dados:String,fundo:Double)=kotlin.math.abs(JSONObject(dados).optDouble("reserva",0.0)-fundo)<1e-6
+internal fun clienteDoPedido(pedido:String)=interpretarDitado(pedido).cliente.orEmpty()
+internal class CamposDaFicha(val valor:String,val prazo:String,val taxa:String,val reserva:String)
+internal fun camposDaFicha(f:Ficha):CamposDaFicha{
+ val o=runCatching{JSONObject(f.dadosDoLeitor())}.getOrElse{JSONObject()}
+ return CamposDaFicha(o.optString("valor"),o.optString("prazo"),o.optString("taxa"),o.optString("reserva","0"))
+}
 @Composable fun MainActivity.Aplicativo(){
  val ctx=this
- val bib=remember{Biblioteca(ctx.applicationContext)}
+ val bib=remember{Biblioteca.doProcesso(ctx)}
  val cofre=remember{Cofre(ctx)}
  val scope=rememberCoroutineScope()
  var tela by rememberSaveable{mutableStateOf(TELA_BOAS_VINDAS)}
@@ -122,7 +129,6 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
  var painelRevisao by remember{mutableStateOf<PainelRevisao?>(null)}
  var conferenciaExplicita by remember(ficha?.id,ficha?.dados){mutableStateOf(false)}
  fun desligado(nome:String)=if(nome==GEM)gemDesligado else gptDesligado
- DisposableEffect(bib){onDispose{bib.db.close()}}
  val fala=remember{if(android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else null}
  DisposableEffect(Unit){onDispose{fala?.destroy()}}
  fun avisoCurto(t:String)=Toast.makeText(ctx,t,Toast.LENGTH_LONG).show()
@@ -130,7 +136,11 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
  fun atualizar(){scope.launch{lista=withContext(Dispatchers.IO){bib.dao.todas()}}}
  fun guardarLocal(item:Ficha){
   if(item.aprovada)return
-  scope.launch{withContext(Dispatchers.IO){bib.dao.gravar(item)};lista=withContext(Dispatchers.IO){bib.dao.todas()}}
+  // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   withContext(NonCancellable){Biblioteca.emOrdem{bib.dao.gravar(item)}}
+   lista=withContext(Dispatchers.IO){bib.dao.todas()}
+  }
  }
  fun abrirFicha(item:Ficha,destino:String,de:String){
   if(item.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
@@ -370,7 +380,7 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
   prazo=painel.prazo
   taxa=painel.taxa
   reserva=painel.reserva.ifBlank{"2"}
-  cliente=pedido.substringAfterLast("para ","").substringBefore(",")
+  cliente=clienteDoPedido(pedido)
   painelDitado=painel
   tela="Confira antes de gerar"
  }
@@ -382,7 +392,7 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
   if(fundo==null||fundo !in 0.0..20.0){avisoCurto("Confira o fundo de reserva de 0% a 20%.");return}
   val corpo=if(ajustando)pedido else textoEnviado(pedido,efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado).plano)
   val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"
-  if(produto.isBlank()||pedido.isBlank()){avisoCurto("Informe o produto e o pedido.");return}
+  if(faltaParaGerar(ajustando,produto,pedido)){avisoCurto("Informe o produto e o pedido.");return}
   if(!ajustando&&texto.length>ComposicaoPedido.MAXIMO_PEDIDO){avisoCurto("Pedido longo demais. Resuma o texto.");return}
   val tipo=if(ajustando)anterior!!.produto else produto
   val grupo=anterior?.grupo?:UUID.randomUUID().toString()
@@ -405,7 +415,7 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
       aoCorrigir={corrigido=it})) to origem
     }
     if(!pedidos.aceitar(corrente))return@launch
-    if(tipo=="Consórcio"&&!ajustando)require(JSONObject(dados).getDouble("reserva")==fundo)
+    if(tipo=="Consórcio"&&!ajustando)require(reservaConfere(dados,fundo))
     val nova=Ficha(grupo=grupo,produto=tipo,cliente=(if(ajustando)anterior!!.cliente else cliente).ifBlank{"Dados ilustrativos"},versao=maxOf(anterior?.versao?:0,lista.filter{it.grupo==grupo}.maxOfOrNull{it.versao}?:0)+1,dados=dados)
     withContext(Dispatchers.IO){
      if(conversa!=null)Historico(bib.revisoes,grupo){nova.id}.ajustar(origem!!,conversa,conteudoDe(JSONObject(dados)))
@@ -446,8 +456,6 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
  fun voltar(){
   if(tela=="Apresentar"){
    if(sessaoControles.isNotBlank())sessaoControles=conservarControles(sessaoControles,PassoApresentacao.SAIR)
-   val aviso=notificacaoAoSair(ficha?.cliente?:"")
-   if(aviso.isNotEmpty()&&!notificacaoExpoeAtendimento(aviso,ficha?.cliente?:""))avisoCurto(aviso)
   }
   if(historicoAberto){historicoAberto=false;revisaoId="";vistaHistorico=null;return}
   saindo.value=true
@@ -506,7 +514,6 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
        listOf("Peça por voz ou texto","Contas com memória de cálculo e fonte oficial","Biblioteca offline para reusar").forEach{Text("✓   $it",Modifier.padding(6.dp))}
        Botao("Entrar com ChatGPT"){login(GPT)}
        OutlinedButton({login(GEM)},Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Entrar com Gemini")}
-       Text("Uso pessoal. Não envie CPF, CNPJ ou dados bancários.",style=MaterialTheme.typography.bodySmall)
        Botao("Continuar offline"){navegou=true;tela=TELA_INICIO}
        TextButton({navegou=true;tela=TELA_BIBLIOTECA}){Text("Abrir biblioteca offline")}
       }
@@ -533,7 +540,7 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
       "Biblioteca"->{
        Text("Pronto para abrir sem internet")
        Campo("Buscar por produto ou cliente",busca){busca=it}
-       if(busca.isNotBlank())sugestoesGerais(lista,colecoes,busca,LocalDate.now()).take(4).forEach{s->
+       if(busca.isNotBlank())sugestoesGerais(lista,busca,LocalDate.now()).take(4).forEach{s->
         TextButton({busca=s.rotulo.substringBefore(" ·")}){Text(s.rotulo)}
        }
        Escolha(listOf("Todos")+produtos,filtro){filtro=it}
@@ -545,10 +552,6 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
         val novo=criarColecao(colecoes,nomeColecao,id=UUID.randomUUID().toString())
         if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
        }){Text("Criar coleção")}
-       TextButton({
-        val novo=criarColecao(colecoes,nomeColecao,restrita=true,id=UUID.randomUUID().toString())
-        if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
-       }){Text("Criar coleção restrita")}
        if(colecaoFiltro!="Todas"){
         Campo("Novo nome da coleção",nomeRenomear){nomeRenomear=it}
         TextButton({
@@ -681,12 +684,10 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
        Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
        Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
-       TextButton({tela="O que vai para a IA"}){Text("O que vai para a IA")}
        Botao("Exportar biblioteca"){exportar.launch("Tradutor-PJ.json")}
        Botao("Importar biblioteca"){importar.launch(arrayOf("application/json"))}
        Text("Tradutor PJ 0.1.0 · $aviso")
       }
-      "O que vai para a IA"->{Text("Pode ir\nProduto, valores, prazos, taxas, segmento e nome da empresa.");Text("Não envie\nCPF, CNPJ, agência, conta, chave Pix ou outros dados bancários.");Text("O pedido e os índices oficiais são enviados ao provedor escolhido após sua conferência. A biblioteca fica no aparelho.")}
      }
      if(ver&&f!=null){
       if(!apresentar)Text(if(f.aprovada)"✓ Aprovado v"+f.versao else "Rascunho · Revisar",color=if(f.aprovada)cores.primary else corRascunho)
@@ -849,7 +850,7 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
          val congelado=runCatching{congelar(base,dados,agora)}.getOrElse{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.");return@capturar}
          scope.launch{
           runCatching{withContext(Dispatchers.IO){
-           bib.aprovarCongelado(congelado)
+           Biblioteca.emOrdem{bib.aprovarCongelado(congelado)}
            runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
           }}.onSuccess{
            atualizar();definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
@@ -861,14 +862,14 @@ fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace
        var tipo by remember{mutableStateOf(formato)}
        Escolha(listOf("PDF","HTML"),tipo){tipo=it}
        val cenarios=cenariosDeExportacao(f.produto,f.dados)
-       var cenario by remember(f.id){mutableStateOf(cenarios.getOrNull(JSONObject(f.dados).optInt("selecionado",0))?:"")}
+       var cenario by remember(f.id){mutableStateOf(cenarios.getOrNull(runCatching{JSONObject(f.dadosDoLeitor()).optInt("selecionado",0)}.getOrDefault(0))?:"")}
        if(cenarios.isNotEmpty())Escolha(cenarios,cenario){cenario=it}
        Botao("Compartilhar $tipo"){web?.let{compartilhar(ctx,f,it,tipo=="PDF",cenarios.indexOf(cenario).takeIf{i->i>=0})}}
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
        if(chrome.edicao&&fila.isEmpty())TextButton({
-        val o=JSONObject(f.dados)
-        cliente=f.cliente;produto=f.produto;valor=o.getString("valor");prazo=o.getString("prazo")
-        taxa=o.getString("taxa");reserva=o.optString("reserva","0")
+        val campos=camposDaFicha(f)
+        cliente=f.cliente;produto=f.produto;valor=campos.valor;prazo=campos.prazo
+        taxa=campos.taxa;reserva=campos.reserva
         pedido="Explique "+produto;ajuste="";tela="Ajustar pedido"
        }){Text("Criar nova versão")}
        if(chrome.historico)TextButton({abrirHistorico()}){Text("Histórico de revisões")}

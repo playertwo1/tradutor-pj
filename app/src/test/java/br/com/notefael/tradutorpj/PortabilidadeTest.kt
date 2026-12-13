@@ -35,12 +35,12 @@ class PortabilidadeTest {
     private val origem = AcervoLocal(
         fichas = listOf(
             ficha("a1", "ga", 1), ficha("a2", "ga", 2), ficha("b", "gb"),
-            ficha("segredo", "gr", cliente = "Oficina Restrita"), ficha("rascunho", aprovada = false),
+            ficha("outra", "gr", cliente = "Oficina Modelo"), ficha("rascunho", aprovada = false),
             ficha("temp", "gt", cliente = "Loja Temporária"),
         ),
         colecoes = EstadoColecoes(listOf(
             Colecao("c1", "Comércio", setOf("ga", "gr")),
-            Colecao("c2", "Sigilosos", setOf("gr"), restrita = true),
+            Colecao("c2", "Mesa", setOf("gr")),
         )),
         favoritos = setOf("ga", "gr", "gt"),
     )
@@ -90,15 +90,14 @@ class PortabilidadeTest {
         assertEquals(74L, medicao.recriavel)
     }
 
-    @Test fun exportaSoOAutorizadoComInventarioEIntegridade() {
+    @Test fun exportaSoAprovadosComInventarioEIntegridade() {
         val p = pacote()
-        assertEquals(3, p.fichas)
-        assertEquals(1, p.restritas)
+        assertEquals(4, p.fichas)
         assertEquals(0, p.recusadas)
-        for (fora in listOf("Oficina Restrita", "Sigilosos", "segredo", "rascunho", "Loja Temporária", "\"gr\""))
+        for (fora in listOf("rascunho", "Loja Temporária", "\"gt\""))
             assertFalse(fora, p.texto.contains(fora))
         val inventario = JSONObject(p.texto).getJSONArray("inventario")
-        assertEquals(5, inventario.length())
+        assertEquals(6, inventario.length())
         for (i in 0 until inventario.length()) assertEquals(64, inventario.getJSONObject(i).getString("sha256").length)
         assertThrows(IllegalArgumentException::class.java) { exportarPortavel(AcervoLocal()) }
     }
@@ -119,16 +118,15 @@ class PortabilidadeTest {
 
         assertTrue(restaurarPortavel(previa, perfil, confirmado = true) is ResultadoRestauracao.Restaurada)
         val s = perfil.estado
-        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1), s.fichas.map { it.id to it.versao }.toSet())
+        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1, "outra" to 1), s.fichas.map { it.id to it.versao }.toSet())
         assertTrue(s.fichas.none { it.aprovada })
-        assertEquals(listOf(Colecao("c1", "Comércio", setOf("ga"))), s.colecoes.colecoes)
-        assertEquals(setOf("ga"), s.favoritos)
-        assertTrue(gruposRestritos(s.colecoes).isEmpty())
+        assertEquals(listOf(Colecao("c1", "Comércio", setOf("ga", "gr")), Colecao("c2", "Mesa", setOf("gr"))), s.colecoes.colecoes)
+        assertEquals(setOf("ga", "gr"), s.favoritos)
     }
 
-    @Test fun conflitoSoSubstituiComConfirmacaoEPreservaRestricaoLocal() {
+    @Test fun conflitoSoSubstituiComConfirmacaoEMantemColecaoLocal() {
         val local = ficha("b", "gb", d = dados("Texto local"))
-        val inicial = AcervoLocal(listOf(local), EstadoColecoes(listOf(Colecao("x", "comércio", setOf("gb"), restrita = true))))
+        val inicial = AcervoLocal(listOf(local), EstadoColecoes(listOf(Colecao("x", "comércio", setOf("gb")))))
         val previa = previaRestauracao(pacote().texto, inicial.fichas)
         assertEquals(listOf("b"), previa.acervo.conflitos.map { it.local.id })
 
@@ -136,7 +134,7 @@ class PortabilidadeTest {
         restaurarPortavel(previa, mantem, confirmado = true)
         assertEquals(local, mantem.estado.fichas.single { it.id == "b" })
         assertTrue(mantem.apagados.isEmpty())
-        assertEquals(listOf(Colecao("x", "comércio", setOf("gb", "ga"), restrita = true)), mantem.estado.colecoes.colecoes)
+        assertEquals(listOf(Colecao("x", "comércio", setOf("gb", "ga", "gr")), Colecao("c2", "Mesa", setOf("gr"))), mantem.estado.colecoes.colecoes)
 
         val troca = Perfil(inicial)
         restaurarPortavel(previa, troca, confirmado = true, substituirConflitos = true)
@@ -147,8 +145,8 @@ class PortabilidadeTest {
     @Test fun espacoEsgotadoEmQualquerGravacaoMantemOAcervoAnterior() {
         val inicial = AcervoLocal(listOf(ficha("b", "gb", d = dados("Texto local"))), favoritos = setOf("gb"))
         val previa = previaRestauracao(pacote().texto, inicial.fichas)
-        // a1, a2, substituta de b, coleções e favoritos.
-        for (n in 1..5) {
+        // a1, a2, substituta de b, outra, coleções e favoritos.
+        for (n in 1..6) {
             val perfil = Perfil(inicial, falhaNaGravacao = n)
             val r = restaurarPortavel(previa, perfil, confirmado = true, substituirConflitos = true)
             assertTrue("gravação $n", r is ResultadoRestauracao.Falhou)
@@ -181,9 +179,9 @@ class PortabilidadeTest {
             val ok = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true)
             assertTrue(ok is ResultadoRestauracao.Restaurada)
             val s = b.acervoLocal()
-            assertEquals(setOf("a1", "a2", "b"), s.fichas.map { it.id }.toSet())
-            assertEquals(setOf("ga"), s.favoritos)
-            assertEquals(setOf("ga"), s.colecoes.colecoes.single().grupos)
+            assertEquals(setOf("a1", "a2", "b", "outra"), s.fichas.map { it.id }.toSet())
+            assertEquals(setOf("ga", "gr"), s.favoritos)
+            assertEquals(listOf(setOf("ga", "gr"), setOf("gr")), s.colecoes.colecoes.map { it.grupos })
         }
     }
 }

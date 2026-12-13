@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Anexos isolados por atendimento (M30, H8, H9, D9). Lógica pura: sem Android, rede ou coleção global.
+ * Anexos organizados por atendimento (M30). Lógica pura: sem Android, rede ou coleção global.
  * A cópia fica em área privada, num caminho formado pelo atendimento e por um id único, nunca pelo nome.
  */
 enum class TipoAnexo(val extensoes: Set<String>, val mimes: Set<String>) {
@@ -112,9 +112,7 @@ sealed class EstadoAnexo {
     object Recebido : EstadoAnexo()
     object Processando : EstadoAnexo()
     /** [texto] nulo: não há extrator para o tipo; o arquivo fica disponível, mas nada dele pode ir à IA. */
-    class PreviaPronta(val texto: String?) : EstadoAnexo() {
-        override fun toString() = "PreviaPronta"
-    }
+    class PreviaPronta(val texto: String?) : EstadoAnexo()
     data class Falha(val motivo: FalhaAnexo) : EstadoAnexo()
     object Removido : EstadoAnexo()
 }
@@ -132,10 +130,7 @@ data class Anexo(
     /** Preenchidos só com prévia pronta: referência da cópia privada e SHA-256 do conteúdo. */
     val caminho: String? = null,
     val hash: String? = null
-) {
-    /** Sem nome nem conteúdo: seguro para log. */
-    override fun toString() = "Anexo(id=$id, estado=$estado)"
-}
+)
 
 class LeituraCancelada : RuntimeException("Leitura cancelada")
 
@@ -156,8 +151,8 @@ fun interface ExtratorAnexo {
 }
 
 /**
- * TXT e CSV, em UTF-8 ou Windows-1252. Byte nulo (UTF-16 ou binário) é recusado, pois esconderia
- * documentos do bloqueio D9. Os demais tipos ficam sem texto até haver extrator próprio.
+ * TXT e CSV, em UTF-8 ou Windows-1252. Byte nulo (UTF-16 ou binário) é recusado.
+ * Os demais tipos ficam sem texto até haver extrator próprio.
  */
 class ExtratorTextoSimples(private val bloco: Int = 8 * 1024) : ExtratorAnexo {
     override fun extrair(tipo: TipoAnexo, conteudo: InputStream, limite: Int, cancelamento: Cancelamento): String? {
@@ -190,7 +185,7 @@ private class Interrompido(val motivo: FalhaAnexo) : RuntimeException()
 private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
 /**
- * Anexos de um único atendimento (H9). Use uma instância por atendimento e não a descarte na troca de tela.
+ * Anexos de um único atendimento. Use uma instância por atendimento e não a descarte na troca de tela.
  * [processar] bloqueia a thread: chame fora da thread principal. Os demais métodos podem ser chamados enquanto isso.
  */
 class AnexosAtendimento(
@@ -212,11 +207,10 @@ class AnexosAtendimento(
     private val itens = LinkedHashMap<String, Anexo>()
     private val fontes = HashMap<String, FonteAnexo>()
     private val emCurso = HashMap<String, Cancelamento>()
-    private val autorizacoes = HashMap<String, String>()
 
     @Synchronized fun itens(): List<Anexo> = itens.values.toList()
 
-    @Synchronized fun item(id: String): Anexo = requireNotNull(itens[id]) { "Anexo de outro atendimento ou desconhecido" }
+    @Synchronized fun item(id: String): Anexo = requireNotNull(itens[id]) { "Anexo desconhecido" }
 
     private fun ocupados() = itens.values.count { it.estado !is EstadoAnexo.Falha && it.estado != EstadoAnexo.Removido }
 
@@ -363,53 +357,33 @@ class AnexosAtendimento(
         return novo
     }
 
-    /** Apaga a cópia privada, a autorização e a referência à origem. O arquivo original não é tocado. */
+    /** Apaga a cópia privada e a referência à origem. O arquivo original não é tocado. */
     @Synchronized fun remover(id: String) {
         val atual = item(id)
         if (atual.estado == EstadoAnexo.Removido) return
         emCurso[id]?.cancelar()
         atual.caminho?.let { armazenamento.apagar(it) }
-        autorizacoes.remove(id)
         fontes.remove(id)
         itens[id] = atual.copy(estado = EstadoAnexo.Removido, caminho = null, hash = null)
     }
 
     /**
-     * Autorização explícita do gerente (H8), dada sobre a prévia que ele revisou e para um destino.
-     * Recusa texto ausente ou bloqueado por D9. A mensagem de recusa não carrega o trecho.
-     */
-    @Synchronized fun autorizar(revisado: Anexo, destino: String) {
-        require(destino.isNotBlank()) { "Destino inválido" }
-        require(revisado.atendimentoId == atendimentoId) { "Anexo de outro atendimento" }
-        val atual = item(revisado.id)
-        val previa = atual.estado as? EstadoAnexo.PreviaPronta
-        require(previa != null && revisado.hash == atual.hash) { "Revise a prévia atual do anexo" }
-        val texto = previa.texto
-        require(!texto.isNullOrBlank()) { "Anexo sem texto para enviar" }
-        protegido(texto) { autorizacoes[atual.id] = destino }
-    }
-
-    /**
-     * Única saída para a IA. Todos os [ids] precisam estar autorizados para [destino], senão nada sai.
-     * Entrega só os textos, sem nome nem caminho, e a autorização vale para uma chamada.
+     * Única saída para a IA. Todos os [ids] precisam ter texto extraído, senão nada sai.
+     * Entrega só os textos, sem nome nem caminho.
      */
     fun <T> enviar(
         ids: List<String>,
-        destino: String,
         cancelamento: Cancelamento = Cancelamento(),
         transporte: (List<String>) -> T
     ): T {
         val textos = synchronized(this) {
             cancelamento.verificar()
             require(ids.isNotEmpty() && ids.distinct().size == ids.size) { "Seleção inválida" }
-            val textos = ids.map { id ->
-                val previa = item(id).estado as? EstadoAnexo.PreviaPronta
-                require(previa != null && autorizacoes[id] == destino) { "Anexo sem revisão e autorização para o destino" }
-                previa.texto!!
+            ids.map { id ->
+                val texto = (item(id).estado as? EstadoAnexo.PreviaPronta)?.texto
+                require(!texto.isNullOrBlank()) { "Anexo sem texto para enviar" }
+                texto
             }
-            // Revalida o conjunto: trechos de anexos diferentes podem formar um documento.
-            protegido(textos.joinToString("\n")) { ids.forEach { autorizacoes.remove(it) } }
-            textos
         }
         cancelamento.verificar()
         return transporte(textos)

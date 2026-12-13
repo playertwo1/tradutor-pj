@@ -14,7 +14,6 @@ class RegrasPessoaisTest {
         val estado = EstadoRegras().memorizar(lance, consorcio)
         assertTrue(estado.textoParaPedido("Consórcio").contains(lance))
         assertEquals("", estado.textoParaPedido("Capital de giro"))
-        assertFalse(bloqueado(estado.textoParaPedido("Consórcio")))
     }
 
     @Test fun tresEscoposDistintos() {
@@ -111,20 +110,6 @@ class RegrasPessoaisTest {
             "cite sempre a fonte e a data",
             "use frases curtas"
         )) assertNull(texto, impedimentoDaRegra(texto))
-    }
-
-    @Test fun naoGuardaNomeDeCliente() {
-        val nomes = listOf("Padaria Horizonte Fictícia", "João dos Testes")
-        for (texto in listOf("para a padaria horizonte, use prazo longo", "Joao prefere gráfico"))
-            assertEquals(texto, Impedimento.DADO_DO_CLIENTE, impedimentoDaRegra(texto, nomes))
-        assertNull(impedimentoDaRegra("compare os prazos dos cenários", nomes))
-        assertThrows(IllegalArgumentException::class.java) {
-            EstadoRegras().memorizar("Horizonte gosta de tabela", Destino.global, nomes)
-        }
-        assertTrue(EstadoRegras().registrarCorrecao("Horizonte gosta de tabela", "Consórcio", nomes).correcoes.isEmpty())
-        // Nome cadastrado depois da regra: ela não entra no pedido desse atendimento.
-        val antiga = EstadoRegras().memorizar("Horizonte gosta de tabela", Destino.global)
-        assertEquals("", antiga.textoParaPedido("Consórcio", identidades = nomes))
     }
 
     @Test fun limitesDeTextoEDestino() {

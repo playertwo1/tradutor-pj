@@ -35,7 +35,6 @@ Todos os elementos interativos respeitam área mínima clicável de **48 × 48 d
   - Taxa adm. / Juros: `"16,0 por cento"` / `"1,45 por cento ao mês"`.
 - **Alternadores e abas (`role="tab"` / `role="switch"`)**: anunciar estado selecionado (`aria-selected="true/false"`, `aria-checked="true/false"`).
 - **Chips de categoria (`02`)**: ao filtrar, anunciar em `liveRegion` (`POLITE`) a contagem visível: `"Mostrando 2 explicadores de Crédito PJ"`.
-- **Validação de CPF/CNPJ (`03`)**: selo `"Dado sensível detectado"` dentro de região `aria-live="polite"` anuncia imediatamente ao usuário que há dado bloqueado.
 - **Progresso (`04`)**: barra com `role="progressbar"`, `aria-valuenow` (`34`, `72`, `100`) e título atualizado para `"Rascunho pronto!"`.
 
 ### Gráficos com valores falados

@@ -128,11 +128,10 @@ fun retomar(salva: Retomada, aprovadas: Map<String, Boolean>): Retomada {
 fun voltarSemCopia(atual: Retomada, retomarErro: Boolean, temAjuste: Boolean): Retomada {
     val destino = when (atual.tela) {
         "Conectando" -> if (retomarErro) "Erro" else TELA_BOAS_VINDAS
-        "Confira antes de gerar", "Pedido bloqueado" ->
+        "Confira antes de gerar" ->
             if (atual.origem == TELA_INICIO) TELA_INICIO else "Novo explicador"
         "Gerando", "Erro" -> if (temAjuste) "Ajustar pedido" else "Confira antes de gerar"
         "Apresentar", "Compartilhar com o cliente", "Ajustar pedido" -> "Revisar"
-        "O que vai para a IA" -> TELA_AJUSTES
         "Novo explicador", "Detalhe", "Revisar" ->
             if (atual.origem in ABAS_PRINCIPAIS) atual.origem else TELA_BIBLIOTECA
         else -> if (atual.tela in ABAS_PRINCIPAIS) atual.tela else TELA_BIBLIOTECA

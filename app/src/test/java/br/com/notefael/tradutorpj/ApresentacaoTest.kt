@@ -162,12 +162,4 @@ class ApresentacaoTest {
             assertEquals(55.0, JSONObject(conservarControles(estado, passo)).getDouble("lance"), 0.0)
         }
     }
-
-    @Test fun notificacaoDeSaidaNaoExpoeAtendimentoAnterior() {
-        val cliente = "Padaria Aurora Ltda"
-        val aviso = notificacaoAoSair(cliente)
-        assertEquals("", aviso)
-        assertFalse(notificacaoExpoeAtendimento(aviso, cliente))
-        assertTrue(notificacaoExpoeAtendimento("Atendimento Padaria Aurora Ltda", cliente))
-    }
 }

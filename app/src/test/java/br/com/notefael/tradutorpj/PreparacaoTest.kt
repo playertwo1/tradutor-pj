@@ -95,10 +95,4 @@ class PreparacaoTest {
         assertTrue(impedimentosDoMaterial(m, f.copy(aprovada = false), m.html).isNotEmpty())
         assertTrue(impedimentosDoMaterial(m, f.copy(versao = 3), m.html).isNotEmpty())
     }
-
-    @Test fun outroClienteBloqueia() {
-        val f = ficha(dados().put("risco", "Mesmo caso da Oficina Fictícia"))
-        val m = prepararHtml(f, selecao(f), VersaoMaterial.COMPLETA)
-        assertEquals(listOf("O material cita outro cliente."), impedimentosDoMaterial(m, f, m.html, listOf("Oficina Ficticia", "Padaria Exemplo")))
-    }
 }
