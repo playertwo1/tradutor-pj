@@ -741,6 +741,17 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
       var dadosEstaveis by remember(f.id){mutableStateOf(f.dados)}
       var falhaLeitor by remember(f.id){mutableStateOf("")}
       var reabertura by remember(f.id){mutableIntStateOf(0)}
+      val temExploracao=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
+      var modoExportacao by remember(f.id,tela){mutableStateOf(if(temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO)}
+      var erroCompartilhar by remember(f.id,tela){mutableStateOf("")}
+      DisposableEffect(f.id,tela){
+       onDispose{
+        val exploracaoPreservada=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
+        if(tela=="Compartilhar com o cliente"&&exploracaoPreservada&&modoExportacao==ModoExportacao.APROVADO){
+         web?.aplicarEstado(conservarControles(sessaoControles,PassoApresentacao.APRESENTAR))
+        }
+       }
+      }
       key(f.id,f.aprovada){
         if(historicoAberto){
          HistoricoPainel(linhasHistorico,escolhasHistorico,diferencasHistorico,vistaHistorico,corRascunho,{historicoAberto=false;revisaoId="";vistaHistorico=null},{id->
@@ -784,11 +795,16 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
               val aoVivo=(tela=="Apresentar"||tela=="Compartilhar com o cliente")&&f.aprovada
               if(aoVivo){
                if(!leitor.aplicacaoEmCurso){
-                val gravada=versaoGravada(f.dadosDoLeitor())
-                val explorado=estadoDeExploracao(gravada,dados)
-                if(explorado!=null&&(sessaoFicha!=f.id||!webViewJsonEquivalente(explorado,sessaoControles))){
-                 sessaoFicha=f.id
-                 sessaoControles=conservarControles(explorado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+                val transicao=avaliarSnapshotAoVivo(tela,f.aprovada,modoExportacao,dados,f.dadosDoLeitor())
+                if(transicao.atualizarSessao&&transicao.sessaoControles!=null){
+                 val novo=transicao.sessaoControles
+                 if(sessaoFicha!=f.id||!webViewJsonEquivalente(novo,sessaoControles)){
+                  sessaoFicha=f.id
+                  sessaoControles=novo
+                 }
+                 if(modoExportacao!=transicao.modoExportacao){
+                  modoExportacao=transicao.modoExportacao
+                 }
                 }
                }
               }else if(!deixouFicha()){
@@ -812,7 +828,8 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
            falhaLeitor=motivo
           })
           val estado=sessaoControles
-          if((tela=="Apresentar"||tela=="Compartilhar com o cliente")&&sessaoFicha==f.id&&estado.isNotBlank()&&!webViewJsonEquivalente(estado,f.dadosDoLeitor())){
+          val aplicarAoAbrir=tela=="Apresentar"||(tela=="Compartilhar com o cliente"&&modoExportacao==ModoExportacao.EXPLORACAO)
+          if(aplicarAoAbrir&&sessaoFicha==f.id&&estado.isNotBlank()&&!webViewJsonEquivalente(estado,f.dadosDoLeitor())){
            leitor.aplicarEstado(conservarControles(estado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
           }
          }},modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),onReset=null,onRelease={leitor->
@@ -820,9 +837,6 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
          })
         }
       }
-       val temExploracao=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
-       var modoExportacao by remember(f.id,tela,temExploracao){mutableStateOf(if(temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO)}
-       var erroCompartilhar by remember(f.id,tela){mutableStateOf("")}
        val restaurarAprovados:()->Unit={
         val original=restaurarValores(f.dadosDoLeitor())
         sessaoFicha=f.id

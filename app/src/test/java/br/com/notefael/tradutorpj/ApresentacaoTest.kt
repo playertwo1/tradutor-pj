@@ -164,4 +164,107 @@ class ApresentacaoTest {
             assertEquals(55.0, JSONObject(conservarControles(estado, passo)).getDouble("lance"), 0.0)
         }
     }
+
+    @Test fun previaAprovadaIgnoraSnapshotsRepetidosEPreservaExploracao() {
+        val aprovado = consorcio().toString()
+        val explorado = explorar(aprovado, mapOf("lance" to 55.0))
+        var sessaoControles = explorado
+        var modoExportacao = ModoExportacao.APROVADO
+
+        repeat(6) {
+            val transicao = avaliarSnapshotAoVivo(
+                tela = "Compartilhar com o cliente",
+                aprovada = true,
+                modoExportacao = modoExportacao,
+                capturado = aprovado,
+                aprovado = aprovado,
+            )
+            assertFalse(transicao.atualizarSessao)
+            assertNull(transicao.sessaoControles)
+            assertEquals(ModoExportacao.APROVADO, transicao.modoExportacao)
+            if (transicao.atualizarSessao && transicao.sessaoControles != null) {
+                sessaoControles = transicao.sessaoControles
+                modoExportacao = transicao.modoExportacao
+            }
+        }
+
+        assertEquals(explorado, sessaoControles)
+        assertFalse(webViewJsonEquivalente(sessaoControles, aprovado))
+        assertEquals(55.0, JSONObject(sessaoControles).getDouble("lance"), 0.0)
+    }
+
+    @Test fun alternarEntreAprovadoEExploracaoMantemValoresExatos() {
+        val aprovado = consorcio().toString()
+        val explorado = explorar(aprovado, mapOf("valor" to 240_000.0, "lance" to 42.0))
+        var sessaoControles = explorado
+        var modoExportacao = ModoExportacao.EXPLORACAO
+
+        // Troca para Valores aprovados e recebe snapshots da WebView com valores aprovados
+        modoExportacao = ModoExportacao.APROVADO
+        repeat(3) {
+            val t = avaliarSnapshotAoVivo("Compartilhar com o cliente", true, modoExportacao, aprovado, aprovado)
+            assertFalse(t.atualizarSessao)
+            assertEquals(ModoExportacao.APROVADO, t.modoExportacao)
+        }
+        assertEquals(explorado, sessaoControles)
+
+        // Volta para Exploração atual e recebe snapshot da WebView com os valores explorados reaplicados
+        modoExportacao = ModoExportacao.EXPLORACAO
+        val retorno = avaliarSnapshotAoVivo("Compartilhar com o cliente", true, modoExportacao, sessaoControles, aprovado)
+        assertTrue(retorno.atualizarSessao)
+        assertEquals(ModoExportacao.EXPLORACAO, retorno.modoExportacao)
+        assertTrue(webViewJsonEquivalente(explorado, retorno.sessaoControles!!))
+        assertEquals(240_000.0, JSONObject(retorno.sessaoControles).getDouble("valor"), 0.0)
+        assertEquals(42.0, JSONObject(retorno.sessaoControles).getDouble("lance"), 0.0)
+    }
+
+    @Test fun editarSliderNaPreviaAprovadaAtualizaSessaoEVoltaParaExploracao() {
+        val aprovado = consorcio().toString()
+        val editado = JSONObject(aprovado).put("lance", 140.0).toString()
+
+        val transicao = avaliarSnapshotAoVivo(
+            tela = "Compartilhar com o cliente",
+            aprovada = true,
+            modoExportacao = ModoExportacao.APROVADO,
+            capturado = editado,
+            aprovado = aprovado,
+        )
+
+        assertTrue(transicao.atualizarSessao)
+        assertEquals(ModoExportacao.EXPLORACAO, transicao.modoExportacao)
+        assertEquals(100.0, JSONObject(transicao.sessaoControles!!).getDouble("lance"), 0.0)
+        assertEquals(aprovado, versaoGravada(aprovado))
+
+        // Fórmula adulterada na prévia aprovada continua sendo recusada
+        val adulterado = JSONObject(aprovado).put("formula", "formula nao aprovada").put("lance", 35.0).toString()
+        val recusado = avaliarSnapshotAoVivo("Compartilhar com o cliente", true, ModoExportacao.APROVADO, adulterado, aprovado)
+        assertFalse(recusado.atualizarSessao)
+        assertNull(recusado.sessaoControles)
+        assertEquals(ModoExportacao.APROVADO, recusado.modoExportacao)
+    }
+
+    @Test fun restauracaoExplicitaERotasForaDoAoVivoRespeitamLimites() {
+        val aprovado = consorcio().toString()
+        val explorado = explorar(aprovado, mapOf("lance" to 50.0))
+
+        // Restaurar explicitamente volta aos valores aprovados e encerra a exploração
+        val restaurado = restaurarValores(aprovado)
+        assertTrue(webViewJsonEquivalente(restaurado, aprovado))
+        assertEquals("Cenário: valores aprovados", cenarioAtual(restaurado, aprovado))
+
+        // Rascunho ou rota fora de apresentação/compartilhamento não atualiza sessão ao vivo
+        val emRevisar = avaliarSnapshotAoVivo("Revisar", true, ModoExportacao.EXPLORACAO, explorado, aprovado)
+        assertFalse(emRevisar.atualizarSessao)
+        assertNull(emRevisar.sessaoControles)
+
+        val rascunho = avaliarSnapshotAoVivo("Compartilhar com o cliente", false, ModoExportacao.APROVADO, explorado, aprovado)
+        assertFalse(rascunho.atualizarSessao)
+        assertNull(rascunho.sessaoControles)
+
+        // Na tela Apresentar, snapshots continuam atualizando a exploração normalmente
+        val emApresentar = avaliarSnapshotAoVivo("Apresentar", true, ModoExportacao.APROVADO, explorado, aprovado)
+        assertTrue(emApresentar.atualizarSessao)
+        assertEquals(ModoExportacao.EXPLORACAO, emApresentar.modoExportacao)
+        assertTrue(webViewJsonEquivalente(explorado, emApresentar.sessaoControles!!))
+    }
 }
