@@ -2,8 +2,13 @@ package br.com.notefael.tradutorpj
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.RobolectricTestRunner
+import javax.crypto.spec.SecretKeySpec
 
-/** Tokens e hora fictícios. Sem login, rede ou Keystore: o armazenamento é um mapa em memória. */
+/** Tokens e hora fictícios; renovação usa transporte simulado e Cofre com chave AES descartável. */
+@RunWith(RobolectricTestRunner::class)
 class SessoesTest {
     private class ArmazenamentoFalso : ArmazenamentoSessao {
         val valores = HashMap<String, String>()
@@ -205,5 +210,106 @@ class SessoesTest {
         val t = sessoes.iniciar(Servico.GEMINI)
         textos += falhou { sessoes.concluir(Servico.GEMINI, t, segredo, relogio) }?.message.orEmpty()
         textos.forEach { assertFalse(it, it.contains(segredo)) }
+    }
+
+    @Test
+    fun refreshTokenDisponivelMesmoComSessaoExpirada() {
+        entrarComRefresh(Servico.CHATGPT, "tok-expirado", "refresh-ficticio")
+        relogio = validade
+        assertEquals(Estado.Expirada, sessoes.estado(Servico.CHATGPT))
+        assertEquals("refresh-ficticio", sessoes.refreshTokenParaUso(Servico.CHATGPT))
+    }
+
+    @Test
+    fun trocaDeContaSemRefreshRemoveRefreshAnterior() {
+        entrarComRefresh(Servico.CHATGPT, "tok-a", "refresh-a")
+        entrar(Servico.CHATGPT, "tok-b")
+        assertNull(sessoes.refreshTokenParaUso(Servico.CHATGPT))
+        assertNull(armazenamento.ler("ChatGPT.renova"))
+    }
+
+    @Test
+    fun aplicarRenovacaoRotacionaOuPreservaRefreshToken() {
+        entrarComRefresh(Servico.CHATGPT, "tok-a", "refresh-a")
+        assertTrue(sessoes.aplicarRenovacao(Servico.CHATGPT, "tok-b", validade + 100, "refresh-b"))
+        assertEquals("tok-b", sessoes.tokenParaUso(Servico.CHATGPT))
+        assertEquals("refresh-b", sessoes.refreshTokenParaUso(Servico.CHATGPT))
+        assertTrue(sessoes.aplicarRenovacao(Servico.CHATGPT, "tok-c", validade + 200))
+        assertEquals("refresh-b", sessoes.refreshTokenParaUso(Servico.CHATGPT))
+    }
+
+    @Test
+    fun desconectarRevogarERecusarLimpamRefreshToken() {
+        entrarComRefresh(Servico.CHATGPT, "tok-a", "refresh-a")
+        sessoes.desconectar(Servico.CHATGPT)
+        assertNull(armazenamento.ler("ChatGPT.renova"))
+
+        entrarComRefresh(Servico.CHATGPT, "tok-b", "refresh-b")
+        sessoes.revogar(Servico.CHATGPT)
+        assertNull(armazenamento.ler("ChatGPT.renova"))
+
+        entrarComRefresh(Servico.CHATGPT, "tok-c", "refresh-c")
+        val tentativa = sessoes.iniciar(Servico.CHATGPT)
+        assertTrue(sessoes.recusar(Servico.CHATGPT, tentativa))
+        assertNull(armazenamento.ler("ChatGPT.renova"))
+    }
+
+    @Test
+    fun renovarCodexCodificaRefreshEPreservaRotacaoAusente() {
+        var urlRecebida = ""
+        var corpoRecebido = ""
+        val credencial = renovarCodex("refresh + / ficticio", 500L) { url, corpo ->
+            urlRecebida = url
+            corpoRecebido = corpo
+            """{"access_token":"access-novo","expires_in":60}"""
+        }
+        assertEquals("https://auth.openai.com/oauth/token", urlRecebida)
+        assertTrue(corpoRecebido.startsWith("grant_type=refresh_token&client_id=app_EMoamEEZ73f0CkXaXp7hrann&"))
+        assertTrue(corpoRecebido.contains("refresh_token=${java.net.URLEncoder.encode("refresh + / ficticio", "UTF-8")}"))
+        assertEquals("access-novo", credencial.token)
+        assertEquals(60_500L, credencial.validade)
+        assertEquals("refresh + / ficticio", credencial.refreshToken)
+    }
+
+    @Test
+    fun obterOuRenovarTokenAtualizaSessaoExpirada() {
+        val cofre = cofreDeTeste()
+        val futuro = System.currentTimeMillis() + 60_000
+        cofre.guardar("ChatGPT", "access-expirado")
+        cofre.guardar("ChatGPT.expira", "1")
+        cofre.guardar("ChatGPT.renova", "refresh-ficticio")
+        var usado = ""
+        val token = obterOuRenovarToken(GPT, cofre) { refresh ->
+            usado = refresh
+            Credencial("access-renovado", futuro, "refresh-rotacionado")
+        }
+        assertEquals("refresh-ficticio", usado)
+        assertEquals("access-renovado", token)
+        assertEquals("refresh-rotacionado", cofre.ler("ChatGPT.renova"))
+    }
+
+    @Test
+    fun falhaDeRefresh400RevogaSessao() {
+        val cofre = cofreDeTeste()
+        cofre.guardar("ChatGPT", "access-expirado")
+        cofre.guardar("ChatGPT.expira", "1")
+        cofre.guardar("ChatGPT.renova", "refresh-recusado")
+        val erro = falhou { obterOuRenovarToken(GPT, cofre) { throw Falha(400) } }
+        assertTrue(erro is Falha)
+        assertEquals(401, (erro as Falha).codigo)
+        assertEquals(Estado.Recusada, cofre.sessoes.estado(Servico.CHATGPT))
+        assertNull(cofre.ler("ChatGPT.renova"))
+    }
+
+    private fun entrarComRefresh(servico: Servico, token: String, refresh: String) {
+        val tentativa = sessoes.iniciar(servico)
+        assertTrue(sessoes.concluir(servico, tentativa, token, validade, refresh))
+    }
+
+    private fun cofreDeTeste(): Cofre {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.getSharedPreferences("sessao", 0).edit().clear().commit()
+        val chave = SecretKeySpec(ByteArray(32) { 7 }, "AES")
+        return Cofre(ctx, { chave }, {})
     }
 }

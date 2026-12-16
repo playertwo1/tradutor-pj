@@ -37,10 +37,15 @@ import java.text.*
 import org.json.JSONObject
 
 class MainActivity:ComponentActivity(){
- override fun onCreate(state:Bundle?){
-  super.onCreate(state)
+ override fun onCreate(savedInstanceState:Bundle?){
+  super.onCreate(savedInstanceState)
+  OAuthDoProcesso.vincular(this)
   enableEdgeToEdge()
   setContent { Aplicativo() }
+ }
+ override fun onNewIntent(intent:Intent){
+  super.onNewIntent(intent)
+  OAuthDoProcesso.encaminharIntent(intent)
  }
 }
 @Composable fun Botao(t:String,acao:()->Unit){
@@ -172,8 +177,8 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   acesso?.let{cofre.sessoes.cancelar(it.first,it.second)}
   acesso=null
  }
- fun entrar(nome:String,token:String,validade:Long,id:Long){
-  if(!cofre.sessoes.concluir(servico(nome),id,token,validade))return
+ fun entrar(nome:String,token:String,validade:Long,id:Long,refreshToken:String?=null){
+  if(!cofre.sessoes.concluir(servico(nome),id,token,validade,refreshToken))return
   acesso=null
   prov=nome;preferir("ia",nome);conectado=true;navegou=true;tela=if(retomar)"Confira antes de gerar" else TELA_INICIO;retomar=false
  }
@@ -251,6 +256,21 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  val consentir=rememberLauncherForActivityResult(StartIntentSenderForResult()){r->
   runCatching{google(auth.getAuthorizationResultFromIntent(r.data).accessToken)}.onFailure{falhou()}
  }
+ LaunchedEffect(acesso){
+  val tentativaGpt=acesso?.takeIf{it.first==Servico.CHATGPT}?.second?:return@LaunchedEffect
+  OAuthDoProcesso.fluxoPkce.estadoAuth.collect{estado->
+   if(estado.etapa==FluxoPkceOAuth.EstadoFluxoPkce.Etapa.CONCLUIDO){
+    val t=estado.token
+    OAuthDoProcesso.fluxoPkce.limparEstado()
+    if(t!=null){
+     val validade=System.currentTimeMillis()+(t.expiresIn?:3600L)*1000L
+     entrar(GPT,t.accessToken,validade,tentativaGpt,t.refreshToken)
+    }else{
+     falhou(if(estado.acessoRecusado)LoginRecusado() else null)
+    }
+   }
+  }
+ }
  fun login(nome:String){
   if(!loginRealLiberado()){avisoCurto("Login real suspenso. Início e a biblioteca seguem offline.");navegou=true;if(tela !in ABAS_PRINCIPAIS)tela=TELA_INICIO;return}
   if(desligado(nome)){avisoCurto("$nome desativado após recusa de acesso.");return}
@@ -262,9 +282,9 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   if(nome==GPT)trabalho=scope.launch{
    try{
     val token=withContext(Dispatchers.IO){loginCodex{uri->runOnUiThread{
-     runCatching{startActivity(Intent(Intent.ACTION_VIEW,uri))}.onFailure{falhou()}
+     runCatching{abrirUrlOAuthNoNavegador(ctx,uri)}.onFailure{falhou()}
     }}}
-    entrar(GPT,token.token,token.validade,id)
+    entrar(GPT,token.token,token.validade,id,token.refreshToken)
    }catch(e:Exception){if(isActive)falhou(e)}
   } else {
    val req=AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("email"),Scope("https://www.googleapis.com/auth/generative-language"))).build()

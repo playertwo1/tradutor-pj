@@ -15,7 +15,7 @@ const val GPT="ChatGPT"
 const val GEM="Gemini"
 class Falha(val codigo:Int,val corpo:String=""):Exception()
 fun servico(nome:String) = Servico.entries.single { it.chave == nome }
-class Credencial(val token:String, val validade:Long)
+class Credencial(val token:String, val validade:Long, val refreshToken:String?=null)
 private fun chaveDoKeystore():SecretKey{
  val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
  return ks.getKey("sessao",null) as SecretKey? ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run{
@@ -107,27 +107,65 @@ private fun aceitarRetorno(servidor:ServerSocket,estado:String,esperaMs:Long):St
   }
  }
 }
+internal const val CLIENTE_OAUTH_CODEX="app_EMoamEEZ73f0CkXaXp7hrann"
+internal const val ENDPOINT_AUTORIZACAO_OPENAI="https://auth.openai.com/oauth/authorize"
+internal const val ENDPOINT_TOKEN_OPENAI="https://auth.openai.com/oauth/token"
+internal val ESCOPOS_OAUTH_CODEX=listOf("openid","profile","email","offline_access")
 suspend fun loginCodex(abrir:(Uri)->Unit):Credencial{
- fun base(bytes:ByteArray)=Base64.encodeToString(bytes,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
- fun aleatorio()=base(ByteArray(32).also{SecureRandom().nextBytes(it)})
- val prova=aleatorio()
- val estado=aleatorio()
- val desafio=base(MessageDigest.getInstance("SHA-256").digest(prova.toByteArray()))
- val cliente="app_EMoamEEZ73f0CkXaXp7hrann"
+ val pkce=PkceUtil()
+ val prova=pkce.gerarVerificador()
+ val estado=pkce.gerarEstado()
+ val desafio=pkce.criarDesafio(prova,PkceUtil.MetodoDesafio.S256)
  val volta="http://localhost:1455/auth/callback"
+ val servicoOAuth=ServicoOAuthHttp(CLIENTE_OAUTH_CODEX,ENDPOINT_TOKEN_OPENAI)
  ServerSocket(1455,1,InetAddress.getByName("127.0.0.1")).use{ servidor->
-  abrir(Uri.parse("https://auth.openai.com/oauth/authorize").buildUpon()
-   .appendQueryParameter("client_id",cliente).appendQueryParameter("redirect_uri",volta)
-   .appendQueryParameter("response_type","code").appendQueryParameter("scope","openid profile email offline_access")
-   .appendQueryParameter("code_challenge",desafio).appendQueryParameter("code_challenge_method","S256")
+  abrir(Uri.parse(ENDPOINT_AUTORIZACAO_OPENAI).buildUpon()
+   .appendQueryParameter("client_id",CLIENTE_OAUTH_CODEX).appendQueryParameter("redirect_uri",volta)
+   .appendQueryParameter("response_type","code").appendQueryParameter("scope",ESCOPOS_OAUTH_CODEX.joinToString(" "))
+   .appendQueryParameter("code_challenge",desafio).appendQueryParameter("code_challenge_method",PkceUtil.MetodoDesafio.S256.valor)
    .appendQueryParameter("state",estado).appendQueryParameter("codex_cli_simplified_flow","true").build())
   val codigo=esperarRetorno(servidor,estado)
-  val resposta=http("https://auth.openai.com/oauth/token",body="grant_type=authorization_code&code="+Uri.encode(codigo)+"&redirect_uri="+Uri.encode(volta)+"&client_id=$cliente&code_verifier=$prova",form=true)
-  val dados=JSONObject(resposta)
-  val segundos=dados.getLong("expires_in")
-  require(segundos in 1..31536000)
-  return Credencial(dados.getString("access_token"),System.currentTimeMillis()+segundos*1000L)
+  val resposta=try{servicoOAuth.trocarCodigo(codigo,prova,volta)}catch(e:ExcecaoOAuth){throw (e.cause as? Falha)?:e}
+  val segundos=requireNotNull(resposta.expiresIn){"expires_in ausente"}
+  return Credencial(resposta.accessToken,System.currentTimeMillis()+segundos*1000L,resposta.refreshToken)
  }
+}
+internal fun renovarCodex(
+ refreshToken:String,
+ agoraMs:Long=System.currentTimeMillis(),
+ transporteForm:(url:String,body:String)->String={u,b->http(u,body=b,form=true)}
+):Credencial{
+ val servicoOAuth=ServicoOAuthHttp(CLIENTE_OAUTH_CODEX,ENDPOINT_TOKEN_OPENAI,transporteForm)
+ val resposta=try{
+  kotlinx.coroutines.runBlocking{servicoOAuth.renovarToken(refreshToken)}
+ }catch(e:ExcecaoOAuth){
+  throw (e.cause as? Falha)?:e
+ }
+ val segundos=requireNotNull(resposta.expiresIn){"expires_in ausente"}
+ return Credencial(resposta.accessToken,agoraMs+segundos*1000L,resposta.refreshToken?:refreshToken)
+}
+internal fun obterOuRenovarToken(
+ provedor:String,
+ cofre:Cofre,
+ renovar:(String)->Credencial={renovarCodex(it)}
+):String{
+ val srv=servico(provedor)
+ cofre.sessoes.tokenParaUso(srv)?.let{return it}
+ if(provedor==GPT){
+  val refresh=cofre.sessoes.refreshTokenParaUso(srv)
+  if(refresh!=null){
+   val credencial=try{renovar(refresh)}catch(e:Falha){
+    if(e.codigo==400||e.codigo==401){cofre.sessoes.revogar(srv);throw Falha(401)}
+    throw e
+   }catch(e:ExcecaoOAuth){
+    if(e.statusHttp==400||e.statusHttp==401||e.erro.codigo=="invalid_grant"){cofre.sessoes.revogar(srv);throw Falha(401)}
+    throw e
+   }
+   cofre.sessoes.aplicarRenovacao(srv,credencial.token,credencial.validade,credencial.refreshToken)
+   return cofre.sessoes.tokenParaUso(srv)?:throw Falha(401)
+  }
+ }
+ throw Falha(401)
 }
 fun verificarGoogle(token:String){
  val email=JSONObject(http("https://www.googleapis.com/oauth2/v2/userinfo",token)).getString("email")
@@ -150,7 +188,7 @@ object Gemini:Ia{
  }
 }
 fun gerar(pedido:String,provedor:String,cofre:Cofre,produto:String,opcoes:Opcoes=Opcoes()):String{
- val token=cofre.sessoes.tokenParaUso(servico(provedor))?:throw Falha(401)
+ val token=obterOuRenovarToken(provedor,cofre)
  if(provedor==GEM)verificarGoogle(token)
  return solicitar(pedido,produto,token,if(provedor==GPT)Chat else Gemini,opcoes){indicesOficiais(produto,pedido)}
 }

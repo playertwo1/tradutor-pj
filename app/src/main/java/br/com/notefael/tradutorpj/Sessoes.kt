@@ -78,7 +78,8 @@ class Sessoes(
 
     /** Conclui o login e troca a conta do provedor. A conta anterior deste provedor é substituída. */
     @Synchronized
-    fun concluir(servico: Servico, tentativa: Long, token: String, expiraEm: Long): Boolean {
+    @JvmOverloads
+    fun concluir(servico: Servico, tentativa: Long, token: String, expiraEm: Long, refreshToken: String? = null): Boolean {
         if (tentativas[servico] != tentativa) return false
         require(token.isNotBlank()) { "Token vazio" }
         require(expiraEm > agora()) { "Validade já passou" }
@@ -86,7 +87,30 @@ class Sessoes(
         armazenamento.sair(validade(servico))
         armazenamento.guardar(servico.chave, token)
         armazenamento.guardar(validade(servico), expiraEm.toString())
+        if (refreshToken.isNullOrBlank()) armazenamento.sair(renovacao(servico))
+        else armazenamento.guardar(renovacao(servico), refreshToken)
         tentativas.remove(servico)
+        return true
+    }
+
+    /** Refresh token disponível mesmo quando o access token expirou. */
+    @Synchronized
+    fun refreshTokenParaUso(servico: Servico): String? {
+        if (servico in recusadas || armazenamento.ler(servico.chave) == null) return null
+        return armazenamento.ler(renovacao(servico))?.takeIf { it.isNotBlank() }
+    }
+
+    /** Aplica a nova credencial sem perder o refresh token quando o provedor não o rotaciona. */
+    @Synchronized
+    @JvmOverloads
+    fun aplicarRenovacao(servico: Servico, novoToken: String, novoExpiraEm: Long, novoRefreshToken: String? = null): Boolean {
+        if (servico in recusadas || refreshTokenParaUso(servico) == null) return false
+        require(novoToken.isNotBlank()) { "Token vazio" }
+        require(novoExpiraEm > agora()) { "Validade já passou" }
+        armazenamento.sair(validade(servico))
+        armazenamento.guardar(servico.chave, novoToken)
+        armazenamento.guardar(validade(servico), novoExpiraEm.toString())
+        if (!novoRefreshToken.isNullOrBlank()) armazenamento.guardar(renovacao(servico), novoRefreshToken)
         return true
     }
 
@@ -132,7 +156,9 @@ class Sessoes(
     private fun limpar(servico: Servico) {
         armazenamento.sair(servico.chave)
         armazenamento.sair(validade(servico))
+        armazenamento.sair(renovacao(servico))
     }
 
     private fun validade(servico: Servico) = "${servico.chave}.expira"
+    private fun renovacao(servico: Servico) = "${servico.chave}.renova"
 }
