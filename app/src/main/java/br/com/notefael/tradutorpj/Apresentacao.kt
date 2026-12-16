@@ -25,6 +25,12 @@ data class LimiteControle(val min: Double, val max: Double)
 
 data class QuadroAoVivo(val grafico: String, val totais: String, val memoria: String, val cenario: String)
 
+data class TransicaoSnapshot(
+    val atualizarSessao: Boolean,
+    val sessaoControles: String?,
+    val modoExportacao: ModoExportacao,
+)
+
 private val CHAVES_SLIDER = listOf("valor", "prazo", "taxa", "reserva", "lance")
 private val CHAVES_CENARIO = listOf("valor", "prazo", "taxa", "formula", "calculo")
 
@@ -139,6 +145,57 @@ fun estadoDeExploracao(aprovado: String, capturado: String): String? {
 
 /** Volta ao JSON aprovado. */
 fun restaurarValores(aprovado: String): String = aprovado
+
+/**
+ * Decide se um snapshot da WebView atualiza a sessão de exploração e o modo de exportação.
+ * Na prévia de valores aprovados da tela de compartilhamento, snapshots equivalentes ao aprovado
+ * são ignorados para preservar a exploração viva.
+ */
+fun avaliarSnapshotAoVivo(
+    tela: String,
+    aprovada: Boolean,
+    modoExportacao: ModoExportacao,
+    capturado: String,
+    aprovado: String,
+): TransicaoSnapshot {
+    val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && aprovada
+    if (!aoVivo) {
+        return TransicaoSnapshot(
+            atualizarSessao = false,
+            sessaoControles = null,
+            modoExportacao = modoExportacao,
+        )
+    }
+    val gravada = versaoGravada(aprovado)
+    val explorado = estadoDeExploracao(gravada, capturado)
+        ?: return TransicaoSnapshot(
+            atualizarSessao = false,
+            sessaoControles = null,
+            modoExportacao = modoExportacao,
+        )
+    val igualAoAprovado = webViewJsonEquivalente(explorado, gravada)
+    if (tela == "Compartilhar com o cliente" && modoExportacao == ModoExportacao.APROVADO) {
+        if (igualAoAprovado) {
+            return TransicaoSnapshot(
+                atualizarSessao = false,
+                sessaoControles = null,
+                modoExportacao = ModoExportacao.APROVADO,
+            )
+        }
+        return TransicaoSnapshot(
+            atualizarSessao = true,
+            sessaoControles = conservarControles(explorado, PassoApresentacao.ABRIR_PREVIA),
+            modoExportacao = ModoExportacao.EXPLORACAO,
+        )
+    }
+    val passo = if (tela == "Apresentar") PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA
+    val proximoModo = if (igualAoAprovado) ModoExportacao.APROVADO else ModoExportacao.EXPLORACAO
+    return TransicaoSnapshot(
+        atualizarSessao = true,
+        sessaoControles = conservarControles(explorado, passo),
+        modoExportacao = proximoModo,
+    )
+}
 
 private fun controlesIguais(atual: JSONObject, origem: JSONObject): Boolean {
     if (CHAVES_SLIDER.any { atual.optDouble(it, 0.0) != origem.optDouble(it, 0.0) }) return false

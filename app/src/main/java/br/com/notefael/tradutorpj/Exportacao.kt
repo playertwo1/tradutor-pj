@@ -83,11 +83,45 @@ private val comentarioCss = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
 private val remoto = Regex("""(?i)(?:\b(?:src|href|action|poster)\s*=\s*["']?\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|@import)""")
 private val scripts = Regex("""(?is)<script.*?</script>""")
 
+/** Rótulo padronizado para arquivos exportados a partir de exploração ao vivo. */
+fun rotuloExploracao(versao: Int): String = "Cenário: exploração (base aprovada v$versao)"
+
+private fun exploracaoValidada(f: Ficha, exploracao: String?): String? {
+    if (exploracao == null) return null
+    val base = f.dadosDoLeitor()
+    val validado = requireNotNull(estadoDeExploracao(base, exploracao)) {
+        "A exploração contém fórmula ou valores fora dos limites aprovados. Restaure os valores antes de enviar."
+    }
+    return if (webViewJsonEquivalente(validado, base)) null else validado
+}
+
+private fun rotularHtmlExploracao(saida: String, versao: Int): String {
+    val rotulo = rotuloExploracao(versao)
+    val alvoJs = "el('cenario').textContent='Cenário: '+nome;"
+    if (saida.contains(alvoJs)) {
+        return saida
+            .replace("<p id=\"cenario\"></p>", "<p id=\"cenario\">$rotulo</p>")
+            .replace(alvoJs, "el('cenario').textContent=${JSONObject.quote(rotulo)};")
+    }
+    return saida.replaceFirst("<footer>", "<p id=\"cenario-exportacao\">$rotulo</p><footer>")
+}
+
 /** Registro da ficha aprovada com os dados já recortados. Recusa rascunho. */
-fun fichaParaCliente(f: Ficha, cenario: Int? = null): Ficha {
+fun fichaParaCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null): Ficha {
     require(f.aprovada) { "Aprove o explicador antes de enviar." }
+    val validado = exploracaoValidada(f, exploracao)
     val visual = visualEmbutido(f.dados)
-    val dados = dadosParaCliente(f.dadosDoLeitor(), visual != null, cenario)
+    val dados = dadosParaCliente(validado ?: f.dadosDoLeitor(), visual != null, cenario)
+    if (validado != null && f.produto in produtos) {
+        val parcela = resultadoEsperado(
+            f.produto,
+            dados.optDouble("valor", 0.0),
+            dados.optInt("prazo", 1).coerceAtLeast(1),
+            dados.optDouble("taxa", 0.0),
+            dados.optDouble("reserva", 0.0),
+        )
+        if (parcela != null) dados.put("resultado", Math.round(parcela * 100.0) / 100.0)
+    }
     if (visual != null) {
         val html = comentarioHtml.replace(visual.optString("html"), "")
         val css = comentarioCss.replace(visual.optString("css"), "")
@@ -99,12 +133,13 @@ fun fichaParaCliente(f: Ficha, cenario: Int? = null): Ficha {
 }
 
 /** HTML autocontido do cliente (D15). */
-fun htmlDoCliente(f: Ficha, cenario: Int? = null): String {
-    val pronta = fichaParaCliente(f, cenario)
+fun htmlDoCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null): String {
+    val validado = exploracaoValidada(f, exploracao)
+    val pronta = fichaParaCliente(f, cenario, validado)
     visualEmbutido(pronta.dados)?.let(::exigirSemSaidaDeDados)
     val saida = htmlParaLeitor(pronta)
     require(!remoto.containsMatchIn(scripts.replace(saida, ""))) { "O explicador depende de recurso da internet." }
-    return saida
+    return if (validado != null) rotularHtmlExploracao(saida, f.versao) else saida
 }
 
 const val MIME_VIDEO_MP4 = "video/mp4"
@@ -151,18 +186,32 @@ fun barrasDoGrafico(o: JSONObject): List<Barra> {
 }
 
 /** Conteúdo do PDF em pares rótulo/valor, na ordem de leitura. */
-fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela()): List<Bloco> {
-    val o = JSONObject(fichaParaCliente(f, cenario).dados)
+fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela(), exploracao: String? = null): List<Bloco> {
+    val validado = exploracaoValidada(f, exploracao)
+    val o = JSONObject(fichaParaCliente(f, cenario, validado).dados)
     val base = f.produto in produtos
     fun t(k: String) = o.optString(k)
     val lista = o.optJSONArray("cenarios")
-    val numeros = listOf("Valor: " + reais(o.optDouble("valor", 0.0)), "Meses: " + t("prazo"), "Taxa (%): " + t("taxa"))
+    val numeros = buildList {
+        add("Valor: " + reais(o.optDouble("valor", 0.0)))
+        add("Meses: " + t("prazo"))
+        add("Taxa (%): " + t("taxa"))
+        if (f.produto == "Consórcio") {
+            if (o.has("reserva")) add("Reserva (%): " + t("reserva"))
+            if (o.has("lance")) add("Lance (%): " + t("lance"))
+        }
+    }
     val campos = if (base) tela.campos.ifBlank { numeros.joinToString("\n") } else numeros.joinToString("\n")
     val calculo = if (base && tela.memoria.isNotBlank()) tela.memoria
         else listOf(t("formula"), t("calculo"), numeros.joinToString(" · ")).filter { it.isNotBlank() }.joinToString("\n")
+    val blocoCenario = if (validado != null) {
+        Bloco("Cenário", rotuloExploracao(f.versao))
+    } else {
+        lista?.takeIf { !base }?.let { Bloco("Cenário", it.getJSONObject(o.optInt("selecionado", 0)).optString("nome")) }
+    }
     return listOfNotNull(
         Bloco(f.produto + " · " + f.cliente, t("explicacao")),
-        lista?.takeIf { !base }?.let { Bloco("Cenário", it.getJSONObject(o.optInt("selecionado", 0)).optString("nome")) },
+        blocoCenario,
         Bloco(tela.rotulo.takeIf { base && it.isNotBlank() } ?: "Valor de referência",
             tela.resultado.takeIf { base && it.isNotBlank() } ?: reais(o.optDouble(if (base && o.has("resultado")) "resultado" else "valor", 0.0))),
         tela.extra.takeIf { base && it.isNotBlank() }?.let { Bloco("Detalhes", it) },

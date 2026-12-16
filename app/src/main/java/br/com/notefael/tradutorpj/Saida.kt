@@ -15,23 +15,67 @@ private const val LARGURA=515
 private const val ALTURA=660
 private const val ALTURA_BARRA=34
 
+/** Origem dos valores na exportação do cliente. */
+enum class ModoExportacao { APROVADO, EXPLORACAO }
+
+private val CHAVES_CONTROLE = listOf("valor", "prazo", "taxa", "reserva", "lance")
+
+/** Valida o JSON capturado da WebView conforme o modo escolhido. Devolve null para base aprovada ou o JSON explorado validado. */
+internal fun validarExportacao(f: Ficha, capturado: String, modo: ModoExportacao): String? {
+ require(f.aprovada) { "Aprove o explicador antes de enviar." }
+ val base = f.dadosDoLeitor()
+ val validado = requireNotNull(estadoDeExploracao(base, capturado)) {
+  "A exploração contém fórmula ou valores fora dos limites aprovados. Restaure os valores antes de enviar."
+ }
+ return when (modo) {
+  ModoExportacao.APROVADO -> {
+   require(webViewJsonEquivalente(validado, base)) {
+    "Os valores na tela diferem da versão aprovada. Restaure os valores antes de enviar."
+   }
+   null
+  }
+  ModoExportacao.EXPLORACAO -> if (webViewJsonEquivalente(validado, base)) null else validado
+ }
+}
+
+private fun controlesLimitados(capturado: String, validado: String): Boolean {
+ val cap = runCatching { org.json.JSONObject(capturado) }.getOrNull() ?: return true
+ val valObj = runCatching { org.json.JSONObject(validado) }.getOrNull() ?: return true
+ return CHAVES_CONTROLE.any { k -> cap.has(k) && cap.optDouble(k) != valObj.optDouble(k) }
+}
+
 /** Prepara o arquivo do cliente e abre a folha Android. Abrir a folha não registra entrega. */
-fun compartilhar(ctx:Context,f:Ficha,web:WebView,pdf:Boolean,cenario:Int?=null){
+fun compartilhar(
+ ctx: Context,
+ f: Ficha,
+ web: WebView,
+ pdf: Boolean,
+ cenario: Int? = null,
+ modo: ModoExportacao = ModoExportacao.APROVADO,
+ aoFalhar: (String) -> Unit = {},
+) {
+ if (!f.aprovada) {
+  aoFalhar("Aprove o explicador antes de enviar.")
+  return
+ }
  f.verificar()
  web.evaluateJavascript("""(()=>{
   const t=id=>el(id).textContent;
   const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
   return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
- })()"""){raw->
+ })()""") { raw ->
   MainScope().launch {
    runCatching {
-    val dados=JSONArray(JSONArray("[$raw]").getString(0))
-    require(webViewJsonEquivalente(dados.getString(0),f.dadosDoLeitor())) { "Aprove as alterações antes de enviar." }
-    val arq=prepararArquivo(ctx,f,pdf,cenario,Tela(dados.getString(1),dados.getString(2),dados.getString(3),dados.getString(4),dados.getString(5)))
-    abrirFolhaCompartilhamento(ctx,arq,tipoMime(pdf))
-   }.onFailure{
-    val motivo=(it as? IllegalArgumentException)?.message?:"Não foi possível preparar o arquivo."
-    android.widget.Toast.makeText(ctx,motivo,1).show()
+    val dados = JSONArray(JSONArray("[$raw]").getString(0))
+    val capturado = dados.getString(0)
+    val exploracao = validarExportacao(f, capturado, modo)
+    val tela = if (exploracao != null && controlesLimitados(capturado, exploracao)) Tela()
+     else Tela(dados.getString(1), dados.getString(2), dados.getString(3), dados.getString(4), dados.getString(5))
+    val arq = prepararArquivo(ctx, f, pdf, cenario, tela, exploracao = exploracao)
+    abrirFolhaCompartilhamento(ctx, arq, tipoMime(pdf))
+   }.onFailure {
+    val motivo = (it as? IllegalArgumentException)?.message ?: "Não foi possível preparar o arquivo."
+    aoFalhar(motivo)
    }
   }
  }
@@ -55,11 +99,19 @@ internal fun diretorioEnvios(ctx:Context):File{
 }
 
 /** Limpeza, montagem e gravação fora da main. */
-internal suspend fun prepararArquivo(ctx:Context,f:Ficha,pdf:Boolean,cenario:Int?,tela:Tela,onde:CoroutineDispatcher=Dispatchers.IO):File=withContext(onde){
- val dir=diretorioEnvios(ctx)
- val arq=File(dir,nomeArquivo(f.produto,f.cliente,f.versao,pdf))
- if(!pdf)arq.writeText(htmlDoCliente(f,cenario))
- else gravarPdf(arq,blocosDoPdf(f,cenario,tela))
+internal suspend fun prepararArquivo(
+ ctx: Context,
+ f: Ficha,
+ pdf: Boolean,
+ cenario: Int?,
+ tela: Tela,
+ onde: CoroutineDispatcher = Dispatchers.IO,
+ exploracao: String? = null,
+): File = withContext(onde) {
+ val dir = diretorioEnvios(ctx)
+ val arq = File(dir, nomeArquivo(f.produto, f.cliente, f.versao, pdf))
+ if (!pdf) arq.writeText(htmlDoCliente(f, cenario, exploracao))
+ else gravarPdf(arq, blocosDoPdf(f, cenario, tela, exploracao))
  arq
 }
 
