@@ -2,8 +2,10 @@ package br.com.notefael.tradutorpj
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -323,5 +325,149 @@ class PortabilidadeTelaTest {
         assertEquals(dados("Texto local"), perfil.estado.fichas.single { it.id == "b" }.dados)
         assertTrue(perfil.estado.fichas.any { it.id == "t1" })
         assertTrue(perfil.apagados.isEmpty())
+    }
+
+    @Test fun vinculosPersistidosExcluemConversaTemporariaFavoritosEColecoesAposReiniciar() {
+        val raiz = Files.createTempDirectory("portabilidade-materiais").toFile()
+        try {
+            val repo = RepositorioMateriais(raiz)
+            val idNormal = repo.rascunhoAtual()
+            val normal = MateriaisAtendimentoEstado(repo, idNormal)
+            normal.aplicar(normal.carregarDoDisco())
+            normal.salvarAgora()
+            assertEquals(idNormal, repo.vincularRascunhoAoGrupo("ga"))
+
+            val idTemp = repo.rascunhoAtual()
+            val temporario = MateriaisAtendimentoEstado(repo, idTemp)
+            temporario.aplicar(temporario.carregarDoDisco())
+            temporario.alterarSessao(SessaoConhecimento(idTemp, temporaria = true))
+            temporario.alterarSessao(SessaoConhecimento(idTemp, temporaria = false))
+            temporario.salvarAgora()
+            assertEquals(idTemp, repo.vincularRascunhoAoGrupo("gt"))
+
+            // Nova instância simula reinício do processo lendo apenas o que ficou em disco.
+            val reaberto = RepositorioMateriais(raiz)
+            val grupos = gruposTemporariosPersistidos(reaberto)
+            assertEquals(setOf("gt"), grupos)
+
+            val preparo = prepararExportacaoDoAcervo(acervoMisto(), grupos, Long.MAX_VALUE)
+            assertTrue(preparo is PreparoExportacao.Pronto)
+            val p = (preparo as PreparoExportacao.Pronto).pacote
+            assertEquals(4, p.fichas)
+
+            val saida = ByteArrayOutputStream()
+            val exportado = gravarPacoteSeguro(
+                p,
+                espacoLivre = Long.MAX_VALUE,
+                abrirSaida = { saida },
+                reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) },
+            )
+            assertEquals(ResultadoExportacao.Exportada(p), exportado)
+            val textoGravado = saida.toByteArray().toString(Charsets.UTF_8)
+            for (proibido in listOf(textoTemporario, "Plano temporario", "So Temporario", "\"gt\"")) {
+                assertFalse(proibido, textoGravado.contains(proibido))
+            }
+
+            val perfil = PerfilFalso()
+            val previa = previaRestauracao(lerPacote(ByteArrayInputStream(saida.toByteArray())), emptyList())
+            assertTrue(restaurarPortavel(previa, perfil, confirmado = true) is ResultadoRestauracao.Restaurada)
+            assertEquals(setOf("a1", "a2", "b", "outra"), perfil.estado.fichas.map { it.id }.toSet())
+            assertEquals(setOf("ga", "gr"), perfil.estado.favoritos)
+            assertEquals(listOf("Comércio", "Mesa"), perfil.estado.colecoes.colecoes.map { it.nome })
+        } finally {
+            raiz.deleteRecursively()
+        }
+    }
+
+    @Test fun erroDeLeituraDosVinculosBloqueiaAntesDoSeletorESemAssumirConjuntoVazio() {
+        val raiz = Files.createTempDirectory("portabilidade-vinculos-invalidos").toFile()
+        try {
+            // Sem arquivo de vínculos (acervo antigo/limpo): conjunto vazio legítimo.
+            assertEquals(emptySet<String>(), gruposTemporariosPersistidos(RepositorioMateriais(raiz)))
+
+            val arquivo = File(raiz, "vinculos.json")
+            for (invalido in listOf("[", """{"vinculos":{},"temporarios":false}""", """{"versao":2,"vinculos":{}}""")) {
+                arquivo.writeText(invalido)
+                val grupos = gruposTemporariosPersistidos(RepositorioMateriais(raiz))
+                assertNull(invalido, grupos)
+                val preparo = prepararExportacaoDoAcervo(acervoMisto(), grupos, Long.MAX_VALUE)
+                assertEquals(
+                    PreparoExportacao.Bloqueado("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
+                    preparo,
+                )
+            }
+        } finally {
+            raiz.deleteRecursively()
+        }
+    }
+
+    @Test fun bloqueiosDeAcervoVazioOuSemEspacoRecusamAntesDoSeletor() {
+        val semAprovados = prepararExportacaoDoAcervo(
+            AcervoLocal(listOf(ficha("r1", aprovada = false))),
+            gruposTemporarios = emptySet(),
+            espacoLivre = Long.MAX_VALUE,
+        )
+        assertEquals(
+            PreparoExportacao.Bloqueado("Não há explicador aprovado que possa ser exportado. Nada foi gravado."),
+            semAprovados,
+        )
+
+        val semEspaco = prepararExportacaoDoAcervo(
+            origem,
+            gruposTemporarios = emptySet(),
+            espacoLivre = 128L,
+        )
+        assertEquals(
+            PreparoExportacao.Bloqueado("Espaço livre insuficiente para exportar. Nada foi gravado."),
+            semEspaco,
+        )
+    }
+
+    @Test fun limiteDeCincoMegabytesEmUtf8ComAcentosAceitaNoTetoERecusaAcimaAntesDeAbrirDestino() {
+        val blocoAcentuado = "Simulação financeira com revisão çãõéáíóú ".repeat(10_000)
+        val fixas = (1..9).map { i -> ficha("f$i", "g$i", d = dados(blocoAcentuado)) }
+        val prefixoAjuste = "Revisão final com çãõéáíóú "
+        val medidaBase = exportarPortavel(AcervoLocal(fixas + ficha("f10", "g10", d = dados(prefixoAjuste))))
+            .texto.toByteArray(Charsets.UTF_8).size
+        val faltaParaTeto = LIMITE_PACOTE_BYTES - medidaBase
+        assertTrue("medidaBase=$medidaBase, falta=$faltaParaTeto", faltaParaTeto in 1..700_000)
+
+        val acervoNoTeto = AcervoLocal(fixas + ficha("f10", "g10", d = dados(prefixoAjuste + "a".repeat(faltaParaTeto))))
+        val preparoOk = prepararExportacaoDoAcervo(acervoNoTeto, emptySet(), Long.MAX_VALUE)
+        assertTrue(preparoOk is PreparoExportacao.Pronto)
+        val noTeto = (preparoOk as PreparoExportacao.Pronto).pacote
+        assertEquals(LIMITE_PACOTE_BYTES, noTeto.texto.toByteArray(Charsets.UTF_8).size)
+        assertTrue(noTeto.texto.length < LIMITE_PACOTE_BYTES)
+
+        val saida = ByteArrayOutputStream()
+        val gravado = gravarPacoteSeguro(
+            noTeto,
+            espacoLivre = Long.MAX_VALUE,
+            abrirSaida = { saida },
+            reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) },
+        )
+        assertEquals(ResultadoExportacao.Exportada(noTeto), gravado)
+        assertEquals(LIMITE_PACOTE_BYTES, saida.size())
+        assertTrue(previaRestauracao(lerPacote(ByteArrayInputStream(saida.toByteArray())), emptyList()).podeRestaurar)
+
+        // 1 byte UTF-8 acima do teto (ainda abaixo de 5.000.000 caracteres UTF-16 por causa dos acentos).
+        val acervoAcima = AcervoLocal(fixas + ficha("f10", "g10", d = dados(prefixoAjuste + "a".repeat(faltaParaTeto + 1))))
+        assertTrue(montarPacoteDoAcervo(acervoAcima, emptySet()).isFailure)
+        assertEquals(
+            PreparoExportacao.Bloqueado("Acervo grande demais para um pacote. Nada foi gravado."),
+            prepararExportacaoDoAcervo(acervoAcima, emptySet(), Long.MAX_VALUE),
+        )
+
+        var abriuDestino = false
+        val pacoteAcimaDireto = PacotePortavel(noTeto.texto + " ", fichas = 10, colecoes = 0, favoritos = 0, recusadas = 0)
+        assertEquals(LIMITE_PACOTE_BYTES + 1, pacoteAcimaDireto.texto.toByteArray(Charsets.UTF_8).size)
+        val recusaGravacao = gravarPacoteSeguro(
+            pacoteAcimaDireto,
+            espacoLivre = Long.MAX_VALUE,
+            abrirSaida = { abriuDestino = true; ByteArrayOutputStream() },
+            reler = { null },
+        )
+        assertEquals(ResultadoExportacao.Falhou("Acervo grande demais para um pacote. Nada foi gravado."), recusaGravacao)
+        assertFalse(abriuDestino)
     }
 }

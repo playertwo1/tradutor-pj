@@ -8,8 +8,8 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 
 ## Agora · estabilizar a base
 
-1. **Compilação recuperada.** Vínculos de materiais e origem temporária restaurados. Gradle gerou os APKs debug e release. Passaram 630 testes unitários por variante e 4 instrumentados da WebView no emulador Android 36. A exportação do backup continua bloqueada até integrar os grupos temporários na tela.
-2. **Proteger o acervo.** Regressões dos achados 2–4 da auditoria em M19/M54. Recarregar preferências após restauração, validar bytes antes de gravar e explicar o bloqueio de origem antes do seletor. A correção da superfície exposta não encerra a V0.8.
+1. **Compilação e exportação de backup recuperadas.** Vínculos de materiais, origem temporária e exportação de backup na tela integrados, com validação de origem, espaço e teto de 5 MB em UTF-8 antes de abrir o seletor de arquivo. Gradle gerou os APKs debug e release e aprovou as suítes unitárias nas duas variantes.
+2. **Proteger o acervo.** Em M19/M54, falta recarregar preferências (favoritos e coleções) na tela após restauração (achado 2 da auditoria). A correção da superfície exposta não encerra a V0.8.
 3. **Conferir as premissas.** Em M16, manter o aviso de defasagem mesmo sem conexão. Medir as duas leituras do acervo e as consultas em série antes de mudar a estratégia.
 4. **Retomar M03.** [M01](docs/reviews/M01.md) e [M02](docs/reviews/M02.md) têm evidências anteriores. O mapa de saídas de [M03](docs/reviews/M03.md) ainda exige revisão do autor. R7 mantém logins reais suspensos. Usar transporte falso, pacote QA e dados fictícios.
 
@@ -25,7 +25,7 @@ A versão abre o roteiro, os riscos e as referências visuais. O número abre a 
 | [V0.5](docs/roadmap/V05.md)  | Usar documentos | [30](docs/roadmap/v05/M30.md) [31](docs/roadmap/v05/M31.md) [32](docs/roadmap/v05/M32.md) [33](docs/roadmap/v05/M33.md) [34](docs/roadmap/v05/M34.md) [35](docs/roadmap/v05/M35.md) [36](docs/roadmap/v05/M36.md) | Parcial · OCR e links pendentes |
 | [V0.6](docs/roadmap/V06.md)  | Apresentar em vários formatos | [37](docs/roadmap/v06/M37.md) [38](docs/roadmap/v06/M38.md) [39](docs/roadmap/v06/M39.md) [40](docs/roadmap/v06/M40.md) [41](docs/roadmap/v06/M41.md) [42](docs/roadmap/v06/M42.md) [43](docs/roadmap/v06/M43.md) | Artefatos locais · validar |
 | [V0.7](docs/roadmap/V07.md)  | Preparar arquivos | [44](docs/roadmap/v07/M44.md) [45](docs/roadmap/v07/M45.md) [46](docs/roadmap/v07/M46.md) [47](docs/roadmap/v07/M47.md) [48](docs/roadmap/v07/M48.md) [49](docs/roadmap/v07/M49.md) [50](docs/roadmap/v07/M50.md) | Artefatos locais · validar |
-| [V0.8](docs/roadmap/V08.md)  | Reutilizar e restaurar | [51](docs/roadmap/v08/M51.md) [52](docs/roadmap/v08/M52.md) [53](docs/roadmap/v08/M53.md) [54](docs/roadmap/v08/M54.md) [55](docs/roadmap/v08/M55.md) | M54 bloqueada · origem temporária |
+| [V0.8](docs/roadmap/V08.md)  | Reutilizar e restaurar | [51](docs/roadmap/v08/M51.md) [52](docs/roadmap/v08/M52.md) [53](docs/roadmap/v08/M53.md) [54](docs/roadmap/v08/M54.md) [55](docs/roadmap/v08/M55.md) | Artefatos locais · validar |
 | [V0.9](docs/roadmap/V09.md)  | Homologar com o autor | [56](docs/roadmap/v09/M56.md) [57](docs/roadmap/v09/M57.md) [58](docs/roadmap/v09/M58.md) [59](docs/roadmap/v09/M59.md) [60](docs/roadmap/v09/M60.md) | Aguardando versões anteriores |
 | [V1.0](docs/roadmap/V10.md)  | Entregar a versão 1.0 | [61](docs/roadmap/v10/M61.md) [62](docs/roadmap/v10/M62.md) [63](docs/roadmap/v10/M63.md) | Aguardando homologação |
 

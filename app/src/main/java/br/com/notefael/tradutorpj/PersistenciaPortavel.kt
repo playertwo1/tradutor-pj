@@ -40,6 +40,11 @@ sealed class ResultadoExportacao {
     data class Falhou(val motivo: String) : ResultadoExportacao()
 }
 
+sealed class PreparoExportacao {
+    data class Pronto(val pacote: PacotePortavel) : PreparoExportacao()
+    data class Bloqueado(val motivo: String) : PreparoExportacao()
+}
+
 /** Texto sem ponto final: [mensagemFalhaExportacao] acrescenta ". Nada foi gravado.". */
 const val MENSAGEM_TEMPORARIO_DESCONHECIDO =
     "O app ainda não consegue confirmar quais fichas vieram de conversa temporária, então não exporta"
@@ -48,12 +53,22 @@ private fun recusaTemporarioDesconhecido(): Result<PacotePortavel> =
     Result.failure(IllegalArgumentException(MENSAGEM_TEMPORARIO_DESCONHECIDO))
 
 /**
+ * Lê os grupos marcados como conversa temporária em [repositorio].
+ * Devolve `null` se o arquivo de vínculos estiver ilegível ou inválido, preservando a recusa segura na exportação.
+ */
+fun gruposTemporariosPersistidos(repositorio: RepositorioMateriais): Set<String>? =
+    try {
+        repositorio.gruposTemporarios()
+    } catch (_: Exception) {
+        null
+    }
+
+/**
  * Monta o pacote a partir do acervo local. Não grava nada e não altera o acervo.
  *
  * [gruposTemporarios] são os grupos de fichas ligadas a conversa temporária: ficam fora do pacote, com seus
- * favoritos e coleções. `null` quer dizer "o app não sabe quais são" e recusa a exportação (falha segura):
- * hoje nenhuma marca de conversa temporária é gravada (ver M54.md), então não há como inferir o conjunto do disco.
- * Fichas aprovadas fora do conjunto continuam saindo normalmente.
+ * favoritos e coleções. `null` quer dizer que a origem temporária não pôde ser confirmada (não informada ou vínculos
+ * ilegíveis) e recusa a exportação como falha segura. Fichas aprovadas fora do conjunto continuam saindo normalmente.
  */
 fun montarPacote(bib: Biblioteca, gruposTemporarios: Set<String>?): Result<PacotePortavel> =
     if (gruposTemporarios == null) recusaTemporarioDesconhecido()
@@ -64,8 +79,49 @@ fun montarPacoteDoAcervo(local: AcervoLocal, gruposTemporarios: Set<String>?): R
     if (gruposTemporarios == null) recusaTemporarioDesconhecido()
     else runCatching { exportarPortavel(local, gruposTemporarios) }
 
+private fun validarPacoteAntesDeAbrirDestino(pacote: PacotePortavel, espacoLivre: Long): String? {
+    val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
+    if (bytes.size > LIMITE_PACOTE_BYTES) {
+        return "Acervo grande demais para um pacote. Nada foi gravado."
+    }
+    if (espacoLivre < bytes.size.toLong() * 2 + MARGEM_ESPACO_BYTES) {
+        return "Espaço livre insuficiente para exportar. Nada foi gravado."
+    }
+    if (runCatching { previaRestauracao(pacote.texto, emptyList()) }.isFailure) {
+        return "O pacote não passou na conferência. Nada foi gravado."
+    }
+    return null
+}
+
 /**
- * Grava [pacote] em [abrirSaida] só depois de conferir espaço e integridade.
+ * Confere origem temporária, montagem, limite de 5 MB em UTF-8, espaço livre e integridade antes de abrir o seletor.
+ * Nada é gravado.
+ */
+fun prepararExportacaoDoAcervo(
+    local: AcervoLocal,
+    gruposTemporarios: Set<String>?,
+    espacoLivre: Long,
+): PreparoExportacao {
+    val pacote = montarPacoteDoAcervo(local, gruposTemporarios)
+        .getOrElse { return PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
+    val bloqueio = validarPacoteAntesDeAbrirDestino(pacote, espacoLivre)
+    return if (bloqueio != null) PreparoExportacao.Bloqueado(bloqueio) else PreparoExportacao.Pronto(pacote)
+}
+
+/** Confere o pacote da biblioteca e os vínculos persistidos de [repositorio] antes de abrir o seletor de destino. */
+fun prepararExportacaoBiblioteca(
+    contexto: Context,
+    bib: Biblioteca,
+    repositorio: RepositorioMateriais = repositorioDeMateriais(contexto),
+    espacoLivre: Long = contexto.filesDir.usableSpace,
+): PreparoExportacao = prepararExportacaoDoAcervo(
+    local = bib.acervoLocal(),
+    gruposTemporarios = gruposTemporariosPersistidos(repositorio),
+    espacoLivre = espacoLivre,
+)
+
+/**
+ * Grava [pacote] em [abrirSaida] só depois de conferir limite de bytes, espaço e integridade.
  * Se a gravação falhar, ou o que ficou no destino não for igual ao pacote, a exportação é informada como falha.
  * [espacoLivre] é o espaço conhecido do app; o destino escolhido pelo usuário não tem tamanho verificável aqui.
  */
@@ -75,13 +131,8 @@ fun gravarPacoteSeguro(
     abrirSaida: () -> OutputStream?,
     reler: () -> String?,
 ): ResultadoExportacao {
+    validarPacoteAntesDeAbrirDestino(pacote, espacoLivre)?.let { return ResultadoExportacao.Falhou(it) }
     val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
-    if (espacoLivre < bytes.size.toLong() * 2 + MARGEM_ESPACO_BYTES) {
-        return ResultadoExportacao.Falhou("Espaço livre insuficiente para exportar. Nada foi gravado.")
-    }
-    if (runCatching { previaRestauracao(pacote.texto, emptyList()) }.isFailure) {
-        return ResultadoExportacao.Falhou("O pacote não passou na conferência. Nada foi gravado.")
-    }
     val saida = runCatching { abrirSaida() }.getOrNull()
         ?: return ResultadoExportacao.Falhou("Não foi possível abrir o arquivo de destino. Nada foi gravado.")
     try {
@@ -95,14 +146,14 @@ fun gravarPacoteSeguro(
 }
 
 /**
- * Exporta o acervo aprovado para [uri]. Sem [gruposTemporarios] (padrão `null`) a exportação é recusada antes de abrir
- * o destino: quem chama precisa informar quais grupos vieram de conversa temporária (ver [montarPacote]).
+ * Exporta o acervo aprovado para [uri], filtrando por padrão os grupos temporários persistidos do app.
+ * Com [gruposTemporarios] `null` (não informados ou vínculos ilegíveis), recusa antes de abrir o destino.
  */
 fun exportarBibliotecaPara(
     contexto: Context,
     bib: Biblioteca,
     uri: Uri,
-    gruposTemporarios: Set<String>? = null,
+    gruposTemporarios: Set<String>? = gruposTemporariosPersistidos(repositorioDeMateriais(contexto)),
 ): ResultadoExportacao {
     val pacote = montarPacote(bib, gruposTemporarios).getOrElse { return ResultadoExportacao.Falhou(mensagemFalhaExportacao(it)) }
     val resolver = contexto.contentResolver

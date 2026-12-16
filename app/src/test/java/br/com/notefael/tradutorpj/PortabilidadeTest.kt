@@ -1,6 +1,8 @@
 package br.com.notefael.tradutorpj
 
 import android.app.Application
+import android.net.Uri
+import java.io.File
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -182,6 +184,68 @@ class PortabilidadeTest {
             assertEquals(setOf("a1", "a2", "b", "outra"), s.fichas.map { it.id }.toSet())
             assertEquals(setOf("ga", "gr"), s.favoritos)
             assertEquals(listOf(setOf("ga", "gr"), setOf("gr")), s.colecoes.colecoes.map { it.grupos })
+        }
+    }
+
+    @Test fun exportarBibliotecaParaUsaTemporariosPersistidosERecusaVinculosIlegiveis() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        val destinoOk = File(app.cacheDir, "backup-integrado.json")
+        val destinoBloqueado = File(app.cacheDir, "backup-bloqueado.json")
+        try {
+            pastaMateriais.deleteRecursively()
+            destinoOk.delete()
+            destinoBloqueado.delete()
+
+            noFundo { b ->
+                assertTrue(prepararExportacaoBiblioteca(app, b) is PreparoExportacao.Bloqueado)
+
+                origem.fichas.forEach { f ->
+                    if (f.aprovada) b.salvar(f) else b.dao.gravar(f)
+                }
+                val colecoesComTemp = EstadoColecoes(
+                    origem.colecoes.colecoes.map { if (it.id == "c1") it.copy(grupos = it.grupos + "gt") else it } +
+                        Colecao("c3", "Temporaria Exclusiva", setOf("gt"))
+                )
+                b.dao.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(colecoesComTemp)))
+                b.dao.definir(Preferencia(CHAVE_FAVORITOS, gravarFavoritos(origem.favoritos)))
+
+                val repo = repositorioDeMateriais(app)
+                repo.vincularAtendimentoAoGrupo("atendimento-ga", "ga", origemTemporaria = false)
+                repo.vincularAtendimentoAoGrupo("atendimento-gt", "gt", origemTemporaria = true)
+
+                val preparo = prepararExportacaoBiblioteca(app, b)
+                assertTrue(preparo is PreparoExportacao.Pronto)
+                assertEquals(4, (preparo as PreparoExportacao.Pronto).pacote.fichas)
+
+                val exportado = exportarBibliotecaPara(app, b, Uri.fromFile(destinoOk))
+                assertTrue(exportado is ResultadoExportacao.Exportada)
+                assertTrue(destinoOk.isFile)
+                val jsonExportado = destinoOk.readText(Charsets.UTF_8)
+                for (proibido in listOf("Loja Temporária", "Temporaria Exclusiva", "\"gt\"", "rascunho")) {
+                    assertFalse(proibido, jsonExportado.contains(proibido))
+                }
+
+                val previa = previaRestauracao(destinoOk.inputStream().use { lerPacote(it) }, emptyList())
+                assertEquals(4, previa.acervo.novos.size)
+                assertEquals(2, previa.colecoes.size)
+                assertEquals(2, previa.favoritos)
+
+                File(pastaMateriais, "vinculos.json").writeText("{corrompido")
+                assertEquals(
+                    PreparoExportacao.Bloqueado("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
+                    prepararExportacaoBiblioteca(app, b),
+                )
+                assertEquals(
+                    ResultadoExportacao.Falhou("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
+                    exportarBibliotecaPara(app, b, Uri.fromFile(destinoBloqueado)),
+                )
+                assertFalse(destinoBloqueado.exists())
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+            destinoOk.delete()
+            destinoBloqueado.delete()
         }
     }
 }

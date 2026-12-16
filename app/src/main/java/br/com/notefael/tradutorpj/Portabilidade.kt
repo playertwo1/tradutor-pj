@@ -153,6 +153,7 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         .put("sha256", resumoDoConjunto(ESQUEMA_PORTAVEL, itens))
         .put("inventario", JSONArray().apply { itens.forEach { put(it) } })
         .toString()
+    require(texto.toByteArray(Charsets.UTF_8).size <= LIMITE_PACOTE_BYTES) { "Acervo grande demais para um pacote" }
     return PacotePortavel(
         texto, fichas.size, colecoes.colecoes.size, favoritos.size,
         recusadas = permitidas.size - fichas.size

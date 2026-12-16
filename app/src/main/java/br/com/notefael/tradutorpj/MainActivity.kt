@@ -298,6 +298,25 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   }
  }
  val telaAtual=rememberUpdatedState(tela)
+ var preparandoExportacao by remember{mutableStateOf(false)}
+ fun iniciarExportacaoPortavel(){
+  if(preparandoExportacao)return
+  preparandoExportacao=true
+  scope.launch{
+   try{
+    val preparo=withContext(Dispatchers.IO){
+     runCatching{prepararExportacaoBiblioteca(ctx,bib)}
+      .getOrElse{PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it))}
+    }
+    when(preparo){
+     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;exportar.launch("Tradutor-PJ.json")}
+     is PreparoExportacao.Bloqueado->mensagemPortavel=preparo.motivo
+    }
+   }finally{
+    preparandoExportacao=false
+   }
+  }
+ }
  fun soltarDitado(fim:FimCaptura){
   val atual=sessaoEstado.value
   if(!atual.ouvindo){ouvirEstado.value=false;return}
@@ -711,7 +730,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
        PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,
-        {exportar.launch("Tradutor-PJ.json")},{importar.launch(arrayOf("application/json"))},
+        {iniciarExportacaoPortavel()},{importar.launch(arrayOf("application/json"))},
         {substituir->confirmarPortabilidade(substituir)},
         {previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)})
        Text("Tradutor PJ 0.1.0 · $aviso")
