@@ -16,8 +16,8 @@ import kotlin.math.sqrt
  * O Painel recalcula offline a cada definir(), sem chamar Ia.
  */
 
-const val VERSAO_PROMPT_INEDITO = 2
-const val VERSAO_MODELO_INEDITO = 1
+const val VERSAO_PROMPT_INEDITO = 3
+const val VERSAO_MODELO_INEDITO = 2
 
 private val IDENTIFICADOR_COMPONENTE = Regex("[A-Za-z][A-Za-z0-9_]{0,63}")
 
@@ -336,7 +336,7 @@ data class FonteDado(val orgao: String, val referencia: String, val data: String
 
 /** Composição do pedido inédito (M08.1). Não chama Ia. */
 object ComposicaoPedido {
-    const val GUIA_VISUAL = "Guia visual: layout de uma coluna em telas estreitas, texto em português, sem marcas, logos ou cores de banco. Controles numéricos com unidade, mínimo, máximo e valor inicial. Use apenas o catálogo de funções."
+    const val GUIA_VISUAL = "Guia visual: layout de uma coluna em telas estreitas, texto em português, sem marcas, logos ou cores de banco. Controles numéricos com unidade, mínimo, máximo e valor inicial, rótulo acessível (aria-label), região dinâmica com aria-live=\"polite\", alvos >= 48dp e respeito a prefers-reduced-motion. Use apenas recursos locais (resource:// para data URI) e o catálogo de funções, sem URLs externas ou ações fora do documento."
     const val MAXIMO_PEDIDO = 2_000
 
     fun compor(pedido: String, fontes: List<FonteDado>, maximo: Int = MAXIMO_PEDIDO): String {
@@ -348,6 +348,7 @@ object ComposicaoPedido {
             appendLine("Prompt inédito v$VERSAO_PROMPT_INEDITO, modelo v$VERSAO_MODELO_INEDITO.")
             appendLine(GUIA_VISUAL)
             appendLine("Você pode criar controles inéditos, com id, tipo (numero, selecao ou booleano), unidade, minimo, maximo, valorInicial e resultadoIds.")
+            appendLine("Para estudo de caso com miniaplicativo, sincronize contexto, decisão, hipóteses, consequências, resumo e memória de cálculo no mesmo estado offline.")
             appendLine("Cada resultado usa fórmula com os ids declarados e somente estas funções:")
             appendLine(catalogo)
             appendLine("Fontes disponíveis, com órgão, referência e data: $textoFontes.")

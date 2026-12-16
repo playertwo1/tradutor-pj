@@ -107,13 +107,21 @@ fun htmlDoCliente(f: Ficha, cenario: Int? = null): String {
     return saida
 }
 
+const val MIME_VIDEO_MP4 = "video/mp4"
+
 /** Nome de arquivo ASCII. */
-fun nomeArquivo(produto: String, cliente: String, versao: Int, pdf: Boolean): String {
+fun nomeArquivo(produto: String, cliente: String, versao: Int, extensao: String): String {
     fun limpo(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "")
         .replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(40).trim('-')
     val base = listOf("Tradutor-PJ", limpo(produto), limpo(cliente), "v$versao").filter { it.isNotEmpty() }.joinToString("-")
-    return base + if (pdf) ".pdf" else ".html"
+    return "$base.$extensao"
 }
+
+/** Nome de arquivo ASCII. */
+fun nomeArquivo(produto: String, cliente: String, versao: Int, pdf: Boolean): String =
+    nomeArquivo(produto, cliente, versao, if (pdf) "pdf" else "html")
+
+fun nomeVideo(f: Ficha): String = nomeArquivo(f.produto, f.cliente, f.versao, "mp4")
 
 fun tipoMime(pdf: Boolean) = if (pdf) "application/pdf" else "text/html"
 

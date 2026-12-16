@@ -24,7 +24,7 @@ const val PERGUNTA_REUNIAO = "O que a reunião precisa decidir?"
 const val PERGUNTA_CENARIO = "Qual cenário alternativo você quer comparar?"
 
 const val RISCO_MODO =
-    "Riscos e bloqueios permanecem: simulação educativa, não é proposta oficial. O bloqueio local de documento e dado bancário continua antes do envio."
+    "Riscos e bloqueios permanecem: simulação educativa, não é proposta oficial. O rascunho segue sem apresentar nem compartilhar até a aprovação."
 const val PESQUISA_M24 = "Pesquisa externa pendente (M24)."
 
 private val CAMPOS = listOf("produto", "valor", "prazo", "taxa")

@@ -135,4 +135,39 @@ class InicioTest {
         assertEquals(emptySet<String>(), lerFavoritos(null))
         assertEquals(emptySet<String>(), lerFavoritos("  \n"))
     }
+
+    @Test
+    fun ocultaRascunhoDeVersaoMenorOuIgualAAprovadaMesmoComDataMaisRecente() {
+        val rascunhoMenor = cartao("r1", "g-menor", "Consórcio", "Padaria Norte", 1, 9_000, false)
+        val aprovadoMaior = cartao("a2", "g-menor", "Consórcio", "Padaria Norte", 2, 1_000, true)
+
+        val rascunhoIgual = cartao("r2", "g-igual", "Capital de giro", "Beta Ltda", 2, 9_000, false)
+        val aprovadoIgual = cartao("a2b", "g-igual", "Capital de giro", "Beta Ltda", 2, 1_000, true)
+
+        val secoes = secoesInicio(
+            listOf(rascunhoMenor, aprovadoMaior, rascunhoIgual, aprovadoIgual),
+            setOf("g-menor", "g-igual"),
+        )
+
+        assertTrue(secoes.rascunhos.isEmpty())
+        assertEquals(listOf("a2", "a2b"), secoes.aprovados.map { it.id })
+        assertEquals(listOf("a2", "a2b"), secoes.favoritos.map { it.id })
+        assertTrue(secoes.favoritos.all { it.aprovada && it.favorito })
+    }
+
+    @Test
+    fun preservaRascunhoMaisNovoEGrupoSemAprovacao() {
+        val aprovado = cartao("a1", "g-novo", "Consórcio", "Padaria Norte", 1, 5_000, true)
+        val rascunhoNovo = cartao("r2", "g-novo", "Consórcio", "Padaria Norte", 2, 2_000, false)
+        val rascunhoSemAprovacao = cartao("r-solo", "g-solo", "Capital de giro", "Solo SA", 1, 3_000, false)
+
+        val secoes = secoesInicio(
+            listOf(aprovado, rascunhoNovo, rascunhoSemAprovacao),
+            setOf("g-solo"),
+        )
+
+        assertEquals(listOf("r-solo", "r2"), secoes.rascunhos.map { it.id })
+        assertEquals(listOf("a1"), secoes.aprovados.map { it.id })
+        assertEquals(listOf("r-solo"), secoes.favoritos.map { it.id })
+    }
 }

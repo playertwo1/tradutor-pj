@@ -9,8 +9,8 @@ import kotlinx.coroutines.sync.*
 import org.json.*
 
 const val aviso="Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
-const val promptVersao=5
-const val modeloVersao=6
+const val promptVersao=6
+const val modeloVersao=7
 val produtos=listOf("Consórcio","SAC × Price","Capital de giro","Antecipação")
 @Entity
 data class Ficha(@PrimaryKey val id:String=UUID.randomUUID().toString(),val grupo:String,val produto:String,val cliente:String,val versao:Int,val dados:String,val data:Long=System.currentTimeMillis(),val prompt:Int=promptVersao,val modelo:Int=modeloVersao,val aprovada:Boolean=false) {
@@ -212,7 +212,7 @@ fun comVisualPreservado(origem: String, snapshot: String): String {
 /** Pacote híbrido abre o próprio HTML/CSS/JS. Registro antigo continua no leitor de `html`. */
 fun htmlParaLeitor(f: Ficha, escuro: Boolean? = null): String {
     val visual = visualEmbutido(f.dados) ?: return html(f, escuro)
-    return documentoPacote(visual, f.dadosDoLeitor())
+    return documentoPacote(visual, f.dadosDoLeitor(), escuro)
 }
 
 private fun textoHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -233,14 +233,20 @@ private fun memoriaDoRegistro(registro: String): String {
 }
 
 /** Documento autocontido. O JS do pacote roda só na WebView isolada; `d` segue o registro financeiro para o snapshot. */
-fun documentoPacote(visual: JSONObject, registro: String): String {
+fun documentoPacote(visual: JSONObject, registro: String, escuro: Boolean? = null): String {
     val recursos = visual.optJSONObject("recursos") ?: JSONObject()
     val corpo = aplicarRecursos(visual.optString("html"), recursos)
     val css = quebrarTag(aplicarRecursos(visual.optString("css"), recursos), "style")
     val js = quebrarTag(visual.optString("js"), "script")
     val dados = registro.replace("<", "\\u003c")
-    return """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"><style>$css
-input[type=range],button,select,summary{min-height:48px}@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}</style></head><body>$corpo${memoriaDoRegistro(registro)}<footer>$aviso</footer><script>var d=$dados;function el(id){return document.getElementById(id)||{textContent:''};}
+    val midiaEscura = when (escuro) {
+        true -> "all"
+        false -> "not all"
+        null -> "(prefers-color-scheme:dark)"
+    }
+    return """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"><style>body{overflow-wrap:anywhere;font:1rem/1.5 system-ui;margin:20px;color:#0f1f38;background:#ffffff}@media $midiaEscura{body{color:#e8eef8;background:#0b1424}}
+$css
+input[type=range],button,select,summary{min-height:48px}input[type=number],input[type=checkbox],input[type=radio]{min-height:48px}input[type=checkbox],input[type=radio]{min-width:48px}@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}</style></head><body>$corpo${memoriaDoRegistro(registro)}<footer>$aviso</footer><script>var d=$dados;function el(id){return document.getElementById(id)||{textContent:''};}
 $js
 </script></body></html>"""
 }

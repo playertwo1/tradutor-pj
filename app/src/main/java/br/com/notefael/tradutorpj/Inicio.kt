@@ -76,8 +76,12 @@ fun secoesInicio(itens: List<CartaoInicio>, favoritos: Set<String>): SecoesInici
             .map { grupo -> grupo.maxWith(compareBy<CartaoInicio> { it.versao }.thenBy { it.data }) }
             .map { it.copy(favorito = it.grupo in favoritos) }
             .sortedByDescending { it.data }
-    val rascunhos = ultimas { !it.aprovada }
     val aprovados = ultimas { it.aprovada }
+    val versaoAprovada = aprovados.associate { it.grupo to it.versao }
+    val rascunhos = ultimas { !it.aprovada }.filter { rascunho ->
+        val aprovada = versaoAprovada[rascunho.grupo]
+        aprovada == null || rascunho.versao > aprovada
+    }
     val favoritosLista = (rascunhos + aprovados)
         .filter { it.favorito }
         .groupBy { it.grupo }

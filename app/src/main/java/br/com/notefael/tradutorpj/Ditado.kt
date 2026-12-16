@@ -257,7 +257,9 @@ private val produtosDitados = listOf(
     "Consórcio" to rx("""cons[oó]rcio"""),
     "SAC × Price" to rx("""\b(?:sac|price)\b"""),
     "Capital de giro" to rx("""capital de giro"""),
-    "Antecipação" to rx("""antecip(?:a[çc][ãa]o|ar)""")
+    "Antecipação" to rx("""antecip(?:a[çc][ãa]o|ar)"""),
+    // M41: só o token CNC explícito. "Estudo de caso" sozinho não vira CNC.
+    "Equipamento CNC" to rx("""\bcnc\b""")
 )
 
 private val periodoMes = rx("""^\s*(?:ao m[êe]s\b|por m[êe]s\b|a\.\s?m\.?|mensa(?:l|is)\b)""")
@@ -286,6 +288,10 @@ fun interpretarDitado(falado: String): PedidoDitado {
     val produto = achadosProduto.singleOrNull()
     if (achadosProduto.size > 1) ambiguidades += Ambiguidade(
         CampoDitado.PRODUTO, achadosProduto.joinToString(), "Qual é o produto?"
+    )
+    // M41: estudo de caso sem produto explícito não recebe produto por suposição.
+    if (achadosProduto.isEmpty() && rx("""estudo de caso""").containsMatchIn(t)) ambiguidades += Ambiguidade(
+        CampoDitado.PRODUTO, "estudo de caso", "Qual é o produto deste estudo de caso?"
     )
 
     var reserva: BigDecimal? = null

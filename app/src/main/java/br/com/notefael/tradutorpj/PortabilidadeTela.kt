@@ -1,0 +1,161 @@
+package br.com.notefael.tradutorpj
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+
+/*
+ * M54 · Armazenamento e portabilidade na tela de Configurações (H9, H12, D7, D12).
+ * Medição, prévia e mensagens são funções puras, testadas sem tela. Nenhum botão daqui apaga dados.
+ */
+
+// ---- Modelo da tela ----
+
+data class LinhaEspaco(val rotulo: String, val arquivos: Int, val bytes: Long, val recriavel: Boolean, val explicacao: String)
+
+/** Uma linha por categoria, inclusive as vazias, na ordem de [CategoriaEspaco]. */
+fun linhasDeEspaco(medicao: MedicaoEspaco): List<LinhaEspaco> = medicao.usos.map {
+    LinhaEspaco(it.categoria.rotulo, it.arquivos, it.bytes, it.categoria.recriavel, it.categoria.explicacao)
+}
+
+fun formatarBytes(bytes: Long): String {
+    val pt = Locale.forLanguageTag("pt-BR")
+    return when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> "%.1f KB".format(pt, bytes / 1024.0)
+        bytes < 1024L * 1024L * 1024L -> "%.1f MB".format(pt, bytes / (1024.0 * 1024.0))
+        else -> "%.1f GB".format(pt, bytes / (1024.0 * 1024.0 * 1024.0))
+    }
+}
+
+data class ResumoPrevia(val titulo: String, val linhas: List<String>, val podeConfirmar: Boolean, val conflitos: Int)
+
+/** Texto da prévia. Só descreve; quem grava é [restaurarPortavel], depois da confirmação. */
+fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
+    val a = previa.acervo
+    val linhas = mutableListOf(
+        "Novos: ${a.novos.size} · Em conflito: ${a.conflitos.size} · Já existentes: ${a.duplicadas}",
+        "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}",
+        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada (D7).",
+    )
+    if (a.conflitos.isNotEmpty()) {
+        linhas += "Conflitos ficam como estão, a menos que você marque substituir. Nada é apagado sem essa escolha."
+    }
+    if (a.rejeitados.isNotEmpty()) {
+        linhas += "${a.rejeitados.size} registro(s) inválido(s). O pacote inteiro é recusado e nada será importado."
+    }
+    return ResumoPrevia("Prévia da importação", linhas, previa.podeRestaurar, a.conflitos.size)
+}
+
+fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
+    ResultadoRestauracao.NaoConfirmada -> "Importação cancelada. Nada foi alterado."
+    is ResultadoRestauracao.Restaurada -> "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+    is ResultadoRestauracao.Falhou -> r.motivo
+}
+
+fun mensagemExportacao(r: ResultadoExportacao): String = when (r) {
+    is ResultadoExportacao.Exportada -> "Biblioteca exportada: ${r.pacote.fichas} explicador(es) aprovado(s), " +
+        "${r.pacote.colecoes} coleção(ões), ${r.pacote.favoritos} favorito(s)." +
+        (if (r.pacote.recusadas > 0) " ${r.pacote.recusadas} ficaram de fora por não passarem na conferência." else "")
+    is ResultadoExportacao.Falhou -> r.motivo
+}
+
+fun mensagemFalhaExportacao(e: Throwable): String = when (e) {
+    is IllegalArgumentException -> (e.message ?: "Nada para exportar") + ". Nada foi gravado."
+    else -> "Falha ao montar o pacote. Nada foi gravado."
+}
+
+/** Falha ao ler o arquivo da importação. Em todos os casos o acervo continua como estava. */
+fun mensagemFalhaLeitura(e: Throwable): String = when (e) {
+    is IOException -> "Não foi possível ler o arquivo. Nada foi alterado."
+    is JSONException -> "Arquivo incompleto ou ilegível. Nada foi alterado."
+    is IllegalArgumentException, is IllegalStateException -> (e.message ?: "Arquivo inválido") + ". Nada foi alterado."
+    else -> "Arquivo inválido. Nada foi alterado."
+}
+
+// ---- Tela ----
+
+@Composable
+fun PortabilidadeTela(
+    contexto: Context,
+    bib: Biblioteca,
+    previa: PreviaRestauracao?,
+    mensagem: String?,
+    onExportar: () -> Unit,
+    onImportar: () -> Unit,
+    onConfirmar: (substituirConflitos: Boolean) -> Unit,
+    onCancelar: () -> Unit,
+) {
+    var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
+    var medicaoFalhou by remember { mutableStateOf(false) }
+    // Mede de novo depois de cada exportação ou importação (a mensagem muda).
+    LaunchedEffect(mensagem) {
+        val r = withContext(Dispatchers.IO) { runCatching { medirAreaDoApp(contexto, bib) } }
+        medicao = r.getOrNull()
+        medicaoFalhou = r.isFailure
+    }
+    var substituir by remember(previa) { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Armazenamento", style = MaterialTheme.typography.titleMedium)
+        val m = medicao
+        when {
+            m != null -> {
+                Text("Total ocupado: ${formatarBytes(m.total)} · Pode ser recriado: ${formatarBytes(m.recriavel)}")
+                linhasDeEspaco(m).forEach { l ->
+                    Text(
+                        "${l.rotulo} · ${l.arquivos} arquivo(s) · ${formatarBytes(l.bytes)} · " +
+                            (if (l.recriavel) "recriável" else "não recriável"),
+                    )
+                    Text(l.explicacao, style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Nada é apagado por esta tela.", style = MaterialTheme.typography.bodySmall)
+            }
+            medicaoFalhou -> Text("Não foi possível medir o espaço agora.")
+            else -> Text("Medindo o espaço usado…")
+        }
+
+        Text("Exportar e importar", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "O pacote leva só explicadores aprovados, coleções e favoritos. Credenciais, anexos, temporários e conversas temporárias ficam de fora.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Botao("Exportar biblioteca") { onExportar() }
+        Botao("Importar biblioteca") { onImportar() }
+
+        if (mensagem != null) Text(mensagem)
+
+        if (previa != null) {
+            val resumo = resumoDaPrevia(previa)
+            Text(resumo.titulo, style = MaterialTheme.typography.titleMedium)
+            resumo.linhas.forEach { Text(it) }
+            if (resumo.podeConfirmar && resumo.conflitos > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = substituir, onCheckedChange = { substituir = it })
+                    Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
+                }
+            }
+            if (resumo.podeConfirmar) Botao("Confirmar importação") { onConfirmar(substituir) }
+            Botao("Cancelar importação") { onCancelar() }
+        }
+    }
+}

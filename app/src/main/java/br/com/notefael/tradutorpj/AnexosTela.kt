@@ -1,0 +1,170 @@
+package br.com.notefael.tradutorpj
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.io.InputStream
+
+/** Tipos oferecidos ao seletor do Android. A validação de verdade é de [tipoDeAnexo]. */
+internal val TIPOS_SELECIONAVEIS = arrayOf(
+    "application/pdf",
+    "image/*",
+    "text/*",
+    "application/csv",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+
+/** Arquivo escolhido pelo seletor. Nada é lido até [abrir], que roda em IO dentro de [AnexosAtendimento.processar]. */
+class FonteUri private constructor(
+    private val contexto: Context,
+    private val uri: Uri,
+    override val nome: String,
+    override val mime: String?,
+    override val tamanho: Long?
+) : FonteAnexo {
+    override val origem: OrigemAnexo = OrigemAnexo.ARQUIVOS
+
+    /** SecurityException (permissão revogada) sobe como está e vira [FalhaAnexo.PERMISSAO_REVOGADA]. */
+    override fun abrir(): InputStream =
+        contexto.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo indisponível")
+
+    companion object {
+        /** Lê nome e tamanho declarados. Chame fora da thread principal. Sem metadados, nome genérico. */
+        fun de(contexto: Context, uri: Uri): FonteUri {
+            var nome = "arquivo"
+            var tamanho: Long? = null
+            runCatching {
+                contexto.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        val iNome = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (iNome >= 0 && !c.isNull(iNome)) nome = c.getString(iNome)
+                        val iTamanho = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (iTamanho >= 0 && !c.isNull(iTamanho)) tamanho = c.getLong(iTamanho)
+                    }
+                }
+            }
+            val mime = runCatching { contexto.contentResolver.getType(uri) }.getOrNull()
+            return FonteUri(contexto, uri, nome, mime, tamanho)
+        }
+    }
+}
+
+/** Arquivos do atendimento: seletor múltiplo, estado por arquivo, prévia e escolha de linhas (M30, M32). */
+@Composable
+fun AnexosTela(
+    itens: List<Anexo>,
+    linhasEscolhidas: Map<String, Set<Int>>,
+    aoEscolher: (List<Uri>) -> Unit,
+    aoLer: (String) -> Unit,
+    aoCancelar: (String) -> Unit,
+    aoRepetir: (String) -> Unit,
+    aoRemover: (String) -> Unit,
+    aoAlternarLinha: (String, Int) -> Unit,
+    aoGuardar: (Anexo) -> Unit
+) {
+    val seletor = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) aoEscolher(uris)
+    }
+    Text("Arquivos do atendimento", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "PDF, foto, texto, planilha ou Word. Cada arquivo fica só neste atendimento, volta ao reabrir e nada vai para a base geral.",
+        style = MaterialTheme.typography.bodyMedium
+    )
+    Botao("Escolher arquivos") { seletor.launch(TIPOS_SELECIONAVEIS) }
+    val visiveis = itens.filter { it.estado != EstadoAnexo.Removido }
+    if (visiveis.isEmpty()) Text("Nenhum arquivo neste atendimento.", style = MaterialTheme.typography.bodyMedium)
+    visiveis.forEach { anexo ->
+        CartaoAnexo(
+            anexo, linhasEscolhidas[anexo.id].orEmpty(),
+            aoLer, aoCancelar, aoRepetir, aoRemover, aoAlternarLinha, aoGuardar
+        )
+    }
+}
+
+@Composable
+private fun CartaoAnexo(
+    anexo: Anexo,
+    escolhidas: Set<Int>,
+    aoLer: (String) -> Unit,
+    aoCancelar: (String) -> Unit,
+    aoRepetir: (String) -> Unit,
+    aoRemover: (String) -> Unit,
+    aoAlternarLinha: (String, Int) -> Unit,
+    aoGuardar: (Anexo) -> Unit
+) {
+    val estado = anexo.estado
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(anexo.nome, style = MaterialTheme.typography.titleSmall)
+            Text(descricaoAnexo(anexo), style = MaterialTheme.typography.bodySmall)
+            Text(rotuloEstado(anexo), style = MaterialTheme.typography.bodyMedium)
+            if (estado == EstadoAnexo.Recebido) Botao("Ler arquivo") { aoLer(anexo.id) }
+            if (estado == EstadoAnexo.Recebido || estado == EstadoAnexo.Processando) {
+                TextButton(onClick = { aoCancelar(anexo.id) }) { Text("Cancelar leitura") }
+            }
+            if (estado is EstadoAnexo.Falha && estado.motivo.podeRepetir) {
+                Botao("Tentar de novo") { aoRepetir(anexo.id) }
+            }
+            if (estado is EstadoAnexo.PreviaPronta) {
+                PreviaAnexo(anexo, estado.texto, escolhidas, aoAlternarLinha, aoGuardar)
+            }
+            TextButton(onClick = { aoRemover(anexo.id) }) { Text("Remover do atendimento") }
+        }
+    }
+}
+
+@Composable
+private fun PreviaAnexo(
+    anexo: Anexo,
+    texto: String?,
+    escolhidas: Set<Int>,
+    aoAlternarLinha: (String, Int) -> Unit,
+    aoGuardar: (Anexo) -> Unit
+) {
+    if (texto.isNullOrBlank()) return
+    val linhas = texto.lines()
+    Text(
+        "Linhas escolhidas: ${escolhidas.size} de ${linhas.size}. Só elas entram no pedido, ao tocar em Incluir no pedido.",
+        style = MaterialTheme.typography.bodySmall
+    )
+    linhas.take(LINHAS_NA_TELA).forEachIndexed { indice, linha ->
+        val numero = indice + 1
+        Surface(
+            onClick = { aoAlternarLinha(anexo.id, numero) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = numero in escolhidas, onCheckedChange = null)
+                Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    if (linhas.size > LINHAS_NA_TELA) {
+        Text("Mostrando as primeiras $LINHAS_NA_TELA de ${linhas.size} linhas.", style = MaterialTheme.typography.bodySmall)
+    }
+    TextButton(onClick = { aoGuardar(anexo) }) { Text("Guardar na base deste atendimento") }
+}

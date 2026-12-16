@@ -212,6 +212,19 @@ class AnexosAtendimento(
 
     @Synchronized fun item(id: String): Anexo = requireNotNull(itens[id]) { "Anexo desconhecido" }
 
+    /**
+     * Recupera anexos já lidos numa sessão anterior (RepositorioMateriais). Só entra [EstadoAnexo.PreviaPronta]
+     * deste atendimento, com caminho e hash. Não relê a origem: o texto salvo é a prévia. Chame antes de [itens] mudar.
+     */
+    @Synchronized fun restaurar(salvos: List<Anexo>) {
+        salvos.forEach { a ->
+            require(a.atendimentoId == atendimentoId && a.estado is EstadoAnexo.PreviaPronta) { "Anexo salvo inválido" }
+            require(a.caminho != null && a.hash != null && a.id.matches(Regex("[A-Za-z0-9_-]+"))) { "Anexo salvo sem cópia" }
+            require(a.id !in itens) { "Id de anexo repetido" }
+            itens[a.id] = a
+        }
+    }
+
     private fun ocupados() = itens.values.count { it.estado !is EstadoAnexo.Falha && it.estado != EstadoAnexo.Removido }
 
     /** Vincula os arquivos a este atendimento, sem ler o conteúdo. Recusas aparecem no próprio item. */

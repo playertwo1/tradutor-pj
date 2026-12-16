@@ -28,13 +28,7 @@ fun compartilhar(ctx:Context,f:Ficha,web:WebView,pdf:Boolean,cenario:Int?=null){
     val dados=JSONArray(JSONArray("[$raw]").getString(0))
     require(webViewJsonEquivalente(dados.getString(0),f.dadosDoLeitor())) { "Aprove as alterações antes de enviar." }
     val arq=prepararArquivo(ctx,f,pdf,cenario,Tela(dados.getString(1),dados.getString(2),dados.getString(3),dados.getString(4),dados.getString(5)))
-    val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",arq)
-    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
-     type=tipoMime(pdf)
-     putExtra(Intent.EXTRA_STREAM,uri)
-     clipData=ClipData.newRawUri(arq.name,uri)
-     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    },"Compartilhar com o cliente"))
+    abrirFolhaCompartilhamento(ctx,arq,tipoMime(pdf))
    }.onFailure{
     val motivo=(it as? IllegalArgumentException)?.message?:"Não foi possível preparar o arquivo."
     android.widget.Toast.makeText(ctx,motivo,1).show()
@@ -43,11 +37,26 @@ fun compartilhar(ctx:Context,f:Ficha,web:WebView,pdf:Boolean,cenario:Int?=null){
  }
 }
 
+/** Abre a folha de compartilhamento do Android para um arquivo já gravado no cache do app. */
+internal fun abrirFolhaCompartilhamento(ctx:Context,arq:File,mime:String){
+ val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",arq)
+ ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
+  type=mime
+  putExtra(Intent.EXTRA_STREAM,uri)
+  clipData=ClipData.newRawUri(arq.name,uri)
+  addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+ },"Compartilhar com o cliente"))
+}
+
+/** Limpa sobras com mais de um dia e cria uma pasta isolada em cache/envios. */
+internal fun diretorioEnvios(ctx:Context):File{
+ File(ctx.cacheDir,"envios").listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86_400_000L}?.forEach{it.deleteRecursively()}
+ return File(ctx.cacheDir,"envios/"+UUID.randomUUID()).apply{mkdirs()}
+}
+
 /** Limpeza, montagem e gravação fora da main. */
 internal suspend fun prepararArquivo(ctx:Context,f:Ficha,pdf:Boolean,cenario:Int?,tela:Tela,onde:CoroutineDispatcher=Dispatchers.IO):File=withContext(onde){
- // Sobras de envios com mais de um dia; o destino já teve tempo de ler.
- File(ctx.cacheDir,"envios").listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86_400_000L}?.forEach{it.deleteRecursively()}
- val dir=File(ctx.cacheDir,"envios/"+UUID.randomUUID()).apply{mkdirs()}
+ val dir=diretorioEnvios(ctx)
  val arq=File(dir,nomeArquivo(f.produto,f.cliente,f.versao,pdf))
  if(!pdf)arq.writeText(htmlDoCliente(f,cenario))
  else gravarPdf(arq,blocosDoPdf(f,cenario,tela))

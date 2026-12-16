@@ -46,6 +46,10 @@ data class Congelamento(val ficha: Ficha, val html: String)
 fun congelar(origem: Ficha, dadosCapturados: String, agora: Long): Congelamento {
     val dados = comVisualPreservado(origem.dados, dadosCapturados)
     val ficha = origem.copy(dados = dados, data = agora, prompt = origem.prompt, modelo = origem.modelo, aprovada = true)
+    val revisaoCaso = validarEstudoCasoParaAprovacao(ficha)
+    require(revisaoCaso.aprovado) {
+        "Aprovação bloqueada para estudo de caso: ${revisaoCaso.achados.joinToString("; ") { it.mensagem }}"
+    }
     return Congelamento(ficha, htmlParaLeitor(ficha))
 }
 
@@ -94,6 +98,7 @@ fun executarAprovacao(
     reverterRoom: () -> Unit,
 ): ResultadoAprovacao {
     if (!ficha.aprovada || html.isBlank()) return ResultadoAprovacao.Falhou("rascunho")
+    if (!validarEstudoCasoParaAprovacao(ficha).aprovado) return ResultadoAprovacao.Falhou("estudo-caso")
     try {
         escreverTemp(html)
     } catch (e: Exception) {

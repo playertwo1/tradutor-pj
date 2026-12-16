@@ -56,7 +56,7 @@ private fun inicioDoErro(entrada:java.io.InputStream?):String=runCatching{
   if(n>0)String(trecho,0,n) else ""
  }.orEmpty()
 }.getOrDefault("")
-private fun http(url:String,token:String?=null,body:String?=null,form:Boolean=false):String{
+internal fun http(url:String,token:String?=null,body:String?=null,form:Boolean=false):String{
  val c=URL(url).openConnection() as HttpURLConnection
  try{
   c.instanceFollowRedirects=false

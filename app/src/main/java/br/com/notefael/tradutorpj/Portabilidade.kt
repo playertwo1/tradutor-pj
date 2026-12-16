@@ -120,6 +120,10 @@ private fun itemDoPacote(tipo: String, id: String, conteudo: String) =
  * Só fichas aprovadas (D7), fora de [gruposTemporarios],
  * legíveis pela importação; coleções e favoritos apenas com esses grupos. Credenciais, anexos, base de
  * conhecimento, rascunhos, arquivos temporários e HTML congelado não entram.
+ *
+ * Marcadores (favoritos e coleções) só referenciam grupos que saem no pacote. Uma coleção que tinha grupos e
+ * ficou sem nenhum deles também sai: sua existência só fazia sentido por causa do conteúdo retirado.
+ * Nada do acervo local é alterado.
  */
 fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): PacotePortavel {
     val aprovadas = local.fichas.filter { it.aprovada }
@@ -134,6 +138,7 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
     val colecoes = EstadoColecoes(
         local.colecoes.colecoes
             .filter { it.id.matches(idPortavel) && !it.id.matches(soDigitos) }
+            .filter { c -> c.grupos.isEmpty() || c.grupos.any { it in grupos } }
             .map { it.copy(grupos = it.grupos intersect grupos) }
     )
     val favoritos = local.favoritos intersect grupos
@@ -158,13 +163,20 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
 
 private class ConteudoPortavel(val fichas: List<JSONObject>, val colecoes: EstadoColecoes, val favoritos: Set<String>)
 
+/** Arquivo antigo (lista da 0.1.0 ou acervo com soma): só fichas, sem coleções nem favoritos. [analisarAcervo] confere a soma. */
+private fun abrirAcervoAntigo(texto: String): ConteudoPortavel {
+    analisarAcervo(texto, emptyList())
+    val itens = if (texto.trimStart().startsWith("[")) JSONArray(texto) else JSONObject(texto).getJSONArray("itens")
+    return ConteudoPortavel((0 until itens.length()).map { itens.getJSONObject(it) }, EstadoColecoes(), emptySet())
+}
+
 /** Lança se o pacote for ilegível, de outro esquema, incompleto ou alterado. */
 private fun abrirPacote(texto: String): ConteudoPortavel {
+    if (texto.trimStart().startsWith("[")) return abrirAcervoAntigo(texto)
     val raiz = runCatching { JSONObject(texto) }.getOrNull()
     requireNotNull(raiz) { "Arquivo incompleto ou ilegível" }
-    require(raiz.optString("formato") == FORMATO_PORTAVEL && raiz.optInt("esquema") == ESQUEMA_PORTAVEL) {
-        "Formato ou versão de pacote desconhecido"
-    }
+    if (raiz.optString("formato") != FORMATO_PORTAVEL) return abrirAcervoAntigo(texto)
+    require(raiz.optInt("esquema") == ESQUEMA_PORTAVEL) { "Formato ou versão de pacote desconhecido" }
     val inventario = raiz.getJSONArray("inventario")
     val itens = (0 until inventario.length()).map { inventario.getJSONObject(it) }
     require(itens.all { resumo(it.getString("conteudo")) == it.getString("sha256") } &&
@@ -246,7 +258,7 @@ fun restaurarPortavel(
             // Grupo do pacote -> grupo local. A importação pode ter separado atendimentos (H9).
             val vinculos = mutableMapOf<String, MutableSet<String>>()
             conteudo.fichas.forEach { o ->
-                val id = o.getString("id")
+                val id = o.optString("id")
                 val cliente = o.getString("cliente")
                 val produto = o.getString("produto")
                 val alvo = analise.novos.find { it.id == id }?.grupo

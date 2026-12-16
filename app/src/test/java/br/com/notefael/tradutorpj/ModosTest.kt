@@ -137,4 +137,38 @@ class ModosTest {
         assertFalse(editavel.plano.perguntas.contains(PERGUNTA_TAXA))
         assertTrue(editavel.plano.hipoteses.any { it.contains("Controle editável") })
     }
+
+    // ---------- M41: o Produto da conferência cobre o texto; escolha explícita não é trocada ----------
+
+    private val estudoCnc = "Estudo de caso fictício: Oficina Horizonte CNC"
+
+    @Test
+    fun produtoDaConferenciaEvitaPerguntarDeNovo() {
+        // Só o texto não conhece CNC (catálogo fixo): pergunta o produto.
+        val soTexto = efeito(ouvir(abrirConversa(SELECAO_AUTOMATICA), estudoCnc))
+        assertEquals("Conversacional", soTexto.modo)
+        assertTrue(soTexto.plano.perguntas.contains(PERGUNTA_PRODUTO))
+        // Com o Produto já preenchido pela conferência, não pergunta de novo e o pedido segue fiel.
+        val naTela = efeitoNaTela(SELECAO_AUTOMATICA, estudoCnc, "Equipamento CNC", "", "", "", "", "", "")
+        assertEquals("Equipamento CNC", naTela.campos.produto)
+        assertFalse(naTela.plano.perguntas.contains(PERGUNTA_PRODUTO))
+        val rapido = efeitoNaTela("Rápido", estudoCnc, "Equipamento CNC", "", "", "", "", "", "")
+        assertTrue(rapido.plano.hipoteses.none { it.startsWith("Produto não informado") })
+        assertTrue(textoEnviado(estudoCnc, rapido.plano).startsWith(estudoCnc))
+        // D9 foi revogada em 13/12: o aviso de risco não promete bloqueio de documento ou dado bancário.
+        assertTrue(rapido.plano.riscos.contains("bloqueio"))
+        assertFalse(rapido.plano.riscos.contains("bancário"))
+        assertFalse(rapido.plano.riscos.contains("documento"))
+    }
+
+    @Test
+    fun estudoDeConsorcioNaoViraCncEEscolhaExplicitaPrevalece() {
+        val consorcio = "Estudo de caso fictício de consórcio em 120 meses"
+        val doTexto = efeito(ouvir(abrirConversa(SELECAO_AUTOMATICA), consorcio))
+        assertEquals("Consórcio", doTexto.campos.produto)
+        assertFalse(doTexto.plano.perguntas.contains(PERGUNTA_PRODUTO))
+        // Formulário com Consórcio e pedido que diz CNC: o campo vence, nada é convertido.
+        val escolhido = efeitoNaTela(SELECAO_AUTOMATICA, estudoCnc, "Consórcio", "", "", "", "", "", "")
+        assertEquals("Consórcio", escolhido.campos.produto)
+    }
 }

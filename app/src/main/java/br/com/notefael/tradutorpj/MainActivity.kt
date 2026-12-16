@@ -79,11 +79,13 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  val pedidoEstado=rememberSaveable{mutableStateOf("")}
  var pedido by pedidoEstado
  var produto by rememberSaveable{mutableStateOf("")}
+ var produtoManual by rememberSaveable{mutableStateOf("")} // só seleção ou edição do usuário; o que o texto sugere não entra aqui
  var cliente by rememberSaveable{mutableStateOf("")}
  var valor by rememberSaveable{mutableStateOf("")}
  var prazo by rememberSaveable{mutableStateOf("")}
  var taxa by rememberSaveable{mutableStateOf("")}
  var reserva by rememberSaveable{mutableStateOf("2")}
+ var materiaisNoPedido by rememberSaveable{mutableStateOf("")} // só o que o gerente incluiu em Materiais; ver blocoDoPedido
  var ajuste by rememberSaveable{mutableStateOf("")}
  var busca by rememberSaveable{mutableStateOf("")}
  var filtro by rememberSaveable{mutableStateOf("Todos")}
@@ -116,6 +118,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  var ouvir by ouvirEstado
  val sessaoEstado=remember{mutableStateOf(SessaoDitado())}
  var painelDitado by remember{mutableStateOf(PainelDitado("","","","","",emptyList(),emptyList()))}
+ var manuais by rememberSaveable{mutableStateOf(emptyList<CampoConferido>())} // campos editados à mão nesta conferência; sobrevivem à rotação e zeram ao conferir
  var confirmar by remember{mutableStateOf(false)}
  var retomar by remember{mutableStateOf(false)}
  var conectado by remember{mutableStateOf(false)}
@@ -270,22 +273,28 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
    }.addOnFailureListener{falhou()}
   }
  }
+ var previaPortavel by remember{mutableStateOf<PreviaRestauracao?>(null)}
+ var mensagemPortavel by remember{mutableStateOf<String?>(null)}
  val exportar=rememberLauncherForActivityResult(CreateDocument("application/json")){uri->
   if(uri!=null)scope.launch{
-   runCatching{withContext(Dispatchers.IO){bib.exportarComResumo().also{r->requireNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use{it.write(r.texto)}}}}
-    .onSuccess{avisoCurto(it.aviso)}.onFailure{avisoCurto("Falha ao exportar.")}
+   val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
+   mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
   }
  }
  val importar=rememberLauncherForActivityResult(OpenDocument()){uri->
   if(uri==null){definirFila(PassoFila.TerminouOuCancelou);return@rememberLauncherForActivityResult}
   scope.launch{
-   runCatching{withContext(Dispatchers.IO){requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use{r->
-    val b=CharArray(4096);val s=StringBuilder()
-    while(true){val n=r.read(b);if(n<0)break;s.append(b,0,n);require(s.length<5000000)}
-    bib.importar(s.toString())
-   }}}
-    .onSuccess{definirFila(PassoFila.Importou(it.map{item->item.id}),it);it.forEach{item->guardarLocal(item)};origem=TELA_AJUSTES;saindo.value=false;ficha=it.first();tela=telaDeAcesso(OrigemAcesso.IMPORTACAO,it.first().aprovada,"Apresentar")}
-    .onFailure{definirFila(PassoFila.TerminouOuCancelou);avisoCurto("Arquivo inválido ou muito grande.")}
+   val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
+   r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
+  }
+ }
+ fun confirmarPortabilidade(substituir:Boolean){
+  val p=previaPortavel?:return
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
+    .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
+   previaPortavel=null;mensagemPortavel=mensagemResultado(r)
+   if(r is ResultadoRestauracao.Restaurada)atualizar()
   }
  }
  val telaAtual=rememberUpdatedState(tela)
@@ -372,17 +381,26 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  LaunchedEffect(tela){if(!telaOuveDitado(tela))soltarDitado(FimCaptura.PAUSA)}
  fun conferir(){
   if(sessaoEstado.value.ouvindo)soltarDitado(FimCaptura.PAUSA)
-  val lidos=camposDe(pedido)
-  val reservaTexto=Regex("""reserva\D{0,15}([\d.,]+)""").find(pedido.busca())?.groupValues?.get(1)
-  val painel=completarComDitado(lidos.produto?:produto,lidos.valor.orEmpty(),lidos.prazo.orEmpty(),lidos.taxa.orEmpty(),reservaTexto.orEmpty(),pedido)
+  val painel=leituraDaConferencia(produtoManual,pedido)
+  val lido=camposInferidos(painel,clienteDoPedido(pedido))
   produto=painel.produto
-  valor=painel.valor
-  prazo=painel.prazo
-  taxa=painel.taxa
-  reserva=painel.reserva.ifBlank{"2"}
-  cliente=clienteDoPedido(pedido)
+  valor=lido.valor
+  prazo=lido.prazo
+  taxa=lido.taxa
+  reserva=lido.reserva
+  cliente=lido.cliente
+  manuais=emptyList()
   painelDitado=painel
   tela="Confira antes de gerar"
+ }
+ fun refazerConferencia(novo:String){
+  if(novo==pedido)return
+  val painel=leituraDaConferencia(produtoManual,novo)
+  val depois=camposInferidos(painel,clienteDoPedido(novo))
+  val t=trocarInferidos(CamposInferidos(cliente,valor,prazo,taxa,reserva),manuais,depois)
+  pedido=novo;produto=painel.produto
+  cliente=t.cliente;valor=t.valor;prazo=t.prazo;taxa=t.taxa;reserva=t.reserva
+  painelDitado=painel
  }
  fun limparTroca(){modoManual="";trocaPendente="";instrucaoTravada="";textoTravado=""}
  fun gerarAgora(){
@@ -391,7 +409,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   val fundo=if(produto=="Consórcio"&&!ajustando)reserva.replace(',','.').toDoubleOrNull() else 0.0
   if(fundo==null||fundo !in 0.0..20.0){avisoCurto("Confira o fundo de reserva de 0% a 20%.");return}
   val corpo=if(ajustando)pedido else textoEnviado(pedido,efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado).plano)
-  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"
+  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"+(if(materiaisNoPedido.isBlank())"" else "\n"+materiaisNoPedido)
   if(faltaParaGerar(ajustando,produto,pedido)){avisoCurto("Informe o produto e o pedido.");return}
   if(!ajustando&&texto.length>ComposicaoPedido.MAXIMO_PEDIDO){avisoCurto("Pedido longo demais. Resuma o texto.");return}
   val tipo=if(ajustando)anterior!!.produto else produto
@@ -419,12 +437,18 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
     val nova=Ficha(grupo=grupo,produto=tipo,cliente=(if(ajustando)anterior!!.cliente else cliente).ifBlank{"Dados ilustrativos"},versao=maxOf(anterior?.versao?:0,lista.filter{it.grupo==grupo}.maxOfOrNull{it.versao}?:0)+1,dados=dados)
     withContext(Dispatchers.IO){
      if(conversa!=null)Historico(bib.revisoes,grupo){nova.id}.ajustar(origem!!,conversa,conteudoDe(JSONObject(dados)))
-     else registrarRevisao(bib.revisoes,grupo,nova.id,dados)
+     else{
+      registrarRevisao(bib.revisoes,grupo,nova.id,dados)
+      // Liga os materiais deste atendimento ao grupo da ficha e abre um rascunho novo. Falha aqui não derruba a geração.
+      if(anterior==null)runCatching{repositorioDeMateriais(ctx).vincularRascunhoAoGrupo(grupo)}
+      Unit
+     }
     }
     correcao=corrigido?.let{nova.id to it.diagnosticoInicial.texto()}
     definirFila(PassoFila.TerminouOuCancelou)
     ficha=nova
     guardarLocal(nova)
+    if(anterior==null)materiaisNoPedido=""
     saindo.value=false
     tela="Revisar"
    }catch(e:Exception){
@@ -527,7 +551,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.",style=MaterialTheme.typography.bodySmall)
        Botao("Conferir pedido"){
         origem=TELA_INICIO;saindo.value=false;navegou=true
-        ficha=null;ajuste="";produto="";revisaoId="";historicoAberto=false
+        ficha=null;ajuste="";produto="";produtoManual="";manuais=emptyList();revisaoId="";historicoAberto=false
         limparTroca();conferir()
        }
        val secoes=secoesInicio(lista.map{cartaoDe(it)},favoritos)
@@ -569,7 +593,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
          TextButton({seguirContinuidade(r.ficha,r.acao)}){Text(r.ficha.produto+" · "+r.ficha.cliente+" · "+r.acao.rotulo)}
         }
        }
-       Botao("+   Novo explicador"){origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";tela="Novo explicador"}
+       Botao("+   Novo explicador"){origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";produtoManual="";manuais=emptyList();tela="Novo explicador"}
        val situacaoPedida=when(situacaoFiltro){
         "Rascunhos"->SituacaoRevisao.RASCUNHO
         "Desatualizados"->SituacaoRevisao.DESATUALIZADO
@@ -613,14 +637,16 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
       }
       "Novo explicador"->{
        Text("O que você quer explicar ao cliente?")
-       Escolha(produtos,produto){produto=it;mudarPedido("Explique $it para ")}
+       Escolha(produtos,produto){produto=it;produtoManual=it;mudarPedido("Explique $it para ")}
        Campo(if(ouvir)"Transcrição ao vivo" else "Seu pedido",pedido,true){mudarPedido(it)}
        Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
        if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
        Botao("Conferir pedido"){limparTroca();conferir()}
+       MateriaisAtendimento(aoIncluirNoPedido={lista->materiaisNoPedido=blocoDoPedido(lista)})
       }
       "Confira antes de gerar"->{
-       Campo("Pedido transcrito",pedido,true){pedido=it}
+       Campo("Pedido transcrito",pedido,true){refazerConferencia(it)}
+       if(materiaisNoPedido.isNotBlank())Text("Materiais no pedido (só leitura):\n"+materiaisNoPedido,style=MaterialTheme.typography.bodySmall)
        if(painelDitado.ambiguidades.isNotEmpty()){
         Text("Ambiguidades")
         painelDitado.ambiguidades.forEach{Text(it.pergunta+" ("+it.trecho+")")}
@@ -629,9 +655,9 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         Text("Correções aplicadas")
         painelDitado.correcoes.forEach{Text(it.original+" → "+it.normalizado)}
        }
-       Campo("Produto",produto){produto=it};Campo("Cliente",cliente){cliente=it}
-       Campo("Valor",valor){valor=it};Campo("Prazo em meses",prazo){prazo=it};Campo("Taxas",taxa){taxa=it}
-       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva){reserva=it}
+       Campo("Produto",produto){produto=it;produtoManual=it;painelDitado=painelDitado.copy(ambiguidades=painelDitado.ambiguidades.filter{a->a.campo!=CampoDitado.PRODUTO}+ambiguidadesDeProduto(it,pedido))};Campo("Cliente",cliente){cliente=it;manuais=marcarEditado(manuais,CampoConferido.CLIENTE)}
+       Campo("Valor",valor){valor=it;manuais=marcarEditado(manuais,CampoConferido.VALOR)};Campo("Prazo em meses",prazo){prazo=it;manuais=marcarEditado(manuais,CampoConferido.PRAZO)};Campo("Taxas",taxa){taxa=it;manuais=marcarEditado(manuais,CampoConferido.TAXA)}
+       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva){reserva=it;manuais=marcarEditado(manuais,CampoConferido.RESERVA)}
        val efeitoModo=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado)
        PainelDoModo(efeitoModo,trocaPendente,{trocaPendente=it},{
         val base=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,"","","")
@@ -684,8 +710,10 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
        Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
-       Botao("Exportar biblioteca"){exportar.launch("Tradutor-PJ.json")}
-       Botao("Importar biblioteca"){importar.launch(arrayOf("application/json"))}
+       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,
+        {exportar.launch("Tradutor-PJ.json")},{importar.launch(arrayOf("application/json"))},
+        {substituir->confirmarPortabilidade(substituir)},
+        {previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)})
        Text("Tradutor PJ 0.1.0 · $aviso")
       }
      }
@@ -709,6 +737,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
          Text("Riscos",fontWeight=FontWeight.Bold);Text(p.riscos)
         }
        }
+       AcessoPesquisaAuditoria(f,bib.revisoes,cofre){guardarLocal(it)}
       }
        var web by remember{mutableStateOf<WebViewIsolada?>(null)}
       val guardaAprovacao=remember(f.id){GuardaReentrada()}
@@ -859,16 +888,17 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         }
        }else if(laudoRevisao?.classificacao==ClassificacaoConferencia.Inconsistencia)Text("Inconsistência impede aprovar. Não há liberação manual.")
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&tela=="Compartilhar com o cliente"&&f.aprovada){
-       var tipo by remember{mutableStateOf(formato)}
-       Escolha(listOf("PDF","HTML"),tipo){tipo=it}
-       val cenarios=cenariosDeExportacao(f.produto,f.dados)
-       var cenario by remember(f.id){mutableStateOf(cenarios.getOrNull(runCatching{JSONObject(f.dadosDoLeitor()).optInt("selecionado",0)}.getOrDefault(0))?:"")}
-       if(cenarios.isNotEmpty())Escolha(cenarios,cenario){cenario=it}
-       Botao("Compartilhar $tipo"){web?.let{compartilhar(ctx,f,it,tipo=="PDF",cenarios.indexOf(cenario).takeIf{i->i>=0})}}
+       CentralCompartilhamento(ctx,f,formato,
+        aoPdf={i->web?.let{compartilhar(ctx,f,it,true,i)}},
+        aoHtmlExplicador={i->web?.let{compartilhar(ctx,f,it,false,i)}},
+        painelMp4={i->
+         var capitulosVideo by remember(f.id){mutableStateOf(CapituloVideo.entries.toSet())}
+         PainelVideoExport(ctx,f,web,i,capitulosVideo,{capitulosVideo=it},{})
+        })
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
        if(chrome.edicao&&fila.isEmpty())TextButton({
         val campos=camposDaFicha(f)
-        cliente=f.cliente;produto=f.produto;valor=campos.valor;prazo=campos.prazo
+        cliente=f.cliente;produto=f.produto;produtoManual=f.produto;valor=campos.valor;prazo=campos.prazo
         taxa=campos.taxa;reserva=campos.reserva
         pedido="Explique "+produto;ajuste="";tela="Ajustar pedido"
        }){Text("Criar nova versão")}
