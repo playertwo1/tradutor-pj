@@ -67,24 +67,53 @@ class RepositorioMateriais(private val raiz: File) {
      * - Se [atendimentoId] for o rascunho atual, abre um rascunho novo. Os materiais antigos continuam guardados.
      */
     fun vincularAtendimentoAoGrupo(atendimentoId: String, grupo: String, origemTemporaria: Boolean) {
-        noFundo {
-            require(atendimentoId.isNotBlank()) { "Atendimento inválido" }
-            require(grupo.isNotBlank()) { "Grupo inválido" }
-            val vinculos = lerVinculosSync()
-            val mapa = vinculos.getJSONObject("vinculos")
-            val ligado = mapa.optString(atendimentoId, "").takeIf { it.isNotEmpty() }
-            require(ligado == null || ligado == grupo) { "Materiais já ligados a outra ficha" }
-            val temporarios = vinculos.optJSONArray("temporarios") ?: JSONArray()
-            val jaMarcado = (0 until temporarios.length()).any { temporarios.getString(it) == grupo }
-            val marcar = origemTemporaria && !jaMarcado
-            if (ligado == null || marcar) {
-                mapa.put(atendimentoId, grupo)
-                if (marcar) temporarios.put(grupo)
-                vinculos.put("temporarios", temporarios)
-                gravarSeguro(arquivoVinculos(), vinculos.toString())
-            }
-            if (rascunhoSync() == atendimentoId) novoRascunhoSync()
+        noFundo { vincularSync(atendimentoId, grupo, origemTemporaria) }
+    }
+
+    /** Lê e vincula o mesmo rascunho sem intercalar outra operação na fila. */
+    fun vincularRascunhoAoGrupo(grupo: String): String = noFundo {
+        val id = rascunhoSync()
+        vincularSync(id, grupo, lerAtendimentoSync(id).origemTemporaria)
+        id
+    }
+
+    private fun vincularSync(atendimentoId: String, grupo: String, origemTemporaria: Boolean) {
+        require(atendimentoId.isNotBlank()) { "Atendimento inválido" }
+        require(grupo.isNotBlank()) { "Grupo inválido" }
+        val vinculos = lerVinculosSync()
+        val mapa = vinculos.getJSONObject("vinculos")
+        val ligado = mapa.optString(atendimentoId, "").takeIf { it.isNotEmpty() }
+        require(ligado == null || ligado == grupo) { "Materiais já ligados a outra ficha" }
+        val temporarios = vinculos.optJSONArray("temporarios") ?: JSONArray()
+        val jaMarcado = (0 until temporarios.length()).any { temporarios.getString(it) == grupo }
+        val marcar = origemTemporaria && !jaMarcado
+        if (ligado == null || marcar) {
+            mapa.put(atendimentoId, grupo)
+            if (marcar) temporarios.put(grupo)
+            vinculos.put("temporarios", temporarios)
+            gravarSeguro(arquivoVinculos(), vinculos.toString())
         }
+        if (rascunhoSync() == atendimentoId) novoRascunhoSync()
+    }
+
+    private fun lerVinculosSync(): JSONObject {
+        val arquivo = arquivoVinculos()
+        if (Files.notExists(arquivo.toPath())) {
+            return JSONObject().put("versao", 1).put("vinculos", JSONObject())
+        }
+        val doc = JSONObject(arquivo.readText())
+        require(!doc.has("versao") || doc.get("versao") == 1) { "Versão de vínculos desconhecida" }
+        val mapa = doc.getJSONObject("vinculos")
+        for (id in mapa.keys()) {
+            require(id.isNotBlank() && (mapa.get(id) as? String)?.isNotBlank() == true) { "Vínculo inválido" }
+        }
+        if (doc.has("temporarios")) {
+            val grupos = doc.getJSONArray("temporarios")
+            for (i in 0 until grupos.length()) {
+                require((grupos.get(i) as? String)?.isNotBlank() == true) { "Grupo temporário inválido" }
+            }
+        }
+        return doc
     }
 
     /**
@@ -92,7 +121,10 @@ class RepositorioMateriais(private val raiz: File) {
      * é acervo antigo: vazio, ausência legítima. Arquivo que não se lê ou não se entende lança, e quem chama recusa a
      * exportação em vez de tratar a falha como "nenhum grupo temporário".
      */
-    fun gruposTemporarios(): Set<String> = noFundo { gruposTemporariosSync() }
+    fun gruposTemporarios(): Set<String> = noFundo {
+        val grupos = lerVinculosSync().optJSONArray("temporarios") ?: return@noFundo emptySet()
+        (0 until grupos.length()).mapTo(mutableSetOf()) { grupos.getString(it) }
+    }
 
     /** Grupo ao qual o atendimento foi ligado, ou nulo se ainda é rascunho. */
     fun grupoDo(atendimentoId: String): String? = noFundo {
@@ -166,13 +198,14 @@ class RepositorioMateriais(private val raiz: File) {
     }
 
     private fun lerAtendimentoSync(atendimentoId: String): DadosAtendimento {
-        val vazio = DadosAtendimento(atendimentoId, BaseConhecimento(), emptyList(), emptyMap(), emptyMap(), emptyList())
+        val vazio = DadosAtendimento(atendimentoId, BaseConhecimento(), emptyList(), emptyMap(), emptyMap(), emptyList(), origemTemporaria = false)
         val arquivo = arquivoAtendimento(atendimentoId)
         val texto = lerTextoSync(arquivo) ?: return vazio
         return try {
             val doc = JSONObject(texto)
             require(doc.getInt("versao") == 1 && doc.getString("atendimentoId") == atendimentoId) { "Atendimento divergente" }
             vazio.copy(
+                origemTemporaria = doc.optBoolean("origemTemporaria", false),
                 anexos = lerAnexos(atendimentoId, doc.getJSONArray("anexos")),
                 linhas = lerLinhas(doc.getJSONObject("linhas")),
                 trechos = lerTrechos(doc.getJSONObject("trechos")),
@@ -244,6 +277,7 @@ class RepositorioMateriais(private val raiz: File) {
         return JSONObject()
             .put("versao", 1)
             .put("atendimentoId", d.atendimentoId)
+            .put("origemTemporaria", d.origemTemporaria)
             .put("anexos", anexos)
             .put("linhas", linhas)
             .put("trechos", trechos)

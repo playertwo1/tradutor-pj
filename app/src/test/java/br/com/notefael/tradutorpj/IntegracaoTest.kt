@@ -25,7 +25,8 @@ class IntegracaoTest {
         val envios = mutableListOf<String>()
         gerarCom(listOf(exemplo), envios = envios)
         assertEquals(1, envios.size)
-        assertTrue(envios[0].contains("Prompt inédito v$VERSAO_PROMPT_INEDITO"))
+        val versaoEnviada = Regex("""Prompt inédito v(\d+)""").find(envios.single())?.groupValues?.get(1)
+        assertEquals(VERSAO_PROMPT_INEDITO.toString(), versaoEnviada)
         assertTrue(envios[0].contains("- pmt:"))
         assertTrue(envios[0].contains(indices))
     }

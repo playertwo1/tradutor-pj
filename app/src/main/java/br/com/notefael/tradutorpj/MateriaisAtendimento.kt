@@ -355,6 +355,7 @@ class MateriaisAtendimentoEstado(
         private set
     var base by mutableStateOf(BaseConhecimento())
         private set
+    private var origemTemporaria = false
     var sessao by mutableStateOf(SessaoConhecimento(atendimentoId))
         private set
     /** O que está incluído no pedido agora. Cada inclusão substitui a anterior. */
@@ -380,6 +381,7 @@ class MateriaisAtendimentoEstado(
 
     /** Recupera anexos, base, escolhas e inclusões. Chame uma vez, na thread principal. */
     fun aplicar(dados: DadosAtendimento) {
+        origemTemporaria = dados.origemTemporaria
         base = dados.base
         anexos.restaurar(dados.anexos)
         linhas.clear()
@@ -403,7 +405,8 @@ class MateriaisAtendimentoEstado(
         return DadosAtendimento(
             atendimentoId, base, anexos.itens(), linhas.toMap(),
             trechos.filterKeys { it !in temporarios },
-            incluidos.filterNot { i -> temporarios.any { i.chave.startsWith("base:$it:") } }
+            incluidos.filterNot { i -> temporarios.any { i.chave.startsWith("base:$it:") } },
+            origemTemporaria = origemTemporaria || temporarios.isNotEmpty()
         )
     }
 
@@ -494,6 +497,10 @@ class MateriaisAtendimentoEstado(
     /** Conversa temporária é escolha desta tela e não é gravada. */
     fun alterarSessao(nova: SessaoConhecimento) {
         sessao = SessaoConhecimento(atendimentoId, nova.temporaria)
+        if (nova.temporaria && !origemTemporaria) {
+            origemTemporaria = true
+            salvar()
+        }
     }
 
     private fun podarFonte(fonteId: String) {

@@ -1,6 +1,6 @@
 # Tradutor PJ · Roadmap de entrega
 
-**16/12/2026 · Base V0.1.0 · [Checkpoint ativo M03](docs/roadmap/v02/M03.md) · Compilação local bloqueada na última auditoria**
+**16/12/2026 · Base V0.1.0 · [Checkpoint ativo M03](docs/roadmap/v02/M03.md) · Compilação debug e release verificada em 16/12/2026**
 
 O gerente pede uma explicação, confere de onde vieram os números, aprova uma versão, explora alternativas com o cliente e entrega o cenário escolhido. O primeiro ensaio começa na V0.2. A validação do atendimento com o autor continua em M22.
 
@@ -8,7 +8,7 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 
 ## Agora · estabilizar a base
 
-1. **Recuperar as duas variantes.** Revisar os dois commits de cenários posteriores à base local 7c5a27f e preservar as alterações em andamento. Completar a origem temporária em MateriaisAtendimento e RepositorioMateriais. Repetir compilação e testes debug e release. Última execução da auditoria com compilação FAIL e testes NOT_RUN.
+1. **Compilação recuperada.** Vínculos de materiais e origem temporária restaurados. Gradle gerou os APKs debug e release. Passaram 630 testes unitários por variante e 4 instrumentados da WebView no emulador Android 36. A exportação do backup continua bloqueada até integrar os grupos temporários na tela.
 2. **Proteger o acervo.** Regressões dos achados 2–4 da auditoria em M19/M54. Recarregar preferências após restauração, validar bytes antes de gravar e explicar o bloqueio de origem antes do seletor. A correção da superfície exposta não encerra a V0.8.
 3. **Conferir as premissas.** Em M16, manter o aviso de defasagem mesmo sem conexão. Medir as duas leituras do acervo e as consultas em série antes de mudar a estratégia.
 4. **Retomar M03.** [M01](docs/reviews/M01.md) e [M02](docs/reviews/M02.md) têm evidências anteriores. O mapa de saídas de [M03](docs/reviews/M03.md) ainda exige revisão do autor. R7 mantém logins reais suspensos. Usar transporte falso, pacote QA e dados fictícios.

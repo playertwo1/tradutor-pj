@@ -474,18 +474,18 @@ class CoordenadorPesquisaTest {
 
     /** Repositório que anota em que thread foi tocado e falha sob comando. A falha acontece antes de qualquer escrita. */
     private class RepositorioRastreado(private val base: RepositorioRevisoes) : RepositorioRevisoes {
-        val threads = ConcurrentLinkedQueue<String>()
+        val threads = ConcurrentLinkedQueue<Thread>()
         @Volatile var falharAoGravar = false
         @Volatile var falharAoListar = false
 
         override fun gravar(revisao: Revisao) {
-            threads.add(Thread.currentThread().name)
+            threads.add(Thread.currentThread())
             if (falharAoGravar) throw IOException("disco cheio")
             base.gravar(revisao)
         }
 
         override fun listar(atendimentoId: String): List<Revisao> {
-            threads.add(Thread.currentThread().name)
+            threads.add(Thread.currentThread())
             if (falharAoListar) throw IOException("banco indisponível")
             return base.listar(atendimentoId)
         }
@@ -509,7 +509,8 @@ class CoordenadorPesquisaTest {
                 BuscaPublica { emptyList() }, TransporteSgs { throw IOException("sem rede") }, revisor, repo, { hoje },
                 io = executor.asCoroutineDispatcher(),
             )
-            assertTrue(Thread.currentThread().name != "io-teste")
+            val threadIo = executor.submit<Thread> { Thread.currentThread() }.get()
+            assertTrue(Thread.currentThread() !== threadIo)
             runBlocking {
                 val previa = c.preverEmIo(fichaSemLaudo, GPT).getOrThrow() as Previa.Pronta
                 val consulta = c.consultarRevisorEmIo(previa.proposta.autorizar(), ControleRevisao(), fichaSemLaudo, 2000L).getOrThrow()
@@ -521,7 +522,7 @@ class CoordenadorPesquisaTest {
             }
             // Prévia, parecer e gravação leram ou gravaram, e nenhum fora da thread de IO.
             assertTrue(repo.threads.size >= 4)
-            assertEquals(setOf("io-teste"), repo.threads.toSet())
+            assertEquals(setOf(threadIo), repo.threads.toSet())
         } finally {
             executor.shutdownNow()
         }

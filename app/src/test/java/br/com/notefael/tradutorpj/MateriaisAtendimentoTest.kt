@@ -413,6 +413,40 @@ class MateriaisAtendimentoTest {
     }
 
     @Test
+    fun origemTemporariaSobreviveAoRetornoParaSessaoNormalEReabertura() {
+        val repo = repositorio()
+        val id = repo.rascunhoAtual()
+        val estado = abrir(repo, id)
+        estado.alterarSessao(SessaoConhecimento(id, temporaria = true))
+        estado.alterarSessao(SessaoConhecimento(id))
+        abrir(repositorio(), id).salvarAgora()
+        assertEquals(id, repositorio().vincularRascunhoAoGrupo("grupo-a"))
+        repo.vincularAtendimentoAoGrupo(id, "grupo-a", false)
+        repo.vincularRascunhoAoGrupo("grupo-b")
+        assertEquals(setOf("grupo-a"), repositorio().gruposTemporarios())
+        assertTrue(runCatching { repo.vincularAtendimentoAoGrupo(id, "grupo-b", false) }.isFailure)
+        assertEquals("grupo-a", repo.grupoDo(id))
+    }
+
+    @Test
+    fun vinculosAntigosSaoPreservadosEArquivoInvalidoNaoEhSobrescrito() {
+        val repo = repositorio()
+        val id = repo.rascunhoAtual()
+        val arquivo = File(tmp.root, "materiais/vinculos.json")
+        arquivo.writeText("""{"vinculos":{"antigo":"grupo-1"}}""")
+        assertTrue(repo.gruposTemporarios().isEmpty())
+        repo.vincularAtendimentoAoGrupo("antigo", "grupo-1", true)
+        assertEquals(setOf("grupo-1"), repo.gruposTemporarios())
+        for (texto in listOf("[", """{"vinculos":{},"temporarios":false}""", """{"vinculos":{},"temporarios":[42]}""")) {
+            arquivo.writeText(texto)
+            assertTrue(runCatching { repo.gruposTemporarios() }.isFailure)
+            assertTrue(runCatching { repo.vincularRascunhoAoGrupo("grupo-2") }.isFailure)
+            assertEquals(texto, arquivo.readText())
+            assertEquals(id, repo.rascunhoAtual())
+        }
+    }
+
+    @Test
     fun materialDeConversaTemporariaNaoGravaNemOTrechoEscolhidoNemOIncluido() {
         val id = repositorio().rascunhoAtual()
         val estado = abrir(repositorio(), id)
