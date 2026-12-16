@@ -314,7 +314,11 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
    val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
     .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
    previaPortavel=null;mensagemPortavel=mensagemResultado(r)
-   if(r is ResultadoRestauracao.Restaurada)atualizar()
+   // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
+   if(r is ResultadoRestauracao.Restaurada){
+    val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
+    lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
+   }
   }
  }
  val telaAtual=rememberUpdatedState(tela)

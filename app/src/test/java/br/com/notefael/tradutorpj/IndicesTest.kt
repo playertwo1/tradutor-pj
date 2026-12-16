@@ -116,6 +116,27 @@ class IndicesTest {
         assertEquals(BigDecimal("0.14"), leitura.valor)
     }
 
+    @Test fun quedaDeConexaoNaoApagaOAvisoDeDefasado() {
+        var falhar = false
+        val cliente = cliente { if (falhar) throw IOException("sem rede") else ponto("01/11/2026", "0.050788") }
+        assertTrue(cliente.consultar(listOf(SerieOficial.CDI)).single() is ResultadoIndice.Defasado)
+        falhar = true
+        val texto = textoDosIndices(cliente.consultar(listOf(SerieOficial.CDI)))
+        assertTrue(texto, texto.endsWith("último confirmado; consulta nova indisponível; defasado"))
+    }
+
+    @Test fun leituraVigenteEnvelheceSemConexaoEPassaAAvisar() {
+        var falhar = false
+        var dia = hoje
+        val cliente = ClienteSgs(TransporteSgs { if (falhar) throw IOException("sem rede") else ponto("10/12/2026", "0.050788") }, hoje = { dia })
+        cliente.consultar(listOf(SerieOficial.CDI))
+        falhar = true
+        dia = LocalDate.of(2026, 12, 17)
+        assertFalse(textoDosIndices(cliente.consultar(listOf(SerieOficial.CDI))).contains("defasado"))
+        dia = LocalDate.of(2026, 12, 18)
+        assertTrue(textoDosIndices(cliente.consultar(listOf(SerieOficial.CDI))).endsWith("; defasado"))
+    }
+
     @Test fun indisponivelDevolveUltimoConfirmadoComAsDatasOriginais() {
         var falhar = false
         var dia = hoje

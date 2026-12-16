@@ -108,8 +108,8 @@ sealed class ResultadoIndice {
         override val serie: SerieOficial get() = leitura.serie
     }
 
-    /** A consulta nova falhou. [leitura] é a última que o órgão de fato devolveu, com as datas daquela obtenção. */
-    data class UltimoConfirmado(val leitura: LeituraOficial) : ResultadoIndice() {
+    /** A consulta nova falhou. [leitura] é a última que o órgão de fato devolveu, com as datas daquela obtenção; [defasado] é a idade dela no dia desta consulta. */
+    data class UltimoConfirmado(val leitura: LeituraOficial, val defasado: Boolean = false) : ResultadoIndice() {
         override val serie: SerieOficial get() = leitura.serie
     }
 
@@ -147,7 +147,7 @@ class ClienteSgs(
         val corpo = try {
             transporte.obter(urlUltimo(serie))
         } catch (_: Exception) {
-            return confirmados[serie.codigo]?.let { ResultadoIndice.UltimoConfirmado(it) }
+            return confirmados[serie.codigo]?.let { ResultadoIndice.UltimoConfirmado(it, serieDefasada(serie, it.dataReferencia, hoje())) }
                 ?: ResultadoIndice.Falha(serie, FalhaConsulta.INDISPONIVEL)
         }
         val pontos = analisarSgs(corpo) ?: return ResultadoIndice.Falha(serie, FalhaConsulta.ILEGIVEL)
@@ -328,7 +328,10 @@ fun textoDosIndices(resultados: List<ResultadoIndice>): String {
 fun textoIndice(resultado: ResultadoIndice): String = when (resultado) {
     is ResultadoIndice.Confirmado -> leituraTexto(resultado.leitura, "confirmado")
     is ResultadoIndice.Defasado -> leituraTexto(resultado.leitura, "defasado")
-    is ResultadoIndice.UltimoConfirmado -> leituraTexto(resultado.leitura, "último confirmado; consulta nova indisponível")
+    is ResultadoIndice.UltimoConfirmado -> leituraTexto(
+        resultado.leitura,
+        "último confirmado; consulta nova indisponível" + if (resultado.defasado) "; defasado" else "",
+    )
     is ResultadoIndice.Falha ->
         "Aviso: ${resultado.serie.rotulo} SGS ${resultado.serie.codigo} indisponível (${avisoFalha(resultado.motivo)}). Sem valor."
 }

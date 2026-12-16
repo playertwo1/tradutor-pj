@@ -9,8 +9,8 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 ## Agora · estabilizar a base
 
 1. **Compilação e exportação de backup recuperadas.** Vínculos de materiais, origem temporária e exportação de backup na tela integrados, com validação de origem, espaço e teto de 5 MB em UTF-8 antes de abrir o seletor de arquivo. Gradle gerou os APKs debug e release e aprovou as suítes unitárias nas duas variantes.
-2. **Proteger o acervo.** Em M19/M54, falta recarregar preferências (favoritos e coleções) na tela após restauração (achado 2 da auditoria). A correção da superfície exposta não encerra a V0.8.
-3. **Conferir as premissas.** Em M16, manter o aviso de defasagem mesmo sem conexão. Medir as duas leituras do acervo e as consultas em série antes de mudar a estratégia.
+2. **Acervo protegido após restauração.** Favoritos e coleções são recarregados na tela depois de importar o backup. Conferido no emulador com favoritos (dois explicadores fictícios continuaram favoritos após reiniciar); coleções na tela NOT_RUN. [M54](docs/reviews/M54.md) e a V0.8 seguem abertos.
+3. **Premissas conferidas.** O índice atrasado agora mantém o aviso de defasagem sem conexão ([M16](docs/reviews/M16.md)). Abrir o acervo com 500 fichas fictícias levou 43 ms de mediana no emulador: não há motivo para mudar a estratégia. As consultas ao SGS são em série e uma resposta lenta segura as demais (limite de leitura atual: 50 s por série); mudar isso fica como sugestão.
 4. **Retomar M03.** [M01](docs/reviews/M01.md) e [M02](docs/reviews/M02.md) têm evidências anteriores. O mapa de saídas de [M03](docs/reviews/M03.md) ainda exige revisão do autor. R7 mantém logins reais suspensos. Usar transporte falso, pacote QA e dados fictícios.
 
 ## Entregas e fichas
