@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * O Painel recalcula offline a cada definir(), sem chamar Ia.
  */
 
-const val VERSAO_PROMPT_INEDITO = 3
+const val VERSAO_PROMPT_INEDITO = 4
 const val VERSAO_MODELO_INEDITO = 2
 
 private val IDENTIFICADOR_COMPONENTE = Regex("[A-Za-z][A-Za-z0-9_]{0,63}")
@@ -347,12 +347,13 @@ object ComposicaoPedido {
         return buildString {
             appendLine("Prompt inédito v$VERSAO_PROMPT_INEDITO, modelo v$VERSAO_MODELO_INEDITO.")
             appendLine(GUIA_VISUAL)
-            appendLine("Você pode criar controles inéditos, com id, tipo (numero, selecao ou booleano), unidade, minimo, maximo, valorInicial e resultadoIds.")
-            appendLine("Para estudo de caso com miniaplicativo, sincronize contexto, decisão, hipóteses, consequências, resumo e memória de cálculo no mesmo estado offline.")
+            appendLine("Você pode criar controles inéditos, com id, tipo (numero, selecao ou booleano), unidade, minimo, maximo, valorInicial e resultadoIds, escolhendo faixas realistas para o contexto PJ e evitando divisões por zero ou estados indefinidos nos limites.")
+            appendLine("Para estudo de caso com miniaplicativo, sincronize contexto, decisão, hipóteses, consequências, resumo e memória de cálculo no mesmo estado offline, deixando claras as premissas de cada cenário.")
+            appendLine("Didática e conversa com o cliente: traduza jargões técnicos para português simples sem perder precisão, explicando o que é a atividade financeira, como funciona na prática, o impacto no caixa e no custo total, os riscos e limitações, com tom claro, empático e objetivo.")
             appendLine("Cada resultado usa fórmula com os ids declarados e somente estas funções:")
             appendLine(catalogo)
             appendLine("Fontes disponíveis, com órgão, referência e data: $textoFontes.")
-            appendLine("Não invente dados.")
+            appendLine("Guardrails: não invente dados, taxas, alíquotas tributárias, regras fiscais ou políticas; quando faltar informação, declare como hipótese editável e indique o que confirmar com o cliente.")
             append("Pedido: $pedido")
         }
     }

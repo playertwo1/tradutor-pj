@@ -72,7 +72,9 @@ class BuscaSeriesSuportadas(
 
 /** Texto enviado ao revisor: a cópia mínima da proposta e o formato exato da resposta. Nada do texto do explicador. */
 internal fun instrucaoRevisor(copia: String): String = """
-    |Revise a cópia mínima abaixo: fórmulas, premissas, fontes e números. Não invente fontes nem números.
+    |Revise tecnicamente a cópia mínima abaixo: fórmulas, premissas, cenários, fontes e números.
+    |Verifique consistência matemática (incluindo periodicidade de taxas e casos-limite), clareza e completude das premissas dos cenários, e aderência estrita às fontes citadas. Aponte qualquer número, taxa ou regra sem respaldo na cópia, sem inventar fontes, alíquotas nem valores.
+    |Escreva resumo, achado e justificativa em português brasileiro claro, objetivo e acionável para o gerente PJ.
     |Responda somente JSON válido, em português brasileiro, com: resumo (texto), posicao ("MANTEM", "RETIRA" ou "INCONCLUSIVO") e achados (lista).
     |Cada achado tem: id (texto único), gravidade ("CRITICO", "ALTO", "MEDIO", "BAIXO" ou "INFORMATIVO"), achado, justificativa, referencia e diferenca (objeto com campo, antes e depois, ou null).
     |Cópia:

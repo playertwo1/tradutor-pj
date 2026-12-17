@@ -119,9 +119,10 @@ object Correcao {
 
     /** Texto enviado ao gerador. Só diagnóstico. */
     fun pedidoDeReparo(diagnostico: Diagnostico): String = buildString {
-        appendLine("Corrija a resposta anterior no envelope ${PacoteHibrido.VERSAO}.")
+        appendLine("Corrija a resposta anterior no envelope ${PacoteHibrido.VERSAO} (ou no registro JSON completo solicitado).")
         appendLine("Diagnóstico: ${diagnostico.texto()}")
-        append("Responda apenas o pacote completo, sem texto fora do formato.")
+        appendLine("Corrija especificamente o ponto diagnosticado, mantendo os valores válidos, as fontes declaradas e a explicação clara em português brasileiro, sem inventar dados ou regras.")
+        append("Responda apenas o pacote JSON completo e válido, sem texto fora do formato.")
     }
 
     /** Linhas só do original (-) e só do reparo (+), até 200. */

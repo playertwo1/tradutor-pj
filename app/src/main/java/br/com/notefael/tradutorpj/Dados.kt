@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.*
 import org.json.*
 
 const val aviso="Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
-const val promptVersao=6
+const val promptVersao=7
 const val modeloVersao=7
 val produtos=listOf("Consórcio","SAC × Price","Capital de giro","Antecipação")
 @Entity

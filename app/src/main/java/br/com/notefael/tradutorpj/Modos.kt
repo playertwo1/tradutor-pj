@@ -183,6 +183,12 @@ fun textoEnviado(pedido: String, plano: PlanoModo): String {
     val abertas = (plano.perguntas + plano.questionario).distinct()
     val hipoteses = plano.hipoteses + abertas.map { "Pergunta em aberto. Hipótese editável, sem número inventado: $it" }
     val linhas = mutableListOf(pedido.trimEnd(), "Modo: ${plano.modo}")
+    val orientacaoModo = when (plano.modo) {
+        "Rápido" -> "Orientação do modo: resposta concisa e direta para uso imediato com o cliente, destacando números-chave, riscos e próximo passo prático."
+        "Conversacional" -> "Orientação do modo: tom empático e claro para diálogo com o cliente, apontando lacunas sem inventar dados e sugerindo perguntas objetivas."
+        else -> "Orientação do modo: análise estruturada comparando cenários com premissas explícitas, impacto no caixa/custo total e pontos de decisão."
+    }
+    linhas += orientacaoModo
     if (hipoteses.isNotEmpty()) {
         linhas += "Hipóteses assumidas:"
         hipoteses.forEach { linhas += "- $it" }
