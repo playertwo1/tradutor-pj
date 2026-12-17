@@ -157,15 +157,28 @@ class Historico(
     fun contextoDoAjuste(origem: Revisao, ajuste: Ajuste): String {
         require(reabrir(origem.id) == origem) { "Origem não corresponde à revisão guardada" }
         val c = origem.conteudo
+        val orientacao = when (ajuste) {
+            is Ajuste.SoLinguagem ->
+                "Orientação do ajuste: melhore apenas a clareza, a empatia e a didática do texto para o cliente PJ, traduzindo jargões sem perder precisão, mantendo todos os números, premissas e cenários exatamente iguais e sem inventar dados, tributos ou regras."
+            is Ajuste.NovoCenario ->
+                "Orientação do ajuste: acrescente somente o novo cenário solicitado ao fim da lista, com premissas explícitas, fórmula e cálculo passo a passo coerentes, preservando intactos todos os valores base, premissas e cenários existentes."
+        }
         return buildString {
             appendLine("Pedido de ajuste: ${ajuste.pedido}")
+            appendLine(orientacao)
             appendLine("Revisão de origem: ${origem.numero}")
             appendLine("Texto atual: ${c.texto}")
             appendLine("Premissas: ${c.premissas.joinToString("; ")}")
             appendLine("Não altere: ${ajuste.camposConstantes(c).sorted().joinToString(", ")}")
             for ((k, v) in c.valores.toSortedMap()) appendLine("$k = $v")
             append("Cenários existentes: ${c.cenarios.joinToString { it.nome }}")
-            if (ajuste is Ajuste.NovoCenario) append("\nCenário a acrescentar: ${ajuste.cenario.nome}")
+            if (ajuste is Ajuste.NovoCenario) {
+                append("\nCenário a acrescentar: ${ajuste.cenario.nome}")
+                if (ajuste.cenario.valores.isNotEmpty()) {
+                    val valoresNovo = ajuste.cenario.valores.toSortedMap().entries.joinToString(", ") { "${it.key} = ${it.value}" }
+                    append(" ($valoresNovo)")
+                }
+            }
         }
     }
 }

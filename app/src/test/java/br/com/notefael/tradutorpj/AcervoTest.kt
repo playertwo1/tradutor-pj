@@ -154,4 +154,27 @@ class AcervoTest {
         val f = r.novos.single()
         assertNotEquals("g-a", f.grupo); assertEquals(1, f.prompt); assertFalse(f.aprovada)
     }
+
+    @Test fun buscaVaziaFiltraPorProdutoEEstadoEBuscaPorDataMantemFormato() {
+        val fichas = (1..500).map { i ->
+            ficha(
+                id = "f-$i",
+                cliente = "Cliente Fictício $i",
+                aprovada = i % 2 == 0,
+                produto = if (i % 3 == 0) "Antecipação" else "Consórcio",
+            )
+        }
+        val vazia = buscarAcervo(fichas, FiltroAcervo(texto = "   ", produto = "Antecipação", estado = EstadoAcervo.APROVADO)) { true }
+        val itens = (vazia as ResultadoBusca.Itens).itens
+        assertEquals(fichas.count { it.produto == "Antecipação" && it.aprovada }, itens.size)
+
+        val esperadoData = java.time.Instant.ofEpochMilli(1_700_000_000_000)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu", java.util.Locale.ROOT))
+        val porData = buscarAcervo(
+            listOf(ficha("f-1", cliente = "Padaria Alfa"), ficha("f-2", cliente = "Oficina Beta")),
+            FiltroAcervo(texto = "$esperadoData beta"),
+        ) { true }
+        assertEquals(listOf("f-2"), (porData as ResultadoBusca.Itens).itens.map { it.atual.id })
+    }
 }

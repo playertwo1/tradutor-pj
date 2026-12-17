@@ -343,10 +343,11 @@ fun BibliotecaConteudo(
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
+    val indice = remember(lista, hoje) { indexarBiblioteca(lista, hoje) }
     val ativos = filtros.ativosCount(colecoes)
     var sugestoesDispensadasPara by rememberSaveable { mutableStateOf("") }
-    val sugestoes = remember(lista, busca, hoje) {
-        if (busca.isBlank()) emptyList() else sugestoesGerais(lista, busca, hoje).take(4)
+    val sugestoes = remember(lista, busca, hoje, indice) {
+        if (busca.isBlank()) emptyList() else sugestoesGerais(lista, busca, hoje, indice).take(4)
     }
     val mostrarSugestoes = busca.isNotBlank() && sugestoes.isNotEmpty() && sugestoesDispensadasPara != busca
 
@@ -455,13 +456,14 @@ fun BibliotecaConteudo(
         fontWeight = FontWeight.SemiBold,
     )
 
-    val itens = remember(lista, favoritos, colecoes, busca, abaAtual, filtros, hoje) {
+    val itens = remember(lista, favoritos, colecoes, busca, abaAtual, filtros, hoje, indice) {
         filtrarBiblioteca(
             lista,
             favoritos,
             colecoes,
             filtros.paraFiltroColecao(busca, abaAtual.situacao, colecoes),
             hoje,
+            indice,
         )
     }
 
@@ -872,6 +874,7 @@ fun ColecoesConteudo(
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
+    val indice = remember(lista, hoje) { indexarBiblioteca(lista, hoje) }
     var buscaLocal by rememberSaveable { mutableStateOf("") }
     var aba by rememberSaveable { mutableStateOf(AbaColecoes.TODOS.name) }
     val abaAtual = AbaColecoes.valueOf(aba)
@@ -937,13 +940,14 @@ fun ColecoesConteudo(
                 fontWeight = FontWeight.SemiBold,
             )
 
-            val totalFavoritos = remember(lista, favoritos, colecoes, hoje) {
+            val totalFavoritos = remember(lista, favoritos, colecoes, hoje, indice) {
                 filtrarBiblioteca(
                     lista,
                     favoritos,
                     colecoes,
                     FiltroColecao(somenteFavoritos = true),
                     hoje,
+                    indice,
                 ).size
             }
 
@@ -1000,13 +1004,14 @@ fun ColecoesConteudo(
             } else {
                 colecoesVisiveis.forEach { col ->
                     var menuAberto by remember { mutableStateOf(false) }
-                    val itensDaColecao = remember(lista, favoritos, colecoes, col.id, hoje) {
+                    val itensDaColecao = remember(lista, favoritos, colecoes, col.id, hoje, indice) {
                         filtrarBiblioteca(
                             lista,
                             favoritos,
                             colecoes,
                             FiltroColecao(colecaoId = col.id),
                             hoje,
+                            indice,
                         )
                     }
                     val expandida = colecaoAbertaId == col.id
@@ -1135,13 +1140,14 @@ fun ColecoesConteudo(
         }
 
         AbaColecoes.FAVORITOS -> {
-            val itensFavoritos = remember(lista, favoritos, colecoes, buscaLocal, hoje) {
+            val itensFavoritos = remember(lista, favoritos, colecoes, buscaLocal, hoje, indice) {
                 filtrarBiblioteca(
                     lista,
                     favoritos,
                     colecoes,
                     FiltroColecao(texto = buscaLocal, somenteFavoritos = true),
                     hoje,
+                    indice,
                 )
             }
             if (itensFavoritos.isEmpty()) {
@@ -1193,8 +1199,8 @@ fun ColecoesConteudo(
         }
 
         AbaColecoes.RECENTES -> {
-            val recentesLista = remember(lista, buscaLocal, hoje) {
-                val base = recentes(lista, hoje)
+            val recentesLista = remember(lista, buscaLocal, hoje, indice) {
+                val base = recentes(lista, hoje, indice = indice)
                 val termo = buscaLocal.trim().busca()
                 if (termo.isBlank()) base
                 else base.filter { r ->
@@ -1209,7 +1215,7 @@ fun ColecoesConteudo(
                 )
             } else {
                 recentesLista.forEach { r ->
-                    val situacao = situacaoDaFicha(r.ficha, hoje)
+                    val situacao = indice.situacaoDe(r.ficha, hoje)
                     Card(
                         onClick = { aoSeguirContinuidade(r.ficha, r.acao) },
                         modifier = Modifier.fillMaxWidth(),

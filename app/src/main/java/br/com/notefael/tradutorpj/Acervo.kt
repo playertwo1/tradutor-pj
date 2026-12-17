@@ -2,8 +2,9 @@ package br.com.notefael.tradutorpj
 
 import java.security.MessageDigest
 import java.text.Normalizer
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import org.json.JSONArray
@@ -33,20 +34,25 @@ sealed class ResultadoBusca {
     data class Itens(val itens: List<ItemAcervo>) : ResultadoBusca()
 }
 
-private fun semAcentos(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
+private val REGEX_ACENTOS = Regex("""\p{M}""")
+private val REGEX_ESPACOS = Regex("""\s+""")
+private val DATA_ACERVO: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT)
+
+private fun semAcentos(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(REGEX_ACENTOS, "").lowercase()
 
 private fun indice(f: Ficha) = semAcentos(
-    "${f.produto} ${f.cliente} v${f.versao} ${SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).format(Date(f.data))}"
+    "${f.produto} ${f.cliente} v${f.versao} ${Instant.ofEpochMilli(f.data).atZone(ZoneId.systemDefault()).format(DATA_ACERVO)}"
 )
 
 /** Todas as palavras do texto precisam aparecer em produto, cliente, versão ou data. Sem acento nem caixa. */
 fun buscarAcervo(fichas: List<Ficha>, filtro: FiltroAcervo, temArquivo: (Ficha) -> Boolean): ResultadoBusca {
     if (fichas.isEmpty()) return ResultadoBusca.AcervoVazio
-    val palavras = semAcentos(filtro.texto).split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    val palavras = if (filtro.texto.isBlank()) emptyList()
+        else semAcentos(filtro.texto).split(REGEX_ESPACOS).filter { it.isNotEmpty() }
     val itens = fichas.filter { f ->
         (filtro.produto == null || f.produto == filtro.produto) &&
             (filtro.estado == EstadoAcervo.TODOS || f.aprovada == (filtro.estado == EstadoAcervo.APROVADO)) &&
-            indice(f).let { i -> palavras.all { it in i } }
+            (palavras.isEmpty() || indice(f).let { i -> palavras.all { it in i } })
     }.groupBy { it.grupo }.values.map { grupo ->
         val versoes = grupo.sortedWith(compareByDescending<Ficha> { it.versao }.thenByDescending { it.data })
         ItemAcervo(versoes, versoes.filter { it.aprovada && !temArquivo(it) }.map { it.id }.toSet())
