@@ -164,4 +164,40 @@ class ColecoesTest {
         assertEquals(listOf("v"), filtrarBiblioteca(fichas, emptySet(), EstadoColecoes(), FiltroColecao(situacao = SituacaoRevisao.DESATUALIZADO), hoje).map { it.ficha.id })
         assertEquals(AcaoContinuidade.ATUALIZAR, filtrarBiblioteca(fichas, emptySet(), EstadoColecoes(), FiltroColecao(situacao = SituacaoRevisao.DESATUALIZADO), hoje).single().acao)
     }
+
+    @Test
+    fun limparFiltrosPreservaBuscaEAtualizaContagem() {
+        val estado = criarColecao(EstadoColecoes(), "Máquinas", id = "c-maq")
+        val ativo = FiltrosBiblioteca(
+            produto = "Consórcio",
+            desdeTexto = "12/12/2026",
+            somenteFavoritos = true,
+            colecaoId = "c-maq",
+        )
+        assertEquals(4, ativo.ativosCount(estado))
+        assertEquals(3, ativo.ativosCount(EstadoColecoes()))
+
+        val limpo = ativo.limpar()
+        assertEquals(0, limpo.ativosCount(estado))
+        val filtro = limpo.paraFiltroColecao(busca = "aurora", situacao = AbaBiblioteca.APROVADOS.situacao, colecoes = estado)
+        assertEquals("aurora", filtro.texto)
+        assertEquals(null, filtro.produto)
+        assertEquals(null, filtro.desde)
+        assertEquals(false, filtro.somenteFavoritos)
+        assertEquals(null, filtro.colecaoId)
+        assertEquals(SituacaoRevisao.APROVADO, filtro.situacao)
+    }
+
+    @Test
+    fun abasBibliotecaMapeiamSituacoesEDataDoDatePickerConverteSemDesvio() {
+        assertEquals(SituacaoRevisao.APROVADO, AbaBiblioteca.porRotulo("Aprovados").situacao)
+        assertEquals(SituacaoRevisao.RASCUNHO, AbaBiblioteca.porRotulo("Rascunhos").situacao)
+        assertEquals(SituacaoRevisao.DESATUALIZADO, AbaBiblioteca.porRotulo("Rever").situacao)
+
+        val utc = millisUtcDoTexto("15/12/2026")!!
+        val formatada = formatarDataFiltroUtc(utc)
+        assertEquals("15/12/2026", formatada)
+        assertTrue(millisDoDia(formatada) != null)
+        assertEquals(null, millisUtcDoTexto("invalida"))
+    }
 }

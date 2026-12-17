@@ -170,4 +170,23 @@ class InicioTest {
         assertEquals(listOf("a1"), secoes.aprovados.map { it.id })
         assertEquals(listOf("r-solo"), secoes.favoritos.map { it.id })
     }
+
+    @Test
+    fun voltarDeColecoesRetornaParaOrigemEPreservaBusca() {
+        val daBiblioteca = Retomada(TELA_COLECOES, "f-1", "rev-1", "solar", TELA_BIBLIOTECA)
+        val voltaBib = voltarSemCopia(daBiblioteca, retomarErro = false, temAjuste = false)
+        assertEquals(TELA_BIBLIOTECA, voltaBib.tela)
+        assertEquals("solar", voltaBib.busca)
+        assertEquals("", voltaBib.revisaoId)
+
+        val dosAjustes = Retomada(TELA_COLECOES, "", "", "cnc", TELA_AJUSTES)
+        val voltaAjustes = voltarSemCopia(dosAjustes, retomarErro = false, temAjuste = false)
+        assertEquals(TELA_AJUSTES, voltaAjustes.tela)
+        assertEquals("cnc", voltaAjustes.busca)
+
+        val origemDesconhecida = Retomada(TELA_COLECOES, "", "", "giro", "Outra")
+        val voltaPadrao = voltarSemCopia(origemDesconhecida, retomarErro = false, temAjuste = false)
+        assertEquals(TELA_BIBLIOTECA, voltaPadrao.tela)
+        assertEquals("giro", voltaPadrao.busca)
+    }
 }
