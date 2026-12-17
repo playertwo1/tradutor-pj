@@ -605,9 +605,14 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        })
       }
       "Biblioteca"->{
+       val hoje=LocalDate.now()
+       val indice=remember(lista,hoje){indexarBiblioteca(lista,hoje)}
        Text("Pronto para abrir sem internet")
        Campo("Buscar por produto ou cliente",busca){busca=it}
-       if(busca.isNotBlank())sugestoesGerais(lista,busca,LocalDate.now()).take(4).forEach{s->
+       val sugestoes=remember(lista,busca,hoje,indice){
+        if(busca.isNotBlank())sugestoesGerais(lista,busca,hoje,indice).take(4) else emptyList()
+       }
+       sugestoes.forEach{s->
         TextButton({busca=s.rotulo.substringBefore(" ·")}){Text(s.rotulo)}
        }
        Escolha(listOf("Todos")+produtos,filtro){filtro=it}
@@ -629,7 +634,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
          }
         }){Text("Renomear coleção")}
        }
-       val recentesAgora=recentes(lista,LocalDate.now())
+       val recentesAgora=remember(lista,hoje,indice){recentes(lista,hoje,indice=indice)}
        if(recentesAgora.isNotEmpty()){
         Text("Recentes",fontWeight=FontWeight.Bold)
         recentesAgora.take(5).forEach{r->
@@ -644,7 +649,10 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         else->SituacaoRevisao.APROVADO
        }
        val colecaoId=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
-       val itens=filtrarBiblioteca(lista,favoritos,colecoes,FiltroColecao(busca,if(filtro=="Todos")null else filtro,millisDoDia(desdeFiltro),null,situacaoPedida,colecaoId),LocalDate.now())
+       val desdeMillis=remember(desdeFiltro){millisDoDia(desdeFiltro)}
+       val itens=remember(lista,favoritos,colecoes,busca,filtro,desdeMillis,situacaoPedida,colecaoId,hoje,indice){
+        filtrarBiblioteca(lista,favoritos,colecoes,FiltroColecao(busca,if(filtro=="Todos")null else filtro,desdeMillis,null,situacaoPedida,colecaoId),hoje,indice)
+       }
        if(itens.isEmpty())Text(when{
         lista.isEmpty()->"Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
         situacaoFiltro=="Aprovados"&&lista.none{it.aprovada}->"Nenhum aprovado ainda. Rascunhos ficam no Início."
