@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
-import org.json.JSONObject
 
 /*
  * M45 · PNG e sequência de cards. O layout é Kotlin puro (medida de texto injetada); só o fim do arquivo usa Android.
@@ -76,69 +75,39 @@ private fun texto(s: String) = ItemCard.Texto(s)
 private fun forte(s: String) = ItemCard.Texto(s, negrito = true)
 
 private fun conteudoDosCards(f: Ficha, cenario: Int?): ConteudoCards {
-    val o = JSONObject(fichaParaCliente(f, cenario).dados)
-    fun t(k: String) = o.optString(k).trim()
-    fun obrigatorio(k: String, nome: String) = t(k).also { require(it.isNotEmpty()) { "Falta $nome no explicador." } }
-    val explicacao = obrigatorio("explicacao", "a explicação")
-    val risco = obrigatorio("risco", "o risco")
-    val fonte = obrigatorio("fonte", "a fonte")
-    require(o.optDouble("valor", 0.0) > 0.0 && o.optInt("prazo", 0) > 0) { "Faltam valor e prazo no explicador." }
-
-    val base = f.produto in produtos
-    val valor = o.optDouble("valor", 0.0)
-    val prazo = o.optInt("prazo", 0)
-    val taxa = t("taxa")
-    val nomeCenario = o.optJSONArray("cenarios")?.takeIf { !base }
-        ?.optJSONObject(o.optInt("selecionado", 0))?.optString("nome")?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "valores aprovados"
-    // Mesma conta do leitor: nos quatro produtos o destaque é calculado; nos demais vem do registro.
-    val calculado = if (base) resultadoEsperado(f.produto, valor, prazo, o.optDouble("taxa", 0.0), o.optDouble("reserva", 0.0)) else null
-    val principal = calculado ?: o.optDouble(if (o.has("resultado")) "resultado" else "valor", valor)
-    val rotulo = when (f.produto) {
-        "Consórcio" -> "Parcela estimada"
-        "SAC × Price" -> "Parcela Price"
-        "Capital de giro" -> "Parcela estimada"
-        "Antecipação" -> "Valor líquido"
-        else -> "Valor de referência"
-    }
-    val rotuloTaxa = when {
-        f.produto == "Consórcio" -> "Administração total"
-        base -> "Taxa mensal"
-        else -> "Taxa"
-    }
-    val condicoes = listOfNotNull(
-        "Valor: " + reais(valor),
-        "Prazo: $prazo meses",
-        "$rotuloTaxa: $taxa%",
-        t("reserva").takeIf { o.optDouble("reserva", 0.0) > 0 }?.let { "Fundo de reserva: $it%" },
-        t("lance").takeIf { o.optDouble("lance", 0.0) > 0 }?.let { "Lance: $it% (" + reais(valor * o.optDouble("lance") / 100) + ")" },
+    val expl = extrairExplicador(
+        f = f,
+        cenario = cenario,
+        cenarioPadrao = "valores aprovados",
+        incluirTaxaVazia = true,
+        erroValorPrazo = "Faltam valor e prazo no explicador.",
     )
-    val barras = barrasDoGrafico(o)
-    val maior = barras.maxOfOrNull { it.valor }?.coerceAtLeast(1.0) ?: 1.0
-    val memoria = listOf(t("formula"), t("calculo")).filter { it.isNotEmpty() } + ("$rotulo: " + reais(principal))
+    val maior = expl.barras.maxOfOrNull { it.valor }?.coerceAtLeast(1.0) ?: 1.0
+    val memoria = listOf(expl.formula, expl.calculo).filter { it.isNotEmpty() } +
+        ("${expl.rotuloPrincipal}: " + reais(expl.valorPrincipal))
     val origem = "Origem: Tradutor PJ, versão ${f.versao}, aprovada."
 
     val secoes = listOf(
-        SecaoCard("Resumo", listOf(texto(explicacao))),
-        SecaoCard("Valor principal", listOf(forte(rotulo), ItemCard.Texto(reais(principal), grande = true, negrito = true))),
-        SecaoCard("Premissas", condicoes.map(::texto)),
-        SecaoCard("Composição e custos", barras.mapIndexed { i, b -> ItemCard.Grafico(b, b.valor.coerceAtLeast(0.0) / maior, i) }),
-        SecaoCard("Riscos", listOf(texto(risco))),
+        SecaoCard("Resumo", listOf(texto(expl.explicacao))),
+        SecaoCard("Valor principal", listOf(forte(expl.rotuloPrincipal), ItemCard.Texto(reais(expl.valorPrincipal), grande = true, negrito = true))),
+        SecaoCard("Premissas", expl.premissas.map(::texto)),
+        SecaoCard("Composição e custos", expl.barras.mapIndexed { i, b -> ItemCard.Grafico(b, b.valor.coerceAtLeast(0.0) / maior, i) }),
+        SecaoCard("Riscos", listOf(texto(expl.risco))),
         SecaoCard(
             "Memória e fonte",
             listOf(forte("Como calculei")) + memoria.map(::texto) + forte("Fonte") +
-                (listOf(fonte) + t("indices").split('\n').filter { it.isNotBlank() }).map(::texto) + texto(origem),
+                (listOf(expl.fonte) + expl.indices.split('\n').filter { it.isNotBlank() }).map(::texto) + texto(origem),
         ),
         SecaoCard(
             "Aviso",
-            listOf(texto(aviso), texto("Cenário: $nomeCenario. $origem"), texto("Os riscos, a memória de cálculo e a fonte estão nos cards anteriores.")),
+            listOf(texto(aviso), texto("Cenário: ${expl.nomeCenario}. $origem"), texto("Os riscos, a memória de cálculo e a fonte estão nos cards anteriores.")),
         ),
     ).filter { it.itens.isNotEmpty() }
     require(secoes.any { it.nome == "Composição e custos" }) { "Explicador sem valores para mostrar." }
 
     val titulo = f.produto + " · " + f.cliente
-    val destaque = "$rotulo: " + reais(principal) + " · $prazo meses"
-    return ConteudoCards(titulo, nomeCenario, destaque, secoes)
+    val destaque = "${expl.rotuloPrincipal}: " + reais(expl.valorPrincipal) + " · ${expl.prazo} meses"
+    return ConteudoCards(titulo, expl.nomeCenario, destaque, secoes)
 }
 
 /* ---------- quebra e medida ---------- */
