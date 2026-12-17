@@ -125,14 +125,19 @@ fun validar(o:JSONObject){
  for(k in listOf("explicacao","risco","fonte","formula","calculo")) require(o.getString(k).isNotBlank())
  require(o.getDouble("valor") in 1.0..1e10 && o.getInt("prazo") in 1..1200 && o.getDouble("taxa") in 0.0..1000.0)
 }
-/** Registro financeiro guardado, sem envelope (1.0.0 ou 0.1.0) e sem o visual. */
-internal fun registroPlano(dados:String):JSONObject{
- val raiz=JSONObject(dados)
+/** Registro financeiro a partir da raiz já lida, sem alterar o objeto recebido. */
+internal fun registroPlanoDe(raiz:JSONObject):JSONObject{
  if(raiz.optString("formato")==PacoteHibrido.VERSAO&&raiz.has("visual"))
   return raiz.getJSONObject("visual").getJSONObject("dadosIniciais")
  if(raiz.optString("formato")=="0.1.0"&&raiz.has("dados"))return raiz.getJSONObject("dados")
- raiz.remove("visual")
  return raiz
+}
+/** Registro financeiro guardado, sem envelope (1.0.0 ou 0.1.0) e sem o visual. */
+internal fun registroPlano(dados:String):JSONObject{
+ val raiz=JSONObject(dados)
+ val plano=registroPlanoDe(raiz)
+ if(plano===raiz)raiz.remove("visual")
+ return plano
 }
 fun Ficha.dadosDoLeitor():String=registroPlano(dados).put("cliente",cliente).put("produto",produto).toString()
 fun html(f:Ficha,escuro:Boolean?=null):String {
