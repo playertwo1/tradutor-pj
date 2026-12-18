@@ -1,10 +1,11 @@
 package br.com.notefael.tradutorpj
 
+import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/** M44–M49 · Lógica pura da central. A tela Compose e a folha Android ficam NOT_RUN (sem aparelho). */
+/** M44–M49 · Lógica pura da central. A tela Compose é coberta por CentralCompartilhamentoUiTest e CentralCompartilhamentoInstrumentadaTest. */
 class CentralCompartilhamentoTest {
     private fun dados() = JSONObject().put("valor", 100000).put("prazo", 48).put("taxa", 15).put("reserva", 2)
         .put("explicacao", "Explicação fictícia").put("risco", "Risco fictício")
@@ -153,5 +154,37 @@ class CentralCompartilhamentoTest {
         assertEquals(emptyList<String>(), compararComAtual(original, f))
         val atualizado = f.copy(dados = dados().put("taxa", 20).toString())
         assertTrue(compararComAtual(original, atualizado).any { it.contains("taxa") })
+    }
+
+    @Test fun compartilharRolaComPreviaLimitadaERevisarEApresentarSeguemFixas() {
+        assertEquals(300.dp, ALTURA_PREVIA_COMPARTILHAMENTO)
+        assertTrue(telaCompartilharRolavel("Compartilhar com o cliente", temFicha = true))
+        assertFalse(telaCompartilharRolavel("Compartilhar com o cliente", temFicha = false))
+        assertFalse(telaCompartilharRolavel("Revisar", temFicha = true))
+        assertFalse(telaCompartilharRolavel("Apresentar", temFicha = true))
+
+        assertTrue(telaComLeitorFixo("Revisar", temFicha = true))
+        assertTrue(telaComLeitorFixo("Apresentar", temFicha = true))
+        assertFalse(telaComLeitorFixo("Compartilhar com o cliente", temFicha = true))
+        assertFalse(telaComLeitorFixo("Revisar", temFicha = false))
+    }
+
+    @Test fun guardaReentradaBloqueiaDuplicataELiberaNoFinallyAposFalha() {
+        val guarda = GuardaReentrada()
+        assertTrue(guarda.entrar())
+        assertTrue(guarda.ocupada())
+        assertFalse(guarda.entrar())
+
+        val falha = runCatching {
+            try {
+                throw IllegalStateException("falha simulada")
+            } finally {
+                guarda.liberar()
+            }
+        }.exceptionOrNull()
+        assertNotNull(falha)
+        assertFalse(guarda.ocupada())
+        assertTrue(guarda.entrar())
+        guarda.liberar()
     }
 }
