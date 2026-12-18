@@ -2,6 +2,10 @@
 
 Aplicativo Android (Kotlin + Jetpack Compose) para gerentes de relacionamento PJ apresentarem simulações financeiras claras, interativas e verificadas diretamente aos clientes.
 
+## Baixar
+
+Versão 0.2.0, apenas para Android: baixe o `tradutor-pj-v0.2.0.apk` na [release v0.2.0](https://github.com/playertwo1/tradutor-pj/releases/tag/v0.2.0) e instale no celular. É a primeira release publicada; as próximas usam o mesmo certificado e instalam por cima.
+
 ## Atualizações da Última Semana (10 a 17 de Dezembro de 2026)
 
 Implementações e melhorias recentes incorporadas à `main`:
