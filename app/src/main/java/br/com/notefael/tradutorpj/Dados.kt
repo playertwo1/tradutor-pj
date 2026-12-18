@@ -20,6 +20,7 @@ data class Ficha(@PrimaryKey val id:String=UUID.randomUUID().toString(),val grup
 data class Preferencia(@PrimaryKey val chave:String,val valor:String)
 @Dao interface Catalogo {
  @Query("SELECT * FROM Ficha ORDER BY data DESC") fun todas():List<Ficha>
+ @Query("SELECT id FROM Ficha WHERE grupo=:grupo") fun idsDoGrupo(grupo:String):List<String>
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun gravar(item:Ficha)
  @Insert(onConflict=OnConflictStrategy.REPLACE) fun definir(p:Preferencia)
  @Query("SELECT * FROM Preferencia") fun preferencias():List<Preferencia>
@@ -27,7 +28,8 @@ data class Preferencia(@PrimaryKey val chave:String,val valor:String)
 }
 @Database(entities=[Ficha::class,Preferencia::class,RevisaoGravada::class,Aprovacao::class],version=2,exportSchema=false)
 abstract class Banco:RoomDatabase(){ abstract fun catalogo():Catalogo; abstract fun revisoes():CatalogoRevisoes }
-class Biblioteca(val contexto:Context){
+class Biblioteca internal constructor(val contexto:Context,val db:Banco,val dao:Catalogo=db.catalogo()){
+ constructor(contexto:Context):this(contexto,Room.databaseBuilder(contexto,Banco::class.java,"biblioteca.db").addMigrations(MIGRACAO_1_2).build())
  companion object{
   private var doApp:Biblioteca?=null
   private val gravacao=Mutex()
@@ -40,15 +42,16 @@ class Biblioteca(val contexto:Context){
   /** Gravações uma de cada vez, na ordem em que foram pedidas. */
   suspend fun <T> emOrdem(bloco:()->T):T=gravacao.withLock{withContext(Dispatchers.IO){bloco()}}
  }
- val db=Room.databaseBuilder(contexto,Banco::class.java,"biblioteca.db").addMigrations(MIGRACAO_1_2).build()
- val dao=db.catalogo()
  val revisoes=RepositorioRoom(db.revisoes())
+ /** Carrega a biblioteca uma única vez na abertura e conclui pendências de arquivo local. */
+ fun carregarInicial():List<Ficha> = dao.todas().onEach{runCatching{recuperarPendencia(it)}}
  fun excluir(grupo:String){
-  val fichas=dao.todas().filter{it.grupo==grupo}
-  db.runInTransaction{dao.excluir(grupo);db.revisoes().excluir(grupo);db.revisoes().excluirAprovacao(grupo)}
-  fichas.forEach{arquivo(it).delete();File(contexto.filesDir,nomeTemp(it.id)).delete()}
+  var ids=emptyList<String>()
+  db.runInTransaction{ids=dao.idsDoGrupo(grupo);dao.excluir(grupo);db.revisoes().excluir(grupo);db.revisoes().excluirAprovacao(grupo)}
+  ids.forEach{arquivoPorId(it).delete();File(contexto.filesDir,nomeTemp(it)).delete()}
  }
- fun arquivo(f:Ficha)=File(contexto.filesDir,f.id+".html")
+ fun arquivo(f:Ficha)=arquivoPorId(f.id)
+ private fun arquivoPorId(id:String)=File(contexto.filesDir,id+".html")
  fun salvar(f:Ficha){
   f.verificar()
   arquivo(f).writeText(htmlParaLeitor(f))

@@ -69,6 +69,12 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  val o=runCatching{JSONObject(f.dadosDoLeitor())}.getOrElse{JSONObject()}
  return CamposDaFicha(o.optString("valor"),o.optString("prazo"),o.optString("taxa"),o.optString("reserva","0"))
 }
+/** Atualiza ou insere uma ficha na lista em memória preservando `ORDER BY data DESC`. */
+internal fun atualizarListaComFicha(lista:List<Ficha>,item:Ficha):List<Ficha> =
+ (lista.filterNot{it.id==item.id}+item).sortedByDescending{it.data}
+/** Remove todas as fichas do grupo preservando a ordem relativa restante. */
+internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
+ lista.filterNot{it.grupo==grupo}
 @Composable fun MainActivity.Aplicativo(){
  val ctx=this
  val bib=remember{Biblioteca.doProcesso(ctx)}
@@ -141,13 +147,12 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  DisposableEffect(Unit){onDispose{fala?.destroy()}}
  fun avisoCurto(t:String)=Toast.makeText(ctx,t,Toast.LENGTH_LONG).show()
  fun preferir(k:String,v:String){scope.launch(Dispatchers.IO){bib.dao.definir(Preferencia(k,v))}}
- fun atualizar(){scope.launch{lista=withContext(Dispatchers.IO){bib.dao.todas()}}}
  fun guardarLocal(item:Ficha){
   if(item.aprovada)return
   // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
   scope.launch(start=CoroutineStart.UNDISPATCHED){
    withContext(NonCancellable){Biblioteca.emOrdem{bib.dao.gravar(item)}}
-   lista=withContext(Dispatchers.IO){bib.dao.todas()}
+   lista=atualizarListaComFicha(lista,item)
   }
  }
  fun abrirFicha(item:Ficha,destino:String,de:String){
@@ -201,7 +206,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   favoritos=lerFavoritos(prefs[CHAVE_FAVORITOS])
   colecoes=lerColecoes(prefs[CHAVE_COLECOES])
   conectado=cofre.ativo(prov)
-  lista=withContext(Dispatchers.IO){bib.dao.todas().onEach{runCatching{bib.recuperarPendencia(it)}};bib.dao.todas()}
+  lista=withContext(Dispatchers.IO){bib.carregarInicial()}
   if(!jaRestaurou){
    if(!navegou){
     modo=modoPersistido(prefs[CHAVE_MODO])
@@ -745,7 +750,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         scope.launch{
          runCatching{withContext(Dispatchers.IO){bib.trocarCliente(origemFicha,nome)}}
           .onSuccess{copia->
-           atualizar();ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
+           lista=atualizarListaComFicha(lista,copia.ficha);ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
            saindo.value=false;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,false,"Revisar")
            if(copia.restos.isNotEmpty())avisoCurto("Confira restos do nome anterior: "+copia.restos.joinToString())
           }
@@ -757,7 +762,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        lista.filter{it.grupo==f.grupo}.forEach{v->TextButton({definirFila(PassoFila.AbriuFicha(v.id));saindo.value=false;ficha=v;fichaId=v.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,v.aprovada,"Abrir offline")}){Text((if(v.aprovada)"Aprovado" else "Rascunho")+" v"+v.versao+" · "+DateFormat.getDateInstance(DateFormat.MEDIUM,java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data)))}}
        TextButton({confirmar=true}){Text("Apagar explicador")}
        if(confirmar)AlertDialog({confirmar=false},title={Text("Apagar todas as versões?")},confirmButton={TextButton({
-        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){atualizar();tela="Biblioteca"}}
+        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){lista=removerGrupoDaLista(lista,grupo);tela="Biblioteca"}}
        }){Text("Apagar")}},dismissButton={TextButton({confirmar=false}){Text("Cancelar")}})
       }
       "Configurações"->{
@@ -965,7 +970,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
            Biblioteca.emOrdem{bib.aprovarCongelado(congelado)}
            runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
           }}.onSuccess{
-           atualizar();definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
+           lista=atualizarListaComFicha(lista,congelado.ficha);definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
           }.onFailure{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.")}
          }
         }
