@@ -2,7 +2,6 @@ package br.com.notefael.tradutorpj
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.PermissionRequest
@@ -92,16 +91,13 @@ class WebViewIsolada(context: Context) : WebView(context) {
             blockNetworkLoads = leitorBloqueiaRede()
             allowFileAccess = false
             allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
             domStorageEnabled = false
-            databaseEnabled = false
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-            if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
+            safeBrowsingEnabled = true
         }
         isVerticalScrollBarEnabled = true
         isHorizontalScrollBarEnabled = false
@@ -116,15 +112,7 @@ class WebViewIsolada(context: Context) : WebView(context) {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !webViewPermiteUrl(request.url.toString())
 
-            @Suppress("DEPRECATION")
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
-                !webViewPermiteUrl(url)
-
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-
-            @Suppress("DEPRECATION")
-            override fun shouldInterceptRequest(view: WebView, url: String): WebResourceResponse? =
                 WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
