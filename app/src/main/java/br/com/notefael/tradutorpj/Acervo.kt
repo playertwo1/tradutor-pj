@@ -74,6 +74,7 @@ sealed class ReaberturaAcervo {
 }
 
 fun Biblioteca.reabrir(f: Ficha, escuro: Boolean? = null): ReaberturaAcervo {
+    if (ehModeloInicial(f)) return ReaberturaAcervo.Congelado(htmlParaLeitor(f, escuro))
     if (!f.aprovada) return ReaberturaAcervo.Rascunho(htmlParaLeitor(f, escuro))
     val texto = runCatching { arquivo(f).readText() }.getOrNull()
     return if (texto.isNullOrBlank()) ReaberturaAcervo.ArquivoAusente else ReaberturaAcervo.Congelado(texto)
