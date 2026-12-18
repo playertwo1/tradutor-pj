@@ -114,10 +114,11 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  var favoritos by remember{mutableStateOf(setOf<String>())}
  var colecoes by remember{mutableStateOf(EstadoColecoes())}
  var situacaoFiltro by rememberSaveable{mutableStateOf("Aprovados")}
- var colecaoFiltro by rememberSaveable{mutableStateOf("Todas")}
+ var colecaoFiltroId by rememberSaveable{mutableStateOf<String?>(null)}
  var desdeFiltro by rememberSaveable{mutableStateOf("")}
- var nomeColecao by rememberSaveable{mutableStateOf("")}
- var nomeRenomear by rememberSaveable{mutableStateOf("")}
+ var somenteFavoritosFiltro by rememberSaveable{mutableStateOf(false)}
+ var folhaFiltrosAberta by rememberSaveable{mutableStateOf(false)}
+ var criarColecaoAberto by rememberSaveable{mutableStateOf(false)}
  var navegou by remember{mutableStateOf(false)}
  val saindo=remember{mutableStateOf(false)}
  var erro by remember{mutableStateOf(ErroGeracao.MONTAGEM)}
@@ -578,7 +579,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
     Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
      if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
      if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
-     if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+     if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA&&tela!=TELA_COLECOES)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
      when(tela){
       TELA_BOAS_VINDAS->{
        Spacer(Modifier.height(20.dp))
@@ -614,87 +615,86 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
         preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
        })
       }
-      "Biblioteca"->{
-       val hoje=LocalDate.now()
-       val indice=remember(lista,hoje){indexarBiblioteca(lista,hoje)}
-       Text("Pronto para abrir sem internet")
-       Campo("Buscar por produto ou cliente",busca){busca=it}
-       val sugestoes=remember(lista,busca,hoje,indice){
-        if(busca.isNotBlank())sugestoesGerais(lista,busca,hoje,indice).take(4) else emptyList()
+      TELA_BIBLIOTECA->{
+       val filtrosBiblioteca=FiltrosBiblioteca(
+        produto=if(filtro=="Todos")null else filtro,
+        desdeTexto=desdeFiltro,
+        somenteFavoritos=somenteFavoritosFiltro,
+        colecaoId=colecaoFiltroId,
+       )
+       val abaBiblioteca=AbaBiblioteca.porRotulo(situacaoFiltro)
+       fun aplicarFiltros(novos:FiltrosBiblioteca){
+        filtro=novos.produto?:"Todos"
+        desdeFiltro=novos.desdeTexto
+        somenteFavoritosFiltro=novos.somenteFavoritos
+        colecaoFiltroId=novos.colecaoId
        }
-       sugestoes.forEach{s->
-        TextButton({busca=s.rotulo.substringBefore(" ·")}){Text(s.rotulo)}
-       }
-       Escolha(listOf("Todos")+produtos,filtro){filtro=it}
-       Escolha(listOf("Todos","Rascunhos","Aprovados","Desatualizados"),situacaoFiltro){situacaoFiltro=it}
-       Campo("A partir de (dd/mm/aaaa)",desdeFiltro){desdeFiltro=it}
-       Escolha(listOf("Todas")+colecoes.colecoes.map{it.nome},colecaoFiltro){colecaoFiltro=it}
-       Campo("Nova coleção",nomeColecao){nomeColecao=it}
-       TextButton({
-        val novo=criarColecao(colecoes,nomeColecao,id=UUID.randomUUID().toString())
-        if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
-       }){Text("Criar coleção")}
-       if(colecaoFiltro!="Todas"){
-        Campo("Novo nome da coleção",nomeRenomear){nomeRenomear=it}
-        TextButton({
-         val id=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
-         if(id!=null){
-          val novo=renomearColecao(colecoes,id,nomeRenomear)
-          if(novo!=colecoes){colecaoFiltro=nomeRenomear.trim();guardarColecoes(novo);nomeRenomear=""}
-         }
-        }){Text("Renomear coleção")}
-       }
-       val recentesAgora=remember(lista,hoje,indice){recentes(lista,hoje,indice=indice)}
-       if(recentesAgora.isNotEmpty()){
-        Text("Recentes",fontWeight=FontWeight.Bold)
-        recentesAgora.take(5).forEach{r->
-         TextButton({seguirContinuidade(r.ficha,r.acao)}){Text(r.ficha.produto+" · "+r.ficha.cliente+" · "+r.acao.rotulo)}
-        }
-       }
-       Botao("+   Novo explicador"){origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";produtoManual="";manuais=emptyList();tela="Novo explicador"}
-       val situacaoPedida=when(situacaoFiltro){
-        "Rascunhos"->SituacaoRevisao.RASCUNHO
-        "Desatualizados"->SituacaoRevisao.DESATUALIZADO
-        "Todos"->null
-        else->SituacaoRevisao.APROVADO
-       }
-       val colecaoId=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
-       val desdeMillis=remember(desdeFiltro){millisDoDia(desdeFiltro)}
-       val itens=remember(lista,favoritos,colecoes,busca,filtro,desdeMillis,situacaoPedida,colecaoId,hoje,indice){
-        filtrarBiblioteca(lista,favoritos,colecoes,FiltroColecao(busca,if(filtro=="Todos")null else filtro,desdeMillis,null,situacaoPedida,colecaoId),hoje,indice)
-       }
-       if(itens.isEmpty())Text(when{
-        lista.isEmpty()->"Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
-        situacaoFiltro=="Aprovados"&&lista.none{it.aprovada}->"Nenhum aprovado ainda. Rascunhos ficam no Início."
-        else->"Nenhum explicador encontrado para essa busca."
-       },Modifier.padding(22.dp))
-       itens.forEach{item->
-        val atual=item.ficha
-        Card({
+       BibliotecaConteudo(
+        lista=lista,
+        favoritos=favoritos,
+        colecoes=colecoes,
+        busca=busca,
+        aoMudarBusca={busca=it},
+        abaAtual=abaBiblioteca,
+        aoEscolherAba={situacaoFiltro=it.rotulo},
+        filtros=filtrosBiblioteca,
+        aoAbrirFiltros={folhaFiltrosAberta=true},
+        aoLimparFiltros={aplicarFiltros(filtrosBiblioteca.limpar())},
+        aoAbrirColecoes={origem=TELA_BIBLIOTECA;navegou=true;tela=TELA_COLECOES},
+        aoSeguirContinuidade={atual,acao->seguirContinuidade(atual,acao)},
+        aoAbrirDetalhes={atual->
          if(atual.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
          origem=TELA_BIBLIOTECA;saindo.value=false;navegou=true;definirFila(PassoFila.AbriuFicha(atual.id));ficha=atual;fichaId=atual.id;cliente=atual.cliente;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,atual.aprovada,"Detalhe")
-        },Modifier.fillMaxWidth()){
-         Column(Modifier.padding(18.dp)){
-          Text(atual.produto,style=MaterialTheme.typography.titleLarge);Text(atual.cliente)
-          val selo=when(item.situacao){
-           SituacaoRevisao.RASCUNHO->"Rascunho v"+atual.versao
-           SituacaoRevisao.DESATUALIZADO->"Desatualizado · aprovado v"+atual.versao
-           else->"Aprovado v"+atual.versao+" · offline"
-          }
-          Text(selo,color=if(item.situacao==SituacaoRevisao.RASCUNHO)corRascunho else cores.primary)
-          if(item.favorito)Text("Favorito",fontWeight=FontWeight.Bold)
-          val nomes=colecoes.colecoes.filter{atual.grupo in it.grupos}.joinToString{it.nome}
-          if(nomes.isNotEmpty())Text("Coleções: "+nomes)
-          TextButton({seguirContinuidade(atual,item.acao)}){Text(item.acao.rotulo)}
-          TextButton({favoritos=if(atual.grupo in favoritos)favoritos-atual.grupo else favoritos+atual.grupo;preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))}){Text(if(atual.grupo in favoritos)"Remover dos favoritos" else "Favoritar")}
-          val selecionada=colecoes.colecoes.find{it.nome==colecaoFiltro}
-          if(selecionada!=null){
-           val dentro=atual.grupo in selecionada.grupos
-           TextButton({guardarColecoes(if(dentro)removerDaColecao(colecoes,selecionada.id,atual.grupo) else incluirNaColecao(colecoes,selecionada.id,atual.grupo))}){Text(if(dentro)"Tirar da coleção" else "Incluir na coleção")}
-          }
-         }
-        }
+        },
+        aoAlternarFavorito={grupo->
+         favoritos=if(grupo in favoritos)favoritos-grupo else favoritos+grupo
+         preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
+        },
+        aoAlternarColecao={colId,grupo,dentro->
+         guardarColecoes(if(dentro)removerDaColecao(colecoes,colId,grupo) else incluirNaColecao(colecoes,colId,grupo))
+        },
+        corRascunho=corRascunho,
+       )
+       if(folhaFiltrosAberta){
+        FolhaFiltrosBiblioteca(
+         filtrosAtuais=filtrosBiblioteca,
+         colecoes=colecoes,
+         aoAplicar={aplicarFiltros(it)},
+         aoLimpar={aplicarFiltros(filtrosBiblioteca.limpar())},
+         aoFechar={folhaFiltrosAberta=false},
+        )
        }
+      }
+      TELA_COLECOES->{
+       ColecoesConteudo(
+        lista=lista,
+        favoritos=favoritos,
+        colecoes=colecoes,
+        corRascunho=corRascunho,
+        aoCriarColecao={nome->
+         val novo=criarColecao(colecoes,nome,id=UUID.randomUUID().toString())
+         if(novo!=colecoes)guardarColecoes(novo)
+        },
+        aoRenomearColecao={id,novoNome->
+         val novo=renomearColecao(colecoes,id,novoNome)
+         if(novo!=colecoes)guardarColecoes(novo)
+        },
+        aoRemoverDaColecao={colId,grupo->
+         guardarColecoes(removerDaColecao(colecoes,colId,grupo))
+        },
+        aoFiltrarNaBiblioteca={colId->
+         colecaoFiltroId=colId
+         navegou=true
+         tela=TELA_BIBLIOTECA
+        },
+        aoSeguirContinuidade={atual,acao->seguirContinuidade(atual,acao)},
+        aoAlternarFavorito={grupo->
+         favoritos=if(grupo in favoritos)favoritos-grupo else favoritos+grupo
+         preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
+        },
+        abrirDialogoCriar=criarColecaoAberto,
+        aoFecharDialogoCriar={criarColecaoAberto=false},
+       )
       }
       "Novo explicador"->{
        Text("O que você quer explicar ao cliente?")
@@ -771,6 +771,8 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
        Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
+       Text("Organização")
+       OutlinedButton({origem=TELA_AJUSTES;navegou=true;tela=TELA_COLECOES},Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text("Coleções e favoritos")}
        PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,fasePortavel,
         {iniciarExportacaoPortavel()},{if(!controlePortavel.ocupada)importar.launch(arrayOf("application/json"))},
         {substituir->confirmarPortabilidade(substituir)},
@@ -1036,6 +1038,20 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        if(chrome.compartilhar)TextButton({transitar("Compartilhar com o cliente")}){Text("Compartilhar")}
       }
      }
+    }
+   }
+   if(tela==TELA_BIBLIOTECA){
+    ExtendedFloatingActionButton(
+     onClick={origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";produtoManual="";manuais=emptyList();tela="Novo explicador"},
+     modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp),
+     shape=RoundedCornerShape(28.dp),
+     containerColor=cores.primary,
+     contentColor=cores.onPrimary,
+    ){Text("+ Novo explicador")}
+   }
+   if(tela==TELA_COLECOES){
+    Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp)){
+     Botao("Criar coleção"){criarColecaoAberto=true}
     }
    }
    }
