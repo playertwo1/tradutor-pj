@@ -137,12 +137,20 @@ class AcessibilidadeTest {
         assertTrue(pacote.contains(movimento))
     }
 
-    /** M3 já garante 48 dp em botão, chip, cartão clicável e navegação. Falha se alguém sair disso. */
+    /** M3 já garante 48 dp em botão, chip, cartão clicável e navegação. Toggleable manual exige altura mínima de 48 dp e Role.Checkbox. */
     @Test fun composeSemAlvoFeitoAMaoNemMinimoDesligado() {
-        val fontes = File("src/main/java").walk().filter { it.extension == "kt" }.map { it.readText() }.toList()
+        val arquivos = File("src/main/java").walk().filter { it.extension == "kt" }.toList()
+        val fontes = arquivos.map { it.readText() }
         assertTrue(fontes.isNotEmpty())
-        for (proibido in listOf(".clickable", ".toggleable", ".selectable(", ".combinedClickable", "LocalMinimumInteractiveComponentSize")) {
+        for (proibido in listOf(".clickable", ".selectable(", ".combinedClickable", "LocalMinimumInteractiveComponentSize")) {
             assertTrue(proibido, fontes.none { proibido in it })
+        }
+        for (arquivo in arquivos) {
+            val texto = arquivo.readText()
+            if (".toggleable" in texto) {
+                assertTrue("${arquivo.name}: .toggleable precisa de heightIn(min = 48.dp)", "heightIn(min = 48.dp)" in texto)
+                assertTrue("${arquivo.name}: .toggleable precisa de Role.Checkbox", "Role.Checkbox" in texto)
+            }
         }
     }
 

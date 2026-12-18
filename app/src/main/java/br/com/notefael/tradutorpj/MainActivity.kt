@@ -48,8 +48,8 @@ class MainActivity:ComponentActivity(){
   OAuthDoProcesso.encaminharIntent(intent)
  }
 }
-@Composable fun Botao(t:String,acao:()->Unit){
- Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(t)}
+@Composable fun Botao(t:String,enabled:Boolean=true,acao:()->Unit){
+ Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
 }
 @Composable fun Campo(t:String,v:String,multi:Boolean=false,f:(String)->Unit){
  OutlinedTextField(v,f,Modifier.fillMaxWidth(),label={Text(t)},minLines=if(multi)4 else 1,shape=RoundedCornerShape(16.dp))
@@ -295,50 +295,55 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  }
  var previaPortavel by remember{mutableStateOf<PreviaRestauracao?>(null)}
  var mensagemPortavel by remember{mutableStateOf<String?>(null)}
+ var fasePortavel by remember{mutableStateOf(FasePortabilidade.OCIOSA)}
+ val controlePortavel=remember{ControlePortabilidade(aoMudarFase={fasePortavel=it})}
  val exportar=rememberLauncherForActivityResult(CreateDocument("application/json")){uri->
-  if(uri!=null)scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
-   mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
+  if(uri!=null)scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.EXPORTANDO){
+    val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
+    mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
+   }
   }
  }
  val importar=rememberLauncherForActivityResult(OpenDocument()){uri->
   if(uri==null){definirFila(PassoFila.TerminouOuCancelou);return@rememberLauncherForActivityResult}
-  scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
-   r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.LENDO_PREVIA){
+    val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
+    r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
+   }
   }
  }
  fun confirmarPortabilidade(substituir:Boolean){
   val p=previaPortavel?:return
-  scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
-    .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
-   previaPortavel=null;mensagemPortavel=mensagemResultado(r)
-   // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
-   if(r is ResultadoRestauracao.Restaurada){
-    val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
-    lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.RESTAURANDO){
+    val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
+     .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
+    previaPortavel=null;mensagemPortavel=mensagemResultado(r)
+    // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
+    if(r is ResultadoRestauracao.Restaurada){
+     val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
+     lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
+    }
    }
   }
  }
  val telaAtual=rememberUpdatedState(tela)
- var preparandoExportacao by remember{mutableStateOf(false)}
  fun iniciarExportacaoPortavel(){
-  if(preparandoExportacao)return
-  preparandoExportacao=true
-  scope.launch{
-   try{
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   var abrirSeletor=false
+   controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO){
     val preparo=withContext(Dispatchers.IO){
      runCatching{prepararExportacaoBiblioteca(ctx,bib)}
       .getOrElse{PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it))}
     }
     when(preparo){
-     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;exportar.launch("Tradutor-PJ.json")}
+     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;abrirSeletor=true}
      is PreparoExportacao.Bloqueado->mensagemPortavel=preparo.motivo
     }
-   }finally{
-    preparandoExportacao=false
    }
+   if(abrirSeletor)exportar.launch("Tradutor-PJ.json")
   }
  }
  fun soltarDitado(fim:FimCaptura){
@@ -761,10 +766,10 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
        Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
-       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,
-        {iniciarExportacaoPortavel()},{importar.launch(arrayOf("application/json"))},
+       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,fasePortavel,
+        {iniciarExportacaoPortavel()},{if(!controlePortavel.ocupada)importar.launch(arrayOf("application/json"))},
         {substituir->confirmarPortabilidade(substituir)},
-        {previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)})
+        {controlePortavel.executarCancelamento{previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)}})
        Text("Tradutor PJ 0.1.0 · $aviso")
       }
      }
