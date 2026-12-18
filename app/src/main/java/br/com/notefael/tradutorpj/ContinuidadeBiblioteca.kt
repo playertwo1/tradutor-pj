@@ -42,7 +42,11 @@ fun painelDeModelos(
 ): PainelModelos {
     if (produto.isBlank()) return PainelModelos(emptyList(), "Escolha o produto para ver estruturas parecidas.")
     if (!memoriaLigada && grupoAtual == null) {
-        return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
+        val iniciais = sugerirEstruturas(fichas.filter(::ehModeloInicial), PedidoDeReuso(produto, camposDoTexto(camposTexto)), false, null)
+        if (iniciais.isEmpty()) {
+            return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
+        }
+        return PainelModelos(iniciais, "Memória desligada: exibindo apenas modelos iniciais ilustrativos.")
     }
     val sugestoes = sugerirEstruturas(fichas, PedidoDeReuso(produto, camposDoTexto(camposTexto)), memoriaLigada, grupoAtual)
     val aviso = if (sugestoes.isEmpty()) "Nenhuma estrutura aprovada deste produto no acervo. Você pode criar do zero." else null
