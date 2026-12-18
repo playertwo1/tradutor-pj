@@ -7,8 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,6 +27,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -29,6 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,7 +153,9 @@ fun CentralCompartilhamento(
     formatoAtual: String,
     aoPdf: (Int?) -> Unit,
     aoHtmlExplicador: (Int?) -> Unit,
-    painelMp4: @Composable (Int?) -> Unit,
+    painelMp4: @Composable (Int?, (String) -> Unit) -> Unit,
+    prepararArquivos: suspend (Context, Ficha, FormatoCentral, List<String>, MaterialPreparado) -> List<File> = ::gerarArquivosCentral,
+    gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao,
 ) {
     val scope = rememberCoroutineScope()
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
@@ -159,6 +168,9 @@ fun CentralCompartilhamento(
     var escolha by remember(f.id) { mutableStateOf(EscolhaCentral(formato = formatoInicial(formatoAtual))) }
     var erro by remember(f.id) { mutableStateOf<String?>(null) }
     var pronto by remember(f.id) { mutableStateOf<Preparado?>(null) }
+    var preparandoFormato by remember(f.id) { mutableStateOf<FormatoCentral?>(null) }
+    val preparando = preparandoFormato != null
+    val guardaPreparar = remember(f.id) { GuardaReentrada() }
     var personalizado by remember(f.id) { mutableStateOf("") }
     var textoMensagem by remember(f.id) { mutableStateOf("") }
     var comparacao by remember(f.id) { mutableStateOf<Pair<String, List<String>>?>(null) }
@@ -226,7 +238,9 @@ fun CentralCompartilhamento(
                 Botao("Compartilhar PDF") { aoPdf(indicePacote) }
                 Botao("Compartilhar HTML do explicador") { aoHtmlExplicador(indicePacote) }
             }
-            FormatoCentral.MP4 -> painelMp4(indicePacote)
+            FormatoCentral.MP4 -> painelMp4(indicePacote) { rotulo ->
+                mudou(escolha.copy(formato = formatoInicial(rotulo)))
+            }
             FormatoCentral.MENSAGEM -> Secao("4. Mensagem") {
                 Opcoes(TomMensagem.entries, { it.rotulo }, { escolha.tom == it }) { mudou(escolha.copy(tom = it)) }
                 if (escolha.tom == TomMensagem.PERSONALIZADO) {
@@ -261,22 +275,64 @@ fun CentralCompartilhamento(
                 }
                 val atual = pronto
                 if (atual == null) {
-                    Botao("Preparar ${escolha.formato.rotulo}") {
-                        val formato = escolha.formato
-                        val ids = cenarios.filter { it.id in escolha.ids }.map { it.id }
-                        val registroId = UUID.randomUUID().toString()
-                        scope.launch {
-                            runCatching {
-                                val mat = material.getOrThrow()
-                                val impedimentos = impedimentosDaCentral(f, escolha, mat)
-                                require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
-                                val arquivos = gerarArquivosCentral(ctx, f, formato, ids, mat)
-                                withContext(Dispatchers.IO) {
-                                    acrescentarPreparacao(ctx, registroDaPreparacao(registroId, System.currentTimeMillis(), mat, formato))
+                    Button(
+                        onClick = {
+                            if (!guardaPreparar.entrar()) return@Button
+                            val escolhaCapturada = escolha
+                            val formato = escolhaCapturada.formato
+                            preparandoFormato = formato
+                            val ids = cenarios.filter { it.id in escolhaCapturada.ids }.map { it.id }
+                            val registroId = UUID.randomUUID().toString()
+                            val job = scope.launch {
+                                try {
+                                    val resultado = runCatching {
+                                        val mat = material.getOrThrow()
+                                        val impedimentos = impedimentosDaCentral(f, escolhaCapturada, mat)
+                                        require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
+                                        val arquivos = prepararArquivos(ctx, f, formato, ids, mat)
+                                        withContext(Dispatchers.IO) {
+                                            gravarHistorico(ctx, registroDaPreparacao(registroId, System.currentTimeMillis(), mat, formato))
+                                        }
+                                        Preparado(registroId, arquivos, mimeDoFormato(formato))
+                                    }
+                                    resultado.onSuccess {
+                                        if (escolha == escolhaCapturada) {
+                                            pronto = it
+                                            erro = null
+                                        }
+                                        versaoDoHistorico++
+                                    }.onFailure { falha ->
+                                        if (falha is CancellationException) throw falha
+                                        erro = falha.message ?: "Não foi possível preparar o arquivo."
+                                    }
+                                } finally {
+                                    preparandoFormato = null
+                                    guardaPreparar.liberar()
                                 }
-                                Preparado(registroId, arquivos, mimeDoFormato(formato))
-                            }.onSuccess { pronto = it; erro = null; versaoDoHistorico++ }
-                                .onFailure { erro = it.message ?: "Não foi possível preparar o arquivo." }
+                            }
+                            if (!job.isActive && job.isCancelled) {
+                                preparandoFormato = null
+                                guardaPreparar.liberar()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        enabled = !preparando,
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        if (preparando) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current,
+                                )
+                                Text("Preparando ${(preparandoFormato ?: escolha.formato).rotulo}...")
+                            }
+                        } else {
+                            Text("Preparar ${escolha.formato.rotulo}")
                         }
                     }
                 } else {
