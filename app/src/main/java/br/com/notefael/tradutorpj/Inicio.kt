@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -203,10 +204,11 @@ fun PainelDoModo(
 fun BarraPrincipal(tela: String, aoEscolher: (String) -> Unit) {
     NavigationBar {
         for ((id, rotulo) in listOf(TELA_INICIO to "Início", TELA_BIBLIOTECA to "Biblioteca", TELA_AJUSTES to "Ajustes")) {
+            val selecionada = tela == id
             NavigationBarItem(
-                selected = tela == id,
+                selected = selecionada,
                 onClick = { aoEscolher(id) },
-                icon = { Text(if (tela == id) "●" else "○") },
+                icon = { Icon(iconeDaAba(id, selecionada), contentDescription = null) },
                 label = { Text(rotulo) },
             )
         }

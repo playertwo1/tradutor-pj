@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.util.Locale
@@ -29,6 +33,64 @@ import org.json.JSONException
  */
 
 // ---- Modelo da tela ----
+
+enum class FasePortabilidade(val textoStatus: String?) {
+    OCIOSA(null),
+    PREPARANDO_EXPORTACAO("Preparando exportação…"),
+    EXPORTANDO("Exportando biblioteca…"),
+    LENDO_PREVIA("Lendo arquivo de importação…"),
+    RESTAURANDO("Restaurando biblioteca…");
+
+    val ocupada: Boolean get() = this != OCIOSA
+}
+
+/**
+ * Coordena as operações de backup e restauração com entrada única ([GuardaReentrada]).
+ * Toda operação assíncrona entra numa fase ocupada e libera em `finally`, evitando sobreposição no Room
+ * ou cancelamento no meio da gravação.
+ */
+class ControlePortabilidade(
+    private val guarda: GuardaReentrada = GuardaReentrada(),
+    private val aoMudarFase: (FasePortabilidade) -> Unit = {},
+) {
+    var fase: FasePortabilidade = FasePortabilidade.OCIOSA
+        private set
+
+    val ocupada: Boolean get() = guarda.ocupada() || fase.ocupada
+
+    fun iniciar(novaFase: FasePortabilidade): Boolean {
+        require(novaFase.ocupada) { "Use encerrar() para voltar ao estado ocioso." }
+        if (!guarda.entrar()) return false
+        fase = novaFase
+        aoMudarFase(novaFase)
+        return true
+    }
+
+    fun encerrar() {
+        fase = FasePortabilidade.OCIOSA
+        aoMudarFase(FasePortabilidade.OCIOSA)
+        guarda.liberar()
+    }
+
+    suspend fun <T> executar(novaFase: FasePortabilidade, acao: suspend () -> T): T? {
+        if (!iniciar(novaFase)) return null
+        return try {
+            acao()
+        } finally {
+            encerrar()
+        }
+    }
+
+    fun executarCancelamento(acao: () -> Unit): Boolean {
+        if (!guarda.entrar()) return false
+        return try {
+            acao()
+            true
+        } finally {
+            guarda.liberar()
+        }
+    }
+}
 
 data class LinhaEspaco(val rotulo: String, val arquivos: Int, val bytes: Long, val recriavel: Boolean, val explicacao: String)
 
@@ -100,6 +162,7 @@ fun PortabilidadeTela(
     bib: Biblioteca,
     previa: PreviaRestauracao?,
     mensagem: String?,
+    fase: FasePortabilidade = FasePortabilidade.OCIOSA,
     onExportar: () -> Unit,
     onImportar: () -> Unit,
     onConfirmar: (substituirConflitos: Boolean) -> Unit,
@@ -114,6 +177,7 @@ fun PortabilidadeTela(
         medicaoFalhou = r.isFailure
     }
     var substituir by remember(previa) { mutableStateOf(false) }
+    val controlesHabilitados = !fase.ocupada
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Armazenamento", style = MaterialTheme.typography.titleMedium)
@@ -139,8 +203,14 @@ fun PortabilidadeTela(
             "O pacote leva só explicadores aprovados, coleções e favoritos. Credenciais, anexos, temporários e conversas temporárias ficam de fora.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Botao("Exportar biblioteca") { onExportar() }
-        Botao("Importar biblioteca") { onImportar() }
+        Botao("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
+        Botao("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
+
+        val textoFase = fase.textoStatus
+        if (textoFase != null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(textoFase, style = MaterialTheme.typography.bodySmall)
+        }
 
         if (mensagem != null) Text(mensagem)
 
@@ -149,13 +219,29 @@ fun PortabilidadeTela(
             Text(resumo.titulo, style = MaterialTheme.typography.titleMedium)
             resumo.linhas.forEach { Text(it) }
             if (resumo.podeConfirmar && resumo.conflitos > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = substituir, onCheckedChange = { substituir = it })
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = substituir,
+                            enabled = controlesHabilitados,
+                            role = Role.Checkbox,
+                            onValueChange = { substituir = it },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = substituir,
+                        onCheckedChange = null,
+                        enabled = controlesHabilitados,
+                    )
                     Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
                 }
             }
-            if (resumo.podeConfirmar) Botao("Confirmar importação") { onConfirmar(substituir) }
-            Botao("Cancelar importação") { onCancelar() }
+            if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
+            Botao("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
         }
     }
 }

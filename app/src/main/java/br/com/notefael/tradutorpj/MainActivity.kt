@@ -48,8 +48,8 @@ class MainActivity:ComponentActivity(){
   OAuthDoProcesso.encaminharIntent(intent)
  }
 }
-@Composable fun Botao(t:String,acao:()->Unit){
- Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(t)}
+@Composable fun Botao(t:String,enabled:Boolean=true,acao:()->Unit){
+ Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
 }
 @Composable fun Campo(t:String,v:String,multi:Boolean=false,f:(String)->Unit){
  OutlinedTextField(v,f,Modifier.fillMaxWidth(),label={Text(t)},minLines=if(multi)4 else 1,shape=RoundedCornerShape(16.dp))
@@ -69,6 +69,12 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  val o=runCatching{JSONObject(f.dadosDoLeitor())}.getOrElse{JSONObject()}
  return CamposDaFicha(o.optString("valor"),o.optString("prazo"),o.optString("taxa"),o.optString("reserva","0"))
 }
+/** Atualiza ou insere uma ficha na lista em memória preservando `ORDER BY data DESC`. */
+internal fun atualizarListaComFicha(lista:List<Ficha>,item:Ficha):List<Ficha> =
+ (lista.filterNot{it.id==item.id}+item).sortedByDescending{it.data}
+/** Remove todas as fichas do grupo preservando a ordem relativa restante. */
+internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
+ lista.filterNot{it.grupo==grupo}
 @Composable fun MainActivity.Aplicativo(){
  val ctx=this
  val bib=remember{Biblioteca.doProcesso(ctx)}
@@ -142,13 +148,12 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  DisposableEffect(Unit){onDispose{fala?.destroy()}}
  fun avisoCurto(t:String)=Toast.makeText(ctx,t,Toast.LENGTH_LONG).show()
  fun preferir(k:String,v:String){scope.launch(Dispatchers.IO){bib.dao.definir(Preferencia(k,v))}}
- fun atualizar(){scope.launch{lista=withContext(Dispatchers.IO){bib.dao.todas()}}}
  fun guardarLocal(item:Ficha){
   if(item.aprovada)return
   // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
   scope.launch(start=CoroutineStart.UNDISPATCHED){
    withContext(NonCancellable){Biblioteca.emOrdem{bib.dao.gravar(item)}}
-   lista=withContext(Dispatchers.IO){bib.dao.todas()}
+   lista=atualizarListaComFicha(lista,item)
   }
  }
  fun abrirFicha(item:Ficha,destino:String,de:String){
@@ -202,7 +207,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
   favoritos=lerFavoritos(prefs[CHAVE_FAVORITOS])
   colecoes=lerColecoes(prefs[CHAVE_COLECOES])
   conectado=cofre.ativo(prov)
-  lista=withContext(Dispatchers.IO){bib.dao.todas().onEach{runCatching{bib.recuperarPendencia(it)}};bib.dao.todas()}
+  lista=withContext(Dispatchers.IO){bib.carregarInicial()}
   if(!jaRestaurou){
    if(!navegou){
     modo=modoPersistido(prefs[CHAVE_MODO])
@@ -296,50 +301,55 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
  }
  var previaPortavel by remember{mutableStateOf<PreviaRestauracao?>(null)}
  var mensagemPortavel by remember{mutableStateOf<String?>(null)}
+ var fasePortavel by remember{mutableStateOf(FasePortabilidade.OCIOSA)}
+ val controlePortavel=remember{ControlePortabilidade(aoMudarFase={fasePortavel=it})}
  val exportar=rememberLauncherForActivityResult(CreateDocument("application/json")){uri->
-  if(uri!=null)scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
-   mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
+  if(uri!=null)scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.EXPORTANDO){
+    val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
+    mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
+   }
   }
  }
  val importar=rememberLauncherForActivityResult(OpenDocument()){uri->
   if(uri==null){definirFila(PassoFila.TerminouOuCancelou);return@rememberLauncherForActivityResult}
-  scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
-   r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.LENDO_PREVIA){
+    val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
+    r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
+   }
   }
  }
  fun confirmarPortabilidade(substituir:Boolean){
   val p=previaPortavel?:return
-  scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
-    .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
-   previaPortavel=null;mensagemPortavel=mensagemResultado(r)
-   // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
-   if(r is ResultadoRestauracao.Restaurada){
-    val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
-    lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   controlePortavel.executar(FasePortabilidade.RESTAURANDO){
+    val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
+     .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
+    previaPortavel=null;mensagemPortavel=mensagemResultado(r)
+    // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
+    if(r is ResultadoRestauracao.Restaurada){
+     val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
+     lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
+    }
    }
   }
  }
  val telaAtual=rememberUpdatedState(tela)
- var preparandoExportacao by remember{mutableStateOf(false)}
  fun iniciarExportacaoPortavel(){
-  if(preparandoExportacao)return
-  preparandoExportacao=true
-  scope.launch{
-   try{
+  scope.launch(start=CoroutineStart.UNDISPATCHED){
+   var abrirSeletor=false
+   controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO){
     val preparo=withContext(Dispatchers.IO){
      runCatching{prepararExportacaoBiblioteca(ctx,bib)}
       .getOrElse{PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it))}
     }
     when(preparo){
-     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;exportar.launch("Tradutor-PJ.json")}
+     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;abrirSeletor=true}
      is PreparoExportacao.Bloqueado->mensagemPortavel=preparo.motivo
     }
-   }finally{
-    preparandoExportacao=false
    }
+   if(abrirSeletor)exportar.launch("Tradutor-PJ.json")
   }
  }
  fun soltarDitado(fim:FimCaptura){
@@ -740,7 +750,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
         scope.launch{
          runCatching{withContext(Dispatchers.IO){bib.trocarCliente(origemFicha,nome)}}
           .onSuccess{copia->
-           atualizar();ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
+           lista=atualizarListaComFicha(lista,copia.ficha);ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
            saindo.value=false;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,false,"Revisar")
            if(copia.restos.isNotEmpty())avisoCurto("Confira restos do nome anterior: "+copia.restos.joinToString())
           }
@@ -752,7 +762,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        lista.filter{it.grupo==f.grupo}.forEach{v->TextButton({definirFila(PassoFila.AbriuFicha(v.id));saindo.value=false;ficha=v;fichaId=v.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,v.aprovada,"Abrir offline")}){Text((if(v.aprovada)"Aprovado" else "Rascunho")+" v"+v.versao+" · "+DateFormat.getDateInstance(DateFormat.MEDIUM,java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data)))}}
        TextButton({confirmar=true}){Text("Apagar explicador")}
        if(confirmar)AlertDialog({confirmar=false},title={Text("Apagar todas as versões?")},confirmButton={TextButton({
-        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){atualizar();tela="Biblioteca"}}
+        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){lista=removerGrupoDaLista(lista,grupo);tela="Biblioteca"}}
        }){Text("Apagar")}},dismissButton={TextButton({confirmar=false}){Text("Cancelar")}})
       }
       "Configurações"->{
@@ -763,10 +773,10 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
        Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
        Text("Organização")
        OutlinedButton({origem=TELA_AJUSTES;navegou=true;tela=TELA_COLECOES},Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text("Coleções e favoritos")}
-       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,
-        {iniciarExportacaoPortavel()},{importar.launch(arrayOf("application/json"))},
+       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,fasePortavel,
+        {iniciarExportacaoPortavel()},{if(!controlePortavel.ocupada)importar.launch(arrayOf("application/json"))},
         {substituir->confirmarPortabilidade(substituir)},
-        {previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)})
+        {controlePortavel.executarCancelamento{previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)}})
        Text("Tradutor PJ 0.1.0 · $aviso")
       }
      }
@@ -962,7 +972,7 @@ internal fun camposDaFicha(f:Ficha):CamposDaFicha{
            Biblioteca.emOrdem{bib.aprovarCongelado(congelado)}
            runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
           }}.onSuccess{
-           atualizar();definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
+           lista=atualizarListaComFicha(lista,congelado.ficha);definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
           }.onFailure{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.")}
          }
         }

@@ -199,20 +199,15 @@ fun roteiroDoVideo(
 ): RoteiroVideo {
     require(capitulosSelecionados.isNotEmpty()) { "Selecione ao menos um capítulo para o vídeo." }
 
-    val o = JSONObject(fichaParaCliente(f, cenario).dados)
-    fun t(k: String) = o.optString(k).trim()
-    fun obrigatorio(k: String, nome: String) = t(k).also { require(it.isNotEmpty()) { "Falta $nome no explicador." } }
-
-    val explicacao = obrigatorio("explicacao", "a explicação")
-    val risco = obrigatorio("risco", "o risco")
-    val fonte = obrigatorio("fonte", "a fonte")
-    val valor = o.optDouble("valor", 0.0)
-    val prazo = o.optInt("prazo", 0)
-    require(valor > 0.0 && prazo > 0) { "Faltam valor e prazo válidos no explicador." }
-
-    val base = f.produto in produtos
-    val taxa = t("taxa")
-    if (base) {
+    val expl = extrairExplicador(
+        f = f,
+        cenario = cenario,
+        cenarioPadrao = "Valores aprovados",
+        incluirTaxaVazia = false,
+        erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+    )
+    if (expl.base) {
+        val o = expl.dados
         fun dec(chave: String, padrao: BigDecimal? = null): BigDecimal =
             if (!o.has(chave)) requireNotNull(padrao) { "Falta o número \"$chave\" no explicador." }
             else requireNotNull(o.get(chave).toString().toBigDecimalOrNull()) { "O campo \"$chave\" não é um número." }
@@ -220,7 +215,7 @@ fun roteiroDoVideo(
         val laudo = laudoDosNumeros(
             f.produto,
             dec("valor"),
-            prazo,
+            expl.prazo,
             dec("taxa"),
             dec("reserva", BigDecimal.ZERO),
             dec("lance", BigDecimal.ZERO),
@@ -231,45 +226,14 @@ fun roteiroDoVideo(
         }
     }
 
-    val nomeCenario = o.optJSONArray("cenarios")?.takeIf { !base }
-        ?.optJSONObject(o.optInt("selecionado", 0))?.optString("nome")?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "Valores aprovados"
-
-    val calculado = if (base) {
-        resultadoEsperado(f.produto, valor, prazo, o.optDouble("taxa", 0.0), o.optDouble("reserva", 0.0))
-    } else null
-    val valorPrincipal = calculado ?: o.optDouble(if (o.has("resultado")) "resultado" else "valor", valor)
-    val rotuloPrincipal = tela.rotulo.takeIf { base && it.isNotBlank() } ?: when (f.produto) {
-        "Consórcio" -> "Parcela estimada"
-        "SAC × Price" -> "Parcela Price"
-        "Capital de giro" -> "Parcela estimada"
-        "Antecipação" -> "Valor líquido"
-        else -> "Valor de referência"
-    }
-    val textoPrincipal = tela.resultado.takeIf { base && it.isNotBlank() } ?: reais(valorPrincipal)
-
-    val rotuloTaxa = when {
-        f.produto == "Consórcio" -> "Administração total"
-        base -> "Taxa mensal"
-        else -> "Taxa"
-    }
-    val premissas = buildList {
-        add("Valor: " + reais(valor))
-        add("Prazo: $prazo meses")
-        if (taxa.isNotEmpty()) add("$rotuloTaxa: $taxa%")
-        if (o.optDouble("reserva", 0.0) > 0.0) add("Fundo de reserva: ${t("reserva")}%")
-        if (o.optDouble("lance", 0.0) > 0.0) {
-            add("Lance: ${t("lance")}% (${reais(valor * o.optDouble("lance") / 100.0)})")
-        }
-    }
-    val barras = barrasDoGrafico(o)
+    val rotuloPrincipal = tela.rotulo.takeIf { expl.base && it.isNotBlank() } ?: expl.rotuloPrincipal
+    val textoPrincipal = tela.resultado.takeIf { expl.base && it.isNotBlank() } ?: reais(expl.valorPrincipal)
     val memoriaLinhas = buildList {
-        val calc = if (base && tela.memoria.isNotBlank()) tela.memoria
-        else listOf(t("formula"), t("calculo")).filter { it.isNotEmpty() }.joinToString("\n")
+        val calc = if (expl.base && tela.memoria.isNotBlank()) tela.memoria
+        else listOf(expl.formula, expl.calculo).filter { it.isNotEmpty() }.joinToString("\n")
         if (calc.isNotEmpty()) addAll(quebrarTextoVideo(calc))
-        addAll(quebrarTextoVideo("Fonte: $fonte"))
-        val indices = t("indices")
-        if (indices.isNotEmpty()) addAll(quebrarTextoVideo("Índices: $indices"))
+        addAll(quebrarTextoVideo("Fonte: ${expl.fonte}"))
+        if (expl.indices.isNotEmpty()) addAll(quebrarTextoVideo("Índices: ${expl.indices}"))
     }
     val origem = "Tradutor PJ · Versão ${f.versao} · Aprovado"
 
@@ -289,9 +253,9 @@ fun roteiroDoVideo(
         rascunhos += RascunhoCena(
             id = CapituloVideo.ABERTURA.id,
             titulo = "${f.produto} · ${f.cliente}",
-            subtitulo = "$nomeCenario · Dados ilustrativos",
+            subtitulo = "${expl.nomeCenario} · Dados ilustrativos",
             destaque = "$rotuloPrincipal: $textoPrincipal",
-            linhas = listOf(origem) + tela.extra.takeIf { base && it.isNotBlank() }?.let(::quebrarTextoVideo).orEmpty(),
+            linhas = listOf(origem) + tela.extra.takeIf { expl.base && it.isNotBlank() }?.let(::quebrarTextoVideo).orEmpty(),
             barras = emptyList(),
             transicao = TransicaoVideo.SURGIR,
         )
@@ -300,9 +264,9 @@ fun roteiroDoVideo(
         rascunhos += RascunhoCena(
             id = CapituloVideo.EXPLICACAO.id,
             titulo = "O que está na simulação",
-            subtitulo = nomeCenario,
+            subtitulo = expl.nomeCenario,
             destaque = textoPrincipal,
-            linhas = quebrarTextoVideo(explicacao),
+            linhas = quebrarTextoVideo(expl.explicacao),
             barras = emptyList(),
             transicao = TransicaoVideo.DESLIZAR,
         )
@@ -311,21 +275,21 @@ fun roteiroDoVideo(
         rascunhos += RascunhoCena(
             id = CapituloVideo.PREMISSAS.id,
             titulo = "Premissas do cenário",
-            subtitulo = nomeCenario,
-            destaque = reais(valor) + " · $prazo meses",
-            linhas = premissas,
+            subtitulo = expl.nomeCenario,
+            destaque = reais(expl.valor) + " · ${expl.prazo} meses",
+            linhas = expl.premissas,
             barras = emptyList(),
             transicao = TransicaoVideo.DESTAQUE,
         )
     }
-    if (CapituloVideo.GRAFICO in capitulosSelecionados && barras.isNotEmpty()) {
+    if (CapituloVideo.GRAFICO in capitulosSelecionados && expl.barras.isNotEmpty()) {
         rascunhos += RascunhoCena(
             id = CapituloVideo.GRAFICO.id,
             titulo = "Composição e custos",
-            subtitulo = nomeCenario,
-            destaque = barras.firstOrNull()?.let { "${it.legenda}: ${reais(it.valor)}" }.orEmpty(),
-            linhas = barras.map { "${it.legenda}: ${reais(it.valor)}" },
-            barras = barras,
+            subtitulo = expl.nomeCenario,
+            destaque = expl.barras.firstOrNull()?.let { "${it.legenda}: ${reais(it.valor)}" }.orEmpty(),
+            linhas = expl.barras.map { "${it.legenda}: ${reais(it.valor)}" },
+            barras = expl.barras,
             transicao = TransicaoVideo.DESLIZAR,
         )
     }
@@ -333,9 +297,9 @@ fun roteiroDoVideo(
         rascunhos += RascunhoCena(
             id = CapituloVideo.RISCOS.id,
             titulo = "Riscos e pontos de atenção",
-            subtitulo = nomeCenario,
+            subtitulo = expl.nomeCenario,
             destaque = "Atenção antes de decidir",
-            linhas = quebrarTextoVideo(risco),
+            linhas = quebrarTextoVideo(expl.risco),
             barras = emptyList(),
             transicao = TransicaoVideo.SURGIR,
         )
@@ -344,7 +308,7 @@ fun roteiroDoVideo(
         rascunhos += RascunhoCena(
             id = CapituloVideo.MEMORIA.id,
             titulo = "Como calculei e fontes",
-            subtitulo = nomeCenario,
+            subtitulo = expl.nomeCenario,
             destaque = "$rotuloPrincipal: $textoPrincipal",
             linhas = memoriaLinhas,
             barras = emptyList(),
@@ -390,7 +354,7 @@ fun roteiroDoVideo(
         produto = f.produto,
         cliente = f.cliente,
         versao = f.versao,
-        cenario = nomeCenario,
+        cenario = expl.nomeCenario,
         cenas = cenas,
         aviso = aviso,
         origem = origem,

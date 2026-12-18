@@ -6,6 +6,10 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -469,5 +473,155 @@ class PortabilidadeTelaTest {
         )
         assertEquals(ResultadoExportacao.Falhou("Acervo grande demais para um pacote. Nada foi gravado."), recusaGravacao)
         assertFalse(abriuDestino)
+    }
+
+    // ---- Fases ocupadas, guarda de reentrada e cancelamento ----
+
+    @Test fun fasesDePortabilidadeTemStatusEmPortuguesESoOciosaFicaLivre() {
+        assertFalse(FasePortabilidade.OCIOSA.ocupada)
+        assertNull(FasePortabilidade.OCIOSA.textoStatus)
+
+        val ocupadas = listOf(
+            FasePortabilidade.PREPARANDO_EXPORTACAO,
+            FasePortabilidade.EXPORTANDO,
+            FasePortabilidade.LENDO_PREVIA,
+            FasePortabilidade.RESTAURANDO,
+        )
+        for (fase in ocupadas) {
+            assertTrue(fase.name, fase.ocupada)
+            assertFalse(fase.name, fase.textoStatus.isNullOrBlank())
+        }
+        assertEquals("Restaurando biblioteca…", FasePortabilidade.RESTAURANDO.textoStatus)
+    }
+
+    @Test fun controlePortabilidadeTransitaFasesEmVooUnicoELiberaNoFinallyMesmoComErro() = runBlocking {
+        val historico = mutableListOf<FasePortabilidade>()
+        val guarda = GuardaReentrada()
+        val controle = ControlePortabilidade(guarda = guarda, aoMudarFase = { historico += it })
+
+        assertEquals(FasePortabilidade.OCIOSA, controle.fase)
+        assertFalse(controle.ocupada)
+
+        controle.executar(FasePortabilidade.PREPARANDO_EXPORTACAO) {
+            assertEquals(FasePortabilidade.PREPARANDO_EXPORTACAO, controle.fase)
+            assertTrue(controle.ocupada)
+            assertTrue(guarda.ocupada())
+        }
+        controle.executar(FasePortabilidade.EXPORTANDO) {
+            assertEquals(FasePortabilidade.EXPORTANDO, controle.fase)
+        }
+        controle.executar(FasePortabilidade.LENDO_PREVIA) {
+            assertEquals(FasePortabilidade.LENDO_PREVIA, controle.fase)
+        }
+
+        val falha = runCatching {
+            controle.executar(FasePortabilidade.RESTAURANDO) {
+                assertEquals(FasePortabilidade.RESTAURANDO, controle.fase)
+                throw IOException("Falha simulada")
+            }
+        }.exceptionOrNull()
+        assertTrue(falha is IOException)
+        assertEquals(FasePortabilidade.OCIOSA, controle.fase)
+        assertFalse(controle.ocupada)
+        assertFalse(guarda.ocupada())
+
+        assertEquals(
+            listOf(
+                FasePortabilidade.PREPARANDO_EXPORTACAO,
+                FasePortabilidade.OCIOSA,
+                FasePortabilidade.EXPORTANDO,
+                FasePortabilidade.OCIOSA,
+                FasePortabilidade.LENDO_PREVIA,
+                FasePortabilidade.OCIOSA,
+                FasePortabilidade.RESTAURANDO,
+                FasePortabilidade.OCIOSA,
+            ),
+            historico,
+        )
+
+        // Depois da falha, uma nova operação volta a entrar normalmente.
+        assertEquals("ok", controle.executar(FasePortabilidade.EXPORTANDO) { "ok" })
+    }
+
+    @Test fun confirmacaoRapidaDuplicadaExecutaRestauracaoApenasUmaVez() = runBlocking {
+        val previa = previaRestauracao(pacote().texto, emptyList())
+        val perfil = PerfilFalso()
+        val controle = ControlePortabilidade()
+        val liberarGravacao = CompletableDeferred<Unit>()
+        var restauracoesExecutadas = 0
+        val mensagens = mutableListOf<String>()
+
+        suspend fun simularConfirmar() {
+            controle.executar(FasePortabilidade.RESTAURANDO) {
+                restauracoesExecutadas++
+                liberarGravacao.await()
+                val resultado = restaurarPortavel(previa, perfil, confirmado = true)
+                mensagens += mensagemResultado(resultado)
+            }
+        }
+
+        val primeira = launch(start = CoroutineStart.UNDISPATCHED) { simularConfirmar() }
+        assertEquals(FasePortabilidade.RESTAURANDO, controle.fase)
+        assertTrue(controle.ocupada)
+
+        // Segundo toque rápido em confirmar e tentativas concorrentes de exportar/importar são rejeitados.
+        val segunda = launch(start = CoroutineStart.UNDISPATCHED) { simularConfirmar() }
+        assertNull(controle.executar(FasePortabilidade.PREPARANDO_EXPORTACAO) { "nao deve rodar" })
+        assertNull(controle.executar(FasePortabilidade.EXPORTANDO) { "nao deve rodar" })
+        assertNull(controle.executar(FasePortabilidade.LENDO_PREVIA) { "nao deve rodar" })
+
+        liberarGravacao.complete(Unit)
+        primeira.join()
+        segunda.join()
+
+        assertEquals(1, restauracoesExecutadas)
+        assertEquals(1, mensagens.size)
+        assertEquals("4 explicador(es) importado(s) como rascunho para revisão.", mensagens.single())
+        assertEquals(FasePortabilidade.OCIOSA, controle.fase)
+        assertFalse(controle.ocupada)
+    }
+
+    @Test fun cancelarDuranteRestauracaoEhRejeitadoEPreservaPreviaAteTerminar() = runBlocking {
+        var previa: PreviaRestauracao? = previaRestauracao(pacote().texto, emptyList())
+        var mensagem: String? = null
+        val perfil = PerfilFalso()
+        val controle = ControlePortabilidade()
+        val liberarGravacao = CompletableDeferred<Unit>()
+
+        val restauracao = launch(start = CoroutineStart.UNDISPATCHED) {
+            controle.executar(FasePortabilidade.RESTAURANDO) {
+                val p = previa ?: return@executar
+                liberarGravacao.await()
+                val resultado = restaurarPortavel(p, perfil, confirmado = true)
+                previa = null
+                mensagem = mensagemResultado(resultado)
+            }
+        }
+
+        // Cancelar enquanto restaura não limpa a prévia nem sobrescreve a mensagem.
+        val cancelouDurante = controle.executarCancelamento {
+            previa = null
+            mensagem = mensagemResultado(ResultadoRestauracao.NaoConfirmada)
+        }
+        assertFalse(cancelouDurante)
+        assertNotNull(previa)
+        assertNull(mensagem)
+
+        liberarGravacao.complete(Unit)
+        restauracao.join()
+
+        assertNull(previa)
+        assertEquals("4 explicador(es) importado(s) como rascunho para revisão.", mensagem)
+        assertEquals(FasePortabilidade.OCIOSA, controle.fase)
+
+        // Quando ocioso, cancelar uma nova prévia volta a funcionar normalmente.
+        previa = previaRestauracao(pacote().texto, emptyList())
+        val cancelouOcioso = controle.executarCancelamento {
+            previa = null
+            mensagem = mensagemResultado(ResultadoRestauracao.NaoConfirmada)
+        }
+        assertTrue(cancelouOcioso)
+        assertNull(previa)
+        assertEquals("Importação cancelada. Nada foi alterado.", mensagem)
     }
 }
