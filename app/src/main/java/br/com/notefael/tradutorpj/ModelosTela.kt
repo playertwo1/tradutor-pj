@@ -83,8 +83,13 @@ fun ModelosTela(
                 painel.sugestoes.forEach { s ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val rotuloOrigem = if (ehModeloInicial(s.origem)) {
+                                "${s.origem.produto} · ${s.origem.cliente} · $ROTULO_EXEMPLO_ILUSTRATIVO"
+                            } else {
+                                "${s.origem.produto} · ${s.origem.cliente} · aprovado v${s.origem.versao}"
+                            }
                             Text(
-                                "${s.origem.produto} · ${s.origem.cliente} · aprovado v${s.origem.versao}",
+                                rotuloOrigem,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text("Por que esta estrutura", style = MaterialTheme.typography.labelMedium)

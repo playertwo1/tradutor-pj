@@ -75,6 +75,7 @@ class Biblioteca internal constructor(val contexto:Context,val db:Banco,val dao:
  }
  /** Completa um aprovado cujo processo caiu antes do renomear, ou apaga temporário de rascunho. */
  fun recuperarPendencia(f:Ficha){
+  if(ehModeloInicial(f))return
   val temp=File(contexto.filesDir,nomeTemp(f.id))
   val final=arquivo(f)
   val temTemp=temp.isFile&&temp.length()>0L
