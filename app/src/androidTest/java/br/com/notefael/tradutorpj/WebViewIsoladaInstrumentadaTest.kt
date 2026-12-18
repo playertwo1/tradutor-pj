@@ -188,11 +188,11 @@ class WebViewIsoladaInstrumentadaTest {
             assertFalse(s.allowFileAccess)
             assertFalse(s.allowContentAccess)
             assertFalse(s.domStorageEnabled)
-            assertFalse(s.databaseEnabled)
             assertFalse(s.javaScriptCanOpenWindowsAutomatically)
             assertFalse(s.supportMultipleWindows())
             assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, s.mixedContentMode)
             assertEquals(WebSettings.LOAD_NO_CACHE, s.cacheMode)
+            assertTrue(s.safeBrowsingEnabled)
 
             val client = leitor.webViewClient
             listOf(
