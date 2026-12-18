@@ -5,16 +5,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,7 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -43,25 +52,45 @@ fun AcessoPesquisaAuditoria(ficha: Ficha, repositorio: RepositorioRevisoes, cofr
     }
     when (janela) {
         Janela.NENHUMA -> Unit
-        Janela.PESQUISA -> TelaCheia(onFechar = { janela = Janela.NENHUMA }) {
+        Janela.PESQUISA -> TelaCheia(titulo = "Pesquisa de fontes", onFechar = { janela = Janela.NENHUMA }) {
             key(ficha.id, ficha.versao) { PesquisaTela(ficha, coordenador, aoCriarRascunho) }
         }
-        Janela.AUDITORIA -> TelaCheia(onFechar = { janela = Janela.NENHUMA }) {
+        Janela.AUDITORIA -> TelaCheia(titulo = "Segunda opinião e auditoria", onFechar = { janela = Janela.NENHUMA }) {
             key(ficha.id, ficha.versao) { AuditoriaTela(ficha, coordenador, aoCriarRascunho) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TelaCheia(onFechar: () -> Unit, conteudo: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onFechar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+private fun TelaCheia(titulo: String, onFechar: () -> Unit, conteudo: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onFechar,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        TextButton(onClick = onFechar) { Text("Fechar") }
+                    },
+                )
+            },
+        ) { innerPadding ->
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 conteudo()
-                TextButton(onClick = onFechar) { Text("Fechar") }
             }
         }
     }
@@ -70,7 +99,12 @@ private fun TelaCheia(onFechar: () -> Unit, conteudo: @Composable () -> Unit) {
 /** Título de seção usado pelas telas de pesquisa e auditoria. */
 @Composable
 fun TituloSecao(texto: String) {
-    Text(texto, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text(
+        texto,
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 private fun simNao(valor: Boolean) = if (valor) "sim" else "não"
