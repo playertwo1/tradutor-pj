@@ -12,6 +12,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +50,7 @@ fun destinoInicial(estado: Estado, acervoVazio: Boolean): String = when (estado)
     Estado.Ausente, Estado.Recusada -> if (acervoVazio) TELA_BOAS_VINDAS else TELA_INICIO
 }
 
+@Immutable
 data class CartaoInicio(
     val id: String,
     val grupo: String,
@@ -58,6 +62,7 @@ data class CartaoInicio(
     val favorito: Boolean,
 )
 
+@Immutable
 data class SecoesInicio(
     val rascunhos: List<CartaoInicio>,
     val favoritos: List<CartaoInicio>,
@@ -67,6 +72,16 @@ data class SecoesInicio(
 }
 
 fun cartaoDe(f: Ficha) = CartaoInicio(f.id, f.grupo, f.produto, f.cliente, f.versao, f.data, f.aprovada, false)
+
+private fun secoesInicioDeFichas(lista: List<Ficha>, favoritos: Set<String>): SecoesInicio =
+    secoesInicio(lista.map { cartaoDe(it) }, favoritos)
+
+@Composable
+internal fun lembrarSecoesInicio(
+    lista: List<Ficha>,
+    favoritos: Set<String>,
+    derivar: (List<Ficha>, Set<String>) -> SecoesInicio = ::secoesInicioDeFichas,
+): SecoesInicio = remember(lista, favoritos) { derivar(lista, favoritos) }
 
 /** Um grupo pode ter rascunho novo e aprovado antigo ao mesmo tempo. Os dois aparecem, cada um com o próprio selo. */
 fun secoesInicio(itens: List<CartaoInicio>, favoritos: Set<String>): SecoesInicio {
@@ -226,22 +241,25 @@ fun ListaInicio(
         if (itens.isNotEmpty()) {
             Text(titulo, fontWeight = FontWeight.Bold)
             for (item in itens) {
-                Card(onClick = { aoAbrir(item) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.produto, style = MaterialTheme.typography.titleLarge)
-                        Text(item.cliente)
-                        Text(rotuloData(item.data), style = MaterialTheme.typography.bodySmall)
-                        val selo = if (item.aprovada) "Aprovado · offline" else "Rascunho · Revisar"
-                        Text(
-                            if (item.favorito) "Favorito · $selo" else selo,
-                            color = if (item.aprovada) MaterialTheme.colorScheme.primary else corRascunho,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        TextButton(onClick = { aoFavorito(item) }) {
-                            Text(if (item.favorito) "Remover dos favoritos" else "Favoritar")
-                        }
-                        for (nome in atalhosDeApresentacao(item.aprovada)) {
-                            TextButton(onClick = { aoAtalho(item, nome) }) { Text(nome) }
+                key("$titulo:${item.id}") {
+                    val dataFormatada = remember(item.data) { rotuloData(item.data) }
+                    Card(onClick = { aoAbrir(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.produto, style = MaterialTheme.typography.titleLarge)
+                            Text(item.cliente)
+                            Text(dataFormatada, style = MaterialTheme.typography.bodySmall)
+                            val selo = if (item.aprovada) "Aprovado · offline" else "Rascunho · Revisar"
+                            Text(
+                                if (item.favorito) "Favorito · $selo" else selo,
+                                color = if (item.aprovada) MaterialTheme.colorScheme.primary else corRascunho,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            TextButton(onClick = { aoFavorito(item) }) {
+                                Text(if (item.favorito) "Remover dos favoritos" else "Favoritar")
+                            }
+                            for (nome in atalhosDeApresentacao(item.aprovada)) {
+                                TextButton(onClick = { aoAtalho(item, nome) }) { Text(nome) }
+                            }
                         }
                     }
                 }
