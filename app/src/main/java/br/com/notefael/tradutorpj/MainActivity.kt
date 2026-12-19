@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.*
+import android.view.View
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.*
@@ -24,7 +25,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.*
@@ -75,6 +79,7 @@ internal fun atualizarListaComFicha(lista:List<Ficha>,item:Ficha):List<Ficha> =
 /** Remove todas as fichas do grupo preservando a ordem relativa restante. */
 internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  lista.filterNot{it.grupo==grupo}
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun MainActivity.Aplicativo(){
  val ctx=this
  val bib=remember{Biblioteca.doProcesso(ctx)}
@@ -569,12 +574,319 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  MaterialTheme(colorScheme=cores){
   Surface(Modifier.fillMaxSize(),color=cores.background,contentColor=cores.onSurface){
    val f=ficha
-   val ver=tela in listOf("Revisar","Apresentar","Compartilhar com o cliente")&&f!=null
+   val ver=tela in listOf("Apresentar","Compartilhar com o cliente")&&f!=null
    val abas=tela in ABAS_PRINCIPAIS
    val corRascunho=corDeRascunho(escuro)
    Column(Modifier.fillMaxSize()){
    Box(Modifier.weight(1f)){
    key(tela){
+    if(tela=="Revisar"&&f!=null){
+     var abaRevisar by rememberSaveable(f.id){mutableStateOf(AbaRevisar.PREVIA)}
+     var aprovando by remember(f.id){mutableStateOf(false)}
+     val guardaAprovacao=remember(f.id){GuardaReentrada{aprovando=it}}
+     var web by remember{mutableStateOf<WebViewIsolada?>(null)}
+     var dadosEstaveis by remember(f.id){mutableStateOf(f.dados)}
+     var falhaLeitor by remember(f.id){mutableStateOf("")}
+     var reabertura by remember(f.id){mutableIntStateOf(0)}
+     val laudoRevisao=if(chrome.laudo)laudoParaRevisao(f.produto,f.dados) else null
+     val avisoCorrecao=correcao?.takeIf{it.first==f.id&&!f.aprovada}
+     val indicadorRevisao=indicadorAbaRevisao(laudoRevisao,avisoCorrecao!=null)
+     val grupoAcao=grupoAcaoRevisar(f.aprovada,laudoRevisao,conferenciaExplicita,chrome.compartilhar)
+     fun transitarRevisar(destino:String){
+      if(!podeExportarOuApresentar(f.aprovada,destino)){tela="Revisar";return}
+      f.verificar()
+      val leitor=web?:run{avisoCurto("Aguarde o carregamento do explicador.");return}
+      leitor.capturar{raw->
+       runCatching{
+        val dados=org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0)
+        validar(JSONObject(dados))
+        if(webViewJsonEquivalente(dados,f.dadosDoLeitor()))tela=destino
+        else{
+         val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
+         if(copia!=null){ficha=copia;guardarLocal(copia)}
+         tela="Revisar"
+        }
+       }.onFailure{avisoCurto("Aguarde o carregamento do explicador.")}
+      }
+     }
+     fun aprovarAgora(){
+      if(!guardaAprovacao.entrar())return
+      val atual=web
+      if(atual==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return}
+      val base=f
+      atual.capturar{raw->
+       val dados=runCatching{org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0).also{validar(JSONObject(it))}}.getOrNull()
+       if(dados==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return@capturar}
+       val gravado=comVisualPreservado(base.dados,dados)
+       val laudoSalvo=laudoParaRevisao(base.produto,gravado)
+       if(laudoSalvo!=null&&!podeAprovar(laudoSalvo.classificacao,conferenciaExplicita)){guardaAprovacao.liberar();avisoCurto("Inconsistência impede aprovar. Não há liberação manual.");return@capturar}
+       val agora=if(fila.isEmpty())System.currentTimeMillis() else base.data
+       val congelado=runCatching{congelar(base,dados,agora)}.getOrElse{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.");return@capturar}
+       scope.launch{
+        runCatching{withContext(Dispatchers.IO){
+         Biblioteca.emOrdem{bib.aprovarCongelado(congelado)}
+         runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
+        }}.onSuccess{
+         lista=atualizarListaComFicha(lista,congelado.ficha);definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;guardaAprovacao.liberar();avisoCurto("Aprovado e salvo na biblioteca")
+        }.onFailure{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.")}
+       }
+      }
+     }
+     Scaffold(
+      modifier=Modifier.fillMaxSize(),
+      containerColor=cores.background,
+      contentColor=cores.onSurface,
+      contentWindowInsets=WindowInsets.safeDrawing,
+      topBar={
+       Surface(color=cores.background,contentColor=cores.onSurface){
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal))){
+         if(packageName.endsWith(".qa")){
+          Text("TESTE LOCAL · Dados fictícios",color=cores.primary,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(horizontal=16.dp,vertical=2.dp))
+         }
+         Row(
+          Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
+          verticalAlignment=Alignment.CenterVertically,
+          horizontalArrangement=Arrangement.spacedBy(8.dp),
+         ){
+          TextButton(onClick={voltar()},modifier=Modifier.heightIn(min=48.dp)){Text("← Voltar")}
+          Text(
+           f.produto,
+           modifier=Modifier.weight(1f),
+           style=MaterialTheme.typography.titleMedium,
+           fontWeight=FontWeight.Bold,
+           maxLines=1,
+           overflow=TextOverflow.Ellipsis,
+          )
+          Surface(
+           color=cores.surfaceContainerHighest,
+           shape=RoundedCornerShape(999.dp),
+          ){
+           Text(
+            rotuloSeloRevisar(f.aprovada,f.versao),
+            color=if(f.aprovada)cores.primary else corRascunho,
+            style=MaterialTheme.typography.labelMedium,
+            fontWeight=FontWeight.SemiBold,
+            maxLines=1,
+            overflow=TextOverflow.Ellipsis,
+            modifier=Modifier.padding(horizontal=10.dp,vertical=4.dp),
+           )
+          }
+         }
+         PrimaryTabRow(selectedTabIndex=if(abaRevisar==AbaRevisar.PREVIA)0 else 1,containerColor=cores.background){
+          Tab(
+           selected=abaRevisar==AbaRevisar.PREVIA,
+           onClick={abaRevisar=AbaRevisar.PREVIA},
+           modifier=Modifier.heightIn(min=48.dp),
+           text={Text("Prévia",maxLines=1,overflow=TextOverflow.Ellipsis)},
+          )
+          Tab(
+           selected=abaRevisar==AbaRevisar.REVISAO,
+           onClick={abaRevisar=AbaRevisar.REVISAO},
+           modifier=Modifier.heightIn(min=48.dp).semantics{
+            contentDescription=when(indicadorRevisao){
+             IndicadorRevisao.BLOQUEIO->"Revisão, inconsistência bloqueia aprovação"
+             IndicadorRevisao.ATENCAO->"Revisão, atenção necessária"
+             IndicadorRevisao.NENHUM->"Revisão"
+            }
+           },
+           text={
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+             Text("Revisão",maxLines=1,overflow=TextOverflow.Ellipsis)
+             when(indicadorRevisao){
+              IndicadorRevisao.BLOQUEIO->Text("!",color=cores.error,fontWeight=FontWeight.ExtraBold)
+              IndicadorRevisao.ATENCAO->Box(Modifier.size(8.dp).background(corRascunho,RoundedCornerShape(50)))
+              IndicadorRevisao.NENHUM->Unit
+             }
+            }
+           },
+          )
+         }
+        }
+       }
+      },
+      bottomBar={
+       if(!historicoAberto&&falhaLeitor.isEmpty()){
+        Surface(color=cores.surface,contentColor=cores.onSurface,tonalElevation=2.dp){
+         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)).imePadding()){
+          HorizontalDivider()
+          Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)){
+           when(grupoAcao){
+            GrupoAcaoRevisar.ConferirAntesDeAprovar->Botao("Conferi esta revisão"){conferenciaExplicita=true}
+            GrupoAcaoRevisar.AprovarRascunho->Botao(rotuloAprovar(aprovando),enabled=!aprovando){aprovarAgora()}
+            GrupoAcaoRevisar.BloqueadoPorInconsistencia->Text(
+             "Inconsistência impede aprovar. Não há liberação manual.",
+             color=cores.error,
+             fontWeight=FontWeight.SemiBold,
+            )
+            is GrupoAcaoRevisar.Aprovado->{
+             if(grupoAcao.podeCompartilhar){
+              FlowRow(
+               modifier=Modifier.fillMaxWidth(),
+               horizontalArrangement=Arrangement.spacedBy(8.dp),
+               verticalArrangement=Arrangement.spacedBy(8.dp),
+              ){
+               Button(
+                onClick={transitarRevisar("Apresentar")},
+                modifier=Modifier.heightIn(min=52.dp),
+                shape=RoundedCornerShape(16.dp),
+               ){Text("Apresentar")}
+               OutlinedButton(
+                onClick={transitarRevisar("Compartilhar com o cliente")},
+                modifier=Modifier.heightIn(min=52.dp),
+                shape=RoundedCornerShape(16.dp),
+               ){Text("Compartilhar")}
+              }
+             }else{
+              Botao("Apresentar"){transitarRevisar("Apresentar")}
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+     ){innerPadding->
+      Box(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)){
+       Box(Modifier.fillMaxSize()){
+        key(f.id,f.aprovada){
+         if(historicoAberto){
+          HistoricoPainel(linhasHistorico,escolhasHistorico,diferencasHistorico,vistaHistorico,corRascunho,{historicoAberto=false;revisaoId="";vistaHistorico=null},{id->
+           val proxima=if(id in escolhasHistorico)escolhasHistorico-id else if(escolhasHistorico.size<2)escolhasHistorico+id else listOf(escolhasHistorico.last(),id)
+           escolhasHistorico=proxima;diferencasHistorico=null
+           if(proxima.size==2)scope.launch{
+            val diff=runCatching{withContext(Dispatchers.IO){
+             val h=Historico(bib.revisoes,f.grupo)
+             val a=h.reabrir(proxima[0]);val b=h.reabrir(proxima[1])
+             val par=if(a.numero<=b.numero)a to b else b to a
+             valoresAlterados(h.comparar(par.first,par.second))
+            }}.getOrElse{emptyList()}
+            if(escolhasHistorico==proxima)diferencasHistorico=diff
+           }
+          },{id->revisaoId=id;tela=telaDeAcesso(OrigemAcesso.HISTORICO,f.aprovada,"Apresentar")},modifier=Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=12.dp))
+         }else if(falhaLeitor.isNotEmpty()){
+          Column(Modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+           Text(falhaLeitor)
+           Botao(if(f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável"){falhaLeitor="";web=null;reabertura++}
+          }
+         }else key(reabertura,escuro){
+          var htmlAberto by remember{mutableStateOf<String?>(null)}
+          LaunchedEffect(escuro){
+           val item=f
+           val lido=runCatching{withContext(Dispatchers.IO){bib.recuperarPendencia(item);bib.reabrir(item,escuro)}}.getOrElse{
+            falhaLeitor="Não foi possível abrir o explicador."
+            return@LaunchedEffect
+           }
+           if(ficha?.id!=item.id||ficha?.aprovada!=item.aprovada)return@LaunchedEffect
+           val html=documentoDeAbertura(lido)
+           if(html==null)falhaLeitor="O arquivo aprovado não está no aparelho. Nada foi regenerado."
+           else htmlAberto=html
+          }
+          val html=htmlAberto
+          if(html==null){
+           Box(Modifier.fillMaxSize().padding(18.dp)){Text("Abrindo explicador…")}
+          }else AndroidView(
+           factory={c->WebViewIsolada(c).also{leitor->
+            web=leitor
+            leitor.abrir(html,aoReceberSnapshot={raw->
+             runCatching{org.json.JSONArray("[$raw]").getString(0).also{validar(JSONObject(it))}}
+              .onSuccess{dados->
+               if(!webViewJsonEquivalente(dados,dadosEstaveis)){
+                dadosEstaveis=dados
+                if(!deixouFicha()){
+                 val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
+                 if(copia!=null){ficha=copia;guardarLocal(copia)}
+                 else if(!f.aprovada){
+                  val atualizada=f.copy(dados=comVisualPreservado(f.dados,dados))
+                  ficha=atualizada;guardarLocal(atualizada)
+                 }
+                }
+               }
+              }
+            },aoFalhar={motivo->
+             val atual=ficha?:f
+             val recuperado=webViewDadosAposFalha(atual.aprovada,atual.dados,dadosEstaveis)
+             val seguinte=atual.copy(dados=if(atual.aprovada)recuperado else comVisualPreservado(atual.dados,recuperado))
+             if(!deixouFicha()){
+              ficha=seguinte
+              if(!seguinte.aprovada)guardarLocal(seguinte)
+             }
+             falhaLeitor=motivo
+            })
+           }},
+           update={leitor->
+            val visivel=abaRevisar==AbaRevisar.PREVIA
+            leitor.visibility=if(visivel)View.VISIBLE else View.INVISIBLE
+            leitor.importantForAccessibility=if(visivel)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+           },
+           modifier=Modifier.fillMaxSize().clipToBounds(),
+           onReset=null,
+           onRelease={leitor->
+            leitor.encerrar();if(web===leitor)web=null
+           },
+          )
+         }
+        }
+       }
+       if(abaRevisar==AbaRevisar.REVISAO){
+        Column(
+         Modifier.fillMaxSize().background(cores.background).verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=12.dp),
+         verticalArrangement=Arrangement.spacedBy(12.dp),
+        ){
+         if(laudoRevisao!=null){
+          Text(
+           textoLaudo(laudoRevisao),
+           color=when(laudoRevisao.classificacao){
+            ClassificacaoConferencia.Verificado->cores.primary
+            ClassificacaoConferencia.RevisaoNecessaria->corRascunho
+            ClassificacaoConferencia.Inconsistencia->cores.error
+           },
+          )
+         }
+         avisoCorrecao?.let{
+          Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.",color=corRascunho)
+         }
+         if(chrome.notas){
+          val p=painelRevisao
+          if(p==null){
+           Text("Carregando revisão…")
+          }else{
+           Text("Revisão ativa",fontWeight=FontWeight.Bold);Text(p.ativa)
+           Text("Comparação com a anterior",fontWeight=FontWeight.Bold);Text(p.comparacao)
+           Text("Memória",fontWeight=FontWeight.Bold);Text(p.memoria)
+           Text("Fontes",fontWeight=FontWeight.Bold);Text(p.fontes)
+           Text("Riscos",fontWeight=FontWeight.Bold);Text(p.riscos)
+          }
+          AcessoPesquisaAuditoria(f,bib.revisoes,cofre){guardarLocal(it)}
+         }
+         FlowRow(
+          modifier=Modifier.fillMaxWidth(),
+          horizontalArrangement=Arrangement.spacedBy(8.dp),
+          verticalArrangement=Arrangement.spacedBy(4.dp),
+         ){
+          if(!f.aprovada){
+           if(chrome.edicao&&fila.isEmpty()){
+            TextButton(onClick={tela="Ajustar pedido"},modifier=Modifier.heightIn(min=48.dp)){Text("Ajustar pedido")}
+           }
+          }else{
+           if(chrome.edicao&&fila.isEmpty()){
+            TextButton(onClick={
+             val campos=camposDaFicha(f)
+             cliente=f.cliente;produto=f.produto;produtoManual=f.produto;valor=campos.valor;prazo=campos.prazo
+             taxa=campos.taxa;reserva=campos.reserva
+             pedido="Explique "+produto;ajuste="";tela="Ajustar pedido"
+            },modifier=Modifier.heightIn(min=48.dp)){Text("Criar nova versão")}
+           }
+          }
+          if(chrome.historico){
+           TextButton(onClick={abrirHistorico();abaRevisar=AbaRevisar.PREVIA},modifier=Modifier.heightIn(min=48.dp)){Text("Histórico de revisões")}
+          }
+         }
+        }
+       }
+      }
+     }
+    }else{
     Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
      if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
      if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
@@ -1036,6 +1348,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        if(chrome.compartilhar)TextButton({transitar("Compartilhar com o cliente")}){Text("Compartilhar")}
       }
      }
+    }
     }
    }
    }
