@@ -607,12 +607,17 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
         ficha=null;ajuste="";produto="";produtoManual="";manuais=emptyList();revisaoId="";historicoAberto=false
         limparTroca();conferir()
        }
-       val secoes=secoesInicio(lista.map{cartaoDe(it)},favoritos)
+       val secoes=lembrarSecoesInicio(lista,favoritos)
+       val fichasPorId=remember(lista){lista.associateBy{it.id}}
+       val aoAbrirInicio:(CartaoInicio)->Unit=remember(fichasPorId){{item->fichasPorId[item.id]?.let{abrirFicha(it,"Revisar",TELA_INICIO)}}}
+       val aoAtalhoInicio:(CartaoInicio,String)->Unit=remember(fichasPorId){{item,atalho->fichasPorId[item.id]?.let{abrirFicha(it,atalho,TELA_INICIO)}}}
+       val aoFavoritoInicio:(CartaoInicio)->Unit=remember{{item->
+        val atualizados=if(item.grupo in favoritos)favoritos-item.grupo else favoritos+item.grupo
+        favoritos=atualizados
+        preferir(CHAVE_FAVORITOS,gravarFavoritos(atualizados))
+       }}
        if(!secoes.temAlguma)Text("Nenhum rascunho ainda. Peça o primeiro explicador por voz ou texto.")
-       ListaInicio(secoes,corRascunho,{item->lista.find{it.id==item.id}?.let{abrirFicha(it,"Revisar",TELA_INICIO)}},{item,atalho->lista.find{it.id==item.id}?.let{abrirFicha(it,atalho,TELA_INICIO)}},{item->
-        favoritos=if(item.grupo in favoritos)favoritos-item.grupo else favoritos+item.grupo
-        preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
-       })
+       ListaInicio(secoes,corRascunho,aoAbrirInicio,aoAtalhoInicio,aoFavoritoInicio)
       }
       "Biblioteca"->{
        val hoje=LocalDate.now()
