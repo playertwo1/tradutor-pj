@@ -140,6 +140,12 @@ fun estadoDeExploracao(aprovado: String, capturado: String): String? {
         saida.put("formula", origem.optString("formula"))
         saida.put("calculo", origem.optString("calculo"))
     }
+    if (lista != null && lista.length() > 0 && captura.has("comparado") && !captura.isNull("comparado")) {
+        saida.put("comparado", captura.optInt("comparado").coerceIn(0, lista.length() - 1))
+    }
+    if (captura.optBoolean("comparar", false)) {
+        saida.put("comparar", true)
+    }
     return saida.toString()
 }
 
@@ -209,6 +215,13 @@ fun cenarioAtual(estado: String, aprovado: String): String {
     if (lista != null && lista.length() > 0) {
         val indice = atual.optInt("selecionado", 0).coerceIn(0, lista.length() - 1)
         val nome = lista.getJSONObject(indice).optString("nome").ifBlank { "${indice + 1}" }
+        if (atual.has("comparado") && !atual.isNull("comparado")) {
+            val compIdx = atual.optInt("comparado").coerceIn(0, lista.length() - 1)
+            if (compIdx != indice) {
+                val nomeComp = lista.getJSONObject(compIdx).optString("nome").ifBlank { "${compIdx + 1}" }
+                return "Cenário: $nome × $nomeComp"
+            }
+        }
         return "Cenário: $nome"
     }
     val origem = runCatching { JSONObject(aprovado) }.getOrNull() ?: atual
@@ -246,12 +259,17 @@ fun scriptAplicarEstado(estadoJson: String): String {
     val literal = JSONObject.quote(estadoJson)
     return "(function(){try{var n=JSON.parse($literal);if(typeof d!='object'||!d)return;" +
         "['valor','prazo','taxa','reserva','lance'].forEach(function(k){if(n[k]!=null)d[k]=+n[k];});" +
+        "if(n.comparar===true)d.comparar=true;else delete d.comparar;" +
         "if(n.selecionado!=null&&Array.isArray(d.cenarios)){d.selecionado=+n.selecionado;var o=d.cenarios[d.selecionado];" +
         "if(o)['valor','prazo','taxa','calculo','formula'].forEach(function(k){if(o[k]!=null)d[k]=o[k];});}" +
+        "if(n.comparado!=null&&Array.isArray(d.cenarios))d.comparado=+n.comparado;else delete d.comparado;" +
         "var mapa={'Valor':'valor','Meses':'prazo','Administração total (%)':'taxa','Taxa mensal (%)':'taxa','Reserva (%)':'reserva','Lance (%)':'lance'};" +
-        "var viu=false;document.querySelectorAll('#campos label').forEach(function(l){var x=l.querySelector('input');var t=l.querySelector('span');if(!x)return;" +
-        "var nome=t?t.textContent.split(':')[0]:'';var k=x.getAttribute('data-k')||mapa[nome];if(k&&d[k]!=null){x.value=d[k];viu=true;if(x.oninput)x.oninput();}});" +
-        "var seletor=document.querySelector('#campos select');if(seletor&&d.selecionado!=null){seletor.value=String(d.selecionado);" +
+        "var viu=false;document.querySelectorAll('#campos label').forEach(function(l){var r=l.querySelector('input[type=\"range\"]')||l.querySelector('input');var num=l.querySelector('input[type=\"number\"]');var t=l.querySelector('span');if(!r)return;" +
+        "var nome=t?t.textContent.split(':')[0]:'';var k=r.getAttribute('data-k')||mapa[nome];if(k&&d[k]!=null){r.value=d[k];if(num)num.value=d[k];viu=true;if(r.oninput)r.oninput();}});" +
+        "var seletor=document.querySelector('#campos select[data-sel=\"ref\"]')||document.querySelector('#campos select');" +
+        "var selComp=document.querySelector('#campos select[data-sel=\"comp\"]');" +
+        "if(selComp)selComp.value=d.comparado!=null?String(d.comparado):'';" +
+        "if(seletor&&d.selecionado!=null){seletor.value=String(d.selecionado);" +
         "if(seletor.onchange)seletor.onchange();else if(typeof atualizar==='function')atualizar(false);}" +
-        "else if(!viu&&typeof atualizar==='function')atualizar(false);}catch(e){}})()"
+        "else if(typeof atualizar==='function')atualizar(false);}catch(e){}})()"
 }
