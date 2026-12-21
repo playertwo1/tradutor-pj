@@ -24,6 +24,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -51,8 +53,42 @@ class MainActivity:ComponentActivity(){
 @Composable fun Botao(t:String,enabled:Boolean=true,acao:()->Unit){
  Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
 }
-@Composable fun Campo(t:String,v:String,multi:Boolean=false,f:(String)->Unit){
- OutlinedTextField(v,f,Modifier.fillMaxWidth(),label={Text(t)},minLines=if(multi)4 else 1,shape=RoundedCornerShape(16.dp))
+@Composable fun BotaoSecundario(t:String,enabled:Boolean=true,acao:()->Unit){
+ OutlinedButton(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
+}
+@Composable fun BotaoTerciario(t:String,enabled:Boolean=true,acao:()->Unit){
+ TextButton(acao,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
+}
+@Composable fun Campo(
+ t:String,
+ v:String,
+ multi:Boolean=false,
+ erro:String?=null,
+ apoio:String?=null,
+ f:(String)->Unit,
+){
+ OutlinedTextField(
+  v,
+  f,
+  Modifier.fillMaxWidth(),
+  label={Text(t)},
+  isError=erro!=null,
+  supportingText=if(erro!=null||apoio!=null){
+   {
+    when{
+     erro!=null&&apoio!=null->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+      Text(erro,Modifier.weight(1f))
+      Spacer(Modifier.width(8.dp))
+      Text(apoio)
+     }
+     erro!=null->Text(erro)
+     else->Text(apoio!!)
+    }
+   }
+  } else null,
+  minLines=if(multi)4 else 1,
+  shape=RoundedCornerShape(16.dp),
+ )
 }
 @Composable fun Escolha(lista:List<String>,atual:String,f:(String)->Unit){
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -62,6 +98,67 @@ class MainActivity:ComponentActivity(){
 fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace(Regex("\\p{M}"),"")
 /** O ajuste parte da ficha anterior: só o pedido novo precisa de produto e texto. */
 internal fun faltaParaGerar(ajustando:Boolean,produto:String,pedido:String)=!ajustando&&(produto.isBlank()||pedido.isBlank())
+internal fun textoInicialProduto(produto:String)="Explique $produto para "
+/** Só preenche o modelo inicial se o campo estiver vazio ou igual a um modelo automático, e nunca durante ditado ativo. */
+internal fun pedidoAposEscolherProduto(
+ pedidoAtual:String,
+ produtoEscolhido:String,
+ ouvindo:Boolean,
+ catalogo:List<String> = produtos,
+):String?{
+ if(ouvindo)return null
+ val limpo=pedidoAtual.trim()
+ val podePreencher=limpo.isEmpty()||catalogo.any{limpo==textoInicialProduto(it).trim()}
+ return if(podePreencher)textoInicialProduto(produtoEscolhido) else null
+}
+internal data class ValidacaoConferencia(
+ val erroPedido:String?=null,
+ val erroProduto:String?=null,
+ val erroReserva:String?=null,
+ val fundoReserva:Double?=0.0,
+){
+ val valido:Boolean get()=erroPedido==null&&erroProduto==null&&erroReserva==null
+}
+/** Valida todos os campos de Confira antes de gerar de uma vez para exibir erros inline. */
+internal fun validarConferencia(
+ produto:String,
+ pedido:String,
+ reserva:String,
+ tamanhoTotal:Int,
+ ajustando:Boolean=false,
+ maximo:Int=ComposicaoPedido.MAXIMO_PEDIDO,
+):ValidacaoConferencia{
+ if(ajustando)return ValidacaoConferencia(fundoReserva=0.0)
+ val erroPedido=when{
+  pedido.isBlank()->"Descreva o pedido antes de gerar."
+  tamanhoTotal>maximo->"Pedido longo demais ($tamanhoTotal / $maximo). Resuma o texto."
+  else->null
+ }
+ val erroProduto=if(produto.isBlank())"Informe o produto." else null
+ val fundo=if(produto=="Consórcio")reserva.replace(',','.').trim().toDoubleOrNull() else 0.0
+ val erroReserva=if(produto=="Consórcio"&&(fundo==null||fundo !in 0.0..20.0))"Informe um valor entre 0% e 20%." else null
+ return ValidacaoConferencia(erroPedido,erroProduto,erroReserva,fundo)
+}
+internal enum class AcaoErro{TENTAR_NOVAMENTE,ENTRAR,OUTRO_PROVEDOR,USAR_SALVO}
+/** Garante no máximo um botão primário preenchido na tela de erro. */
+internal fun acaoPrincipalErro(erro:ErroGeracao,provDesligado:Boolean,outroDesligado:Boolean):AcaoErro=when{
+ (erro==ErroGeracao.LOGIN||erro==ErroGeracao.CONTA_EXCLUIDA)&&!provDesligado->AcaoErro.ENTRAR
+ erro.tentarNovamente&&!provDesligado->AcaoErro.TENTAR_NOVAMENTE
+ !outroDesligado->AcaoErro.OUTRO_PROVEDOR
+ !provDesligado->AcaoErro.ENTRAR
+ else->AcaoErro.USAR_SALVO
+}
+internal fun rotuloVersaoApp(versionName:String?,textoAviso:String=aviso):String{
+ val versao=versionName?.trim().orEmpty()
+ val prefixo=if(versao.isNotEmpty())"Tradutor PJ $versao" else "Tradutor PJ"
+ return "$prefixo · $textoAviso"
+}
+internal fun versaoInstalada(context:android.content.Context):String?=runCatching{
+ val pm=context.packageManager
+ val info=if(Build.VERSION.SDK_INT>=33)pm.getPackageInfo(context.packageName,PackageManager.PackageInfoFlags.of(0))
+ else @Suppress("DEPRECATION") pm.getPackageInfo(context.packageName,0)
+ info.versionName
+}.getOrNull()
 internal fun reservaConfere(dados:String,fundo:Double)=kotlin.math.abs(JSONObject(dados).optDouble("reserva",0.0)-fundo)<1e-6
 internal fun clienteDoPedido(pedido:String)=interpretarDitado(pedido).cliente.orEmpty()
 internal class CamposDaFicha(val valor:String,val prazo:String,val taxa:String,val reserva:String)
@@ -142,6 +239,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  var vistaHistorico by remember{mutableStateOf<RevisaoVista?>(null)}
  var painelRevisao by remember{mutableStateOf<PainelRevisao?>(null)}
  var conferenciaExplicita by remember(ficha?.id,ficha?.dados){mutableStateOf(false)}
+ var validacaoConferencia by remember{mutableStateOf(ValidacaoConferencia())}
  fun desligado(nome:String)=if(nome==GEM)gemDesligado else gptDesligado
  val fala=remember{if(android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else null}
  DisposableEffect(Unit){onDispose{fala?.destroy()}}
@@ -444,6 +542,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
   cliente=lido.cliente
   manuais=emptyList()
   painelDitado=painel
+  validacaoConferencia=ValidacaoConferencia()
   tela="Confira antes de gerar"
  }
  fun refazerConferencia(novo:String){
@@ -459,12 +558,13 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  fun gerarAgora(){
   val anterior=ficha
   val ajustando=anterior!=null&&ajuste.isNotBlank()
-  val fundo=if(produto=="Consórcio"&&!ajustando)reserva.replace(',','.').toDoubleOrNull() else 0.0
-  if(fundo==null||fundo !in 0.0..20.0){avisoCurto("Confira o fundo de reserva de 0% a 20%.");return}
+  val fundoPrevio=if(produto=="Consórcio"&&!ajustando)reserva.replace(',','.').trim().toDoubleOrNull() else 0.0
   val corpo=if(ajustando)pedido else textoEnviado(pedido,efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado).plano)
-  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"+(if(materiaisNoPedido.isBlank())"" else "\n"+materiaisNoPedido)
-  if(faltaParaGerar(ajustando,produto,pedido)){avisoCurto("Informe o produto e o pedido.");return}
-  if(!ajustando&&texto.length>ComposicaoPedido.MAXIMO_PEDIDO){avisoCurto("Pedido longo demais. Resuma o texto.");return}
+  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: ${fundoPrevio?:0.0}%\nAjuste: $ajuste"+(if(materiaisNoPedido.isBlank())"" else "\n"+materiaisNoPedido)
+  val validacao=validarConferencia(produto,pedido,reserva,texto.length,ajustando)
+  if(!validacao.valido){validacaoConferencia=validacao;return}
+  validacaoConferencia=ValidacaoConferencia()
+  val fundo=validacao.fundoReserva?:0.0
   val tipo=if(ajustando)anterior!!.produto else produto
   val grupo=anterior?.grupo?:UUID.randomUUID().toString()
   val provedor=prov
@@ -578,7 +678,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
     Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
      if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
      if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
-     if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+     if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},modifier=Modifier.semantics{heading()},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
      when(tela){
       TELA_BOAS_VINDAS->{
        Spacer(Modifier.height(20.dp))
@@ -595,7 +695,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        TextButton({navegou=true;tela=TELA_BIBLIOTECA}){Text("Abrir biblioteca offline")}
       }
       TELA_INICIO->{
-       Text("Início",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+       Text("Início",modifier=Modifier.semantics{heading()},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
        Campo(if(ouvir)"Transcrição ao vivo" else "Peça um explicador por voz ou texto",pedido,true){mudarPedido(it)}
        Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
        if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
@@ -698,7 +798,10 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
       }
       "Novo explicador"->{
        Text("O que você quer explicar ao cliente?")
-       Escolha(produtos,produto){produto=it;produtoManual=it;mudarPedido("Explique $it para ")}
+       Escolha(produtos,produto){
+        produto=it;produtoManual=it
+        pedidoAposEscolherProduto(pedido,it,sessaoEstado.value.ouvindo)?.let{novo->mudarPedido(novo)}
+       }
        Campo(if(ouvir)"Transcrição ao vivo" else "Seu pedido",pedido,true){mudarPedido(it)}
        Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
        if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
@@ -706,7 +809,15 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        MateriaisAtendimento(aoIncluirNoPedido={lista->materiaisNoPedido=blocoDoPedido(lista)})
       }
       "Confira antes de gerar"->{
-       Campo("Pedido transcrito",pedido,true){refazerConferencia(it)}
+       val erroPedidoAtual=validacaoConferencia.erroPedido?:if(pedido.length>ComposicaoPedido.MAXIMO_PEDIDO)"Pedido longo demais (${pedido.length} / ${ComposicaoPedido.MAXIMO_PEDIDO}). Resuma o texto." else null
+       Campo("Pedido transcrito",pedido,multi=true,erro=erroPedidoAtual,apoio="${pedido.length} / ${ComposicaoPedido.MAXIMO_PEDIDO}"){
+        refazerConferencia(it)
+        validacaoConferencia=validacaoConferencia.copy(
+         erroPedido=null,
+         erroProduto=if(produto.isNotBlank())null else validacaoConferencia.erroProduto,
+         erroReserva=if(produto!="Consórcio")null else validacaoConferencia.erroReserva,
+        )
+       }
        if(materiaisNoPedido.isNotBlank())Text("Materiais no pedido (só leitura):\n"+materiaisNoPedido,style=MaterialTheme.typography.bodySmall)
        if(painelDitado.ambiguidades.isNotEmpty()){
         Text("Ambiguidades")
@@ -716,9 +827,20 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
         Text("Correções aplicadas")
         painelDitado.correcoes.forEach{Text(it.original+" → "+it.normalizado)}
        }
-       Campo("Produto",produto){produto=it;produtoManual=it;painelDitado=painelDitado.copy(ambiguidades=painelDitado.ambiguidades.filter{a->a.campo!=CampoDitado.PRODUTO}+ambiguidadesDeProduto(it,pedido))};Campo("Cliente",cliente){cliente=it;manuais=marcarEditado(manuais,CampoConferido.CLIENTE)}
+       Campo("Produto",produto,erro=validacaoConferencia.erroProduto){
+        produto=it;produtoManual=it
+        painelDitado=painelDitado.copy(ambiguidades=painelDitado.ambiguidades.filter{a->a.campo!=CampoDitado.PRODUTO}+ambiguidadesDeProduto(it,pedido))
+        validacaoConferencia=validacaoConferencia.copy(
+         erroProduto=null,
+         erroReserva=if(it!="Consórcio")null else validacaoConferencia.erroReserva,
+        )
+       }
+       Campo("Cliente",cliente){cliente=it;manuais=marcarEditado(manuais,CampoConferido.CLIENTE)}
        Campo("Valor",valor){valor=it;manuais=marcarEditado(manuais,CampoConferido.VALOR)};Campo("Prazo em meses",prazo){prazo=it;manuais=marcarEditado(manuais,CampoConferido.PRAZO)};Campo("Taxas",taxa){taxa=it;manuais=marcarEditado(manuais,CampoConferido.TAXA)}
-       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva){reserva=it;manuais=marcarEditado(manuais,CampoConferido.RESERVA)}
+       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva,erro=validacaoConferencia.erroReserva){
+        reserva=it;manuais=marcarEditado(manuais,CampoConferido.RESERVA)
+        validacaoConferencia=validacaoConferencia.copy(erroReserva=null)
+       }
        val efeitoModo=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado)
        PainelDoModo(efeitoModo,trocaPendente,{trocaPendente=it},{
         val base=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,"","","")
@@ -728,13 +850,29 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
       }
       "Conectando","Gerando"->{CircularProgressIndicator();Text(if(tela=="Gerando")"Montando seu explicador · Meta de até 1 min\nBanco Central · Cálculos · Memória e fontes" else "Conectando sua conta...");Botao("Cancelar"){voltar()}}
       "Erro"->{
-       Text(erro.texto(prov))
-       if(detalhe.isNotEmpty())Text(detalhe)
-       if(erro.tentarNovamente&&!desligado(prov))Botao("Tentar novamente"){gerarAgora()}
-       if(!desligado(prov))Botao("Entrar com $prov"){login(prov)}
+       Surface(color=cores.errorContainer,contentColor=cores.onErrorContainer,shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+         Text(erro.texto(prov),color=cores.onErrorContainer)
+         if(detalhe.isNotEmpty())Text(detalhe,style=MaterialTheme.typography.bodySmall,color=cores.onErrorContainer)
+        }
+       }
        val outro=if(prov==GPT)GEM else GPT
-       if(!desligado(outro))Botao("Gerar com $outro"){prov=outro;conectado=cofre.ativo(outro);if(conectado||packageName.endsWith(".qa"))tela=if(ficha==null)"Confira antes de gerar" else "Ajustar pedido" else login(outro)}
-       Botao("Usar explicador salvo"){tela="Biblioteca"}
+       val principal=acaoPrincipalErro(erro,desligado(prov),desligado(outro))
+       if(erro.tentarNovamente&&!desligado(prov)){
+        if(principal==AcaoErro.TENTAR_NOVAMENTE)Botao("Tentar novamente"){gerarAgora()}
+        else BotaoSecundario("Tentar novamente"){gerarAgora()}
+       }
+       if(!desligado(prov)){
+        if(principal==AcaoErro.ENTRAR)Botao("Entrar com $prov"){login(prov)}
+        else BotaoSecundario("Entrar com $prov"){login(prov)}
+       }
+       if(!desligado(outro)){
+        val abrirOutro:()->Unit={prov=outro;conectado=cofre.ativo(outro);if(conectado||packageName.endsWith(".qa"))tela=if(ficha==null)"Confira antes de gerar" else "Ajustar pedido" else login(outro)}
+        if(principal==AcaoErro.OUTRO_PROVEDOR)Botao("Gerar com $outro",acao=abrirOutro)
+        else BotaoSecundario("Gerar com $outro",acao=abrirOutro)
+       }
+       if(principal==AcaoErro.USAR_SALVO)Botao("Usar explicador salvo"){tela="Biblioteca"}
+       else BotaoTerciario("Usar explicador salvo"){tela="Biblioteca"}
       }
       "Ajustar pedido"->{
        Escolha(listOf("Linguagem mais simples","Mais visual","Adicionar exemplo do dia a dia"),ajuste){ajuste=it}
@@ -775,7 +913,8 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
         {iniciarExportacaoPortavel()},{if(!controlePortavel.ocupada)importar.launch(arrayOf("application/json"))},
         {substituir->confirmarPortabilidade(substituir)},
         {controlePortavel.executarCancelamento{previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)}})
-       Text("Tradutor PJ 0.1.0 · $aviso")
+       val versaoApp=remember(ctx){versaoInstalada(ctx)}
+       Text(rotuloVersaoApp(versaoApp))
       }
      }
      if(ver&&f!=null){

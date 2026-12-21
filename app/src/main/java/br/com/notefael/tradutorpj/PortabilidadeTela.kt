@@ -180,7 +180,7 @@ fun PortabilidadeTela(
     val controlesHabilitados = !fase.ocupada
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Armazenamento", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Armazenamento")
         val m = medicao
         when {
             m != null -> {
@@ -198,13 +198,13 @@ fun PortabilidadeTela(
             else -> Text("Medindo o espaço usado…")
         }
 
-        Text("Exportar e importar", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Exportar e importar")
         Text(
             "O pacote leva só explicadores aprovados, coleções e favoritos. Credenciais, anexos, temporários e conversas temporárias ficam de fora.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Botao("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
-        Botao("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
+        BotaoSecundario("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
+        BotaoSecundario("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
 
         val textoFase = fase.textoStatus
         if (textoFase != null) {
@@ -216,7 +216,7 @@ fun PortabilidadeTela(
 
         if (previa != null) {
             val resumo = resumoDaPrevia(previa)
-            Text(resumo.titulo, style = MaterialTheme.typography.titleMedium)
+            TituloSecao(resumo.titulo)
             resumo.linhas.forEach { Text(it) }
             if (resumo.podeConfirmar && resumo.conflitos > 0) {
                 Row(
@@ -241,7 +241,7 @@ fun PortabilidadeTela(
                 }
             }
             if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
-            Botao("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
+            BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
         }
     }
 }
