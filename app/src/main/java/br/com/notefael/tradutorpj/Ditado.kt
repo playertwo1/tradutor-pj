@@ -175,16 +175,27 @@ private class Leitor(val t: List<Token>) {
                     Lido(BigDecimal("0.5"), j + 1)
                 else -> decimal(j)
             }
-            if (g != null && min(g.prox) == "e" && meio(g.prox + 1) &&
+            if (g != null &&
+                min(g.prox) == "e" &&
+                meio(g.prox + 1) &&
                 (min(g.prox + 2) in escalas || porCento(g.prox + 2) > g.prox + 2)
-            ) g = Lido(g.valor + BigDecimal("0.5"), g.prox + 2)
+            ) {
+                g = Lido(g.valor + BigDecimal("0.5"), g.prox + 2)
+            }
             val escala = g?.let { escalas[min(it.prox)] }
             if (teto != null) {
                 // Depois de "mil", só continua com o que é claramente o mesmo número.
-                val segue = g != null && g.valor < teto &&
-                    (if (escala != null) escala < teto
-                    else (comE || min(inicioGrupo) in centenas) &&
-                        (min(g.prox) == "reais" || min(g.prox) !in unidadesDeMedida) && porCento(g.prox) == g.prox)
+                val segue = g != null &&
+                    g.valor < teto &&
+                    (
+                        if (escala != null) {
+                            escala < teto
+                        } else {
+                            (comE || min(inicioGrupo) in centenas) &&
+                                (min(g.prox) == "reais" || min(g.prox) !in unidadesDeMedida) &&
+                                porCento(g.prox) == g.prox
+                        }
+                        )
                 if (!segue) return Lido(total, if (comE) inicioGrupo - 1 else inicioGrupo)
             }
             if (g == null) return null
@@ -200,8 +211,7 @@ private class Leitor(val t: List<Token>) {
 private fun tokens(s: String) = Regex("""\p{L}+|\d+(?:[.,]\d+)*|\S""").findAll(s)
     .map { Token(it.value, it.range.first, it.range.last + 1) }.toList()
 
-private fun escrever(v: BigDecimal): String =
-    (if (v.signum() == 0) "0" else v.stripTrailingZeros().toPlainString()).replace('.', ',')
+private fun escrever(v: BigDecimal): String = (if (v.signum() == 0) "0" else v.stripTrailingZeros().toPlainString()).replace('.', ',')
 
 private fun converter(s: String): Normalizado {
     val t = tokens(s)
@@ -286,13 +296,21 @@ fun interpretarDitado(falado: String): PedidoDitado {
 
     val achadosProduto = produtosDitados.filter { it.second.containsMatchIn(t) }.map { it.first }
     val produto = achadosProduto.singleOrNull()
-    if (achadosProduto.size > 1) ambiguidades += Ambiguidade(
-        CampoDitado.PRODUTO, achadosProduto.joinToString(), "Qual é o produto?"
-    )
+    if (achadosProduto.size > 1) {
+        ambiguidades += Ambiguidade(
+            CampoDitado.PRODUTO,
+            achadosProduto.joinToString(),
+            "Qual é o produto?"
+        )
+    }
     // M41: estudo de caso sem produto explícito não recebe produto por suposição.
-    if (achadosProduto.isEmpty() && rx("""estudo de caso""").containsMatchIn(t)) ambiguidades += Ambiguidade(
-        CampoDitado.PRODUTO, "estudo de caso", "Qual é o produto deste estudo de caso?"
-    )
+    if (achadosProduto.isEmpty() && rx("""estudo de caso""").containsMatchIn(t)) {
+        ambiguidades += Ambiguidade(
+            CampoDitado.PRODUTO,
+            "estudo de caso",
+            "Qual é o produto deste estudo de caso?"
+        )
+    }
 
     var reserva: BigDecimal? = null
     rx("""\breserva(?:\s+(?:de|é|em))?\s*:?\s*($NUM)\s*%?""").find(t)?.let {
@@ -303,9 +321,11 @@ fun interpretarDitado(falado: String): PedidoDitado {
 
     // Taxas: todo percentual, ou número logo após "taxa"/"juros".
     val taxas = mutableListOf<TaxaDitada>()
-    val candidatas = (rx("""($NUM)\s*%""").findAll(t) +
-        rx("""\b(?:taxa|juros)(?:\s+(?:mensal|anual))?(?:\s+de\s+administra[çc][ãa]o)?(?:\s+(?:de|é|em))?\s*:?\s*($NUM)(?![\d.,%])""")
-            .findAll(t)).sortedBy { it.groups[1]!!.range.first }
+    val candidatas = (
+        rx("""($NUM)\s*%""").findAll(t) +
+            rx("""\b(?:taxa|juros)(?:\s+(?:mensal|anual))?(?:\s+de\s+administra[çc][ãa]o)?(?:\s+(?:de|é|em))?\s*:?\s*($NUM)(?![\d.,%])""")
+                .findAll(t)
+        ).sortedBy { it.groups[1]!!.range.first }
     for (m in candidatas) {
         val g = m.groups[1]!!
         if (!livre(g.range)) continue
@@ -323,9 +343,13 @@ fun interpretarDitado(falado: String): PedidoDitado {
         taxas += TaxaDitada(numeroDe(g.value), periodo)
         usados += g.range.first until fim
         val administracao = produto == "Consórcio" || rx("""administra""").containsMatchIn(antes)
-        if (periodo == null && !administracao) ambiguidades += Ambiguidade(
-            CampoDitado.TAXA, t.substring(g.range.first, fim), "A taxa é ao mês ou ao ano?"
-        )
+        if (periodo == null && !administracao) {
+            ambiguidades += Ambiguidade(
+                CampoDitado.TAXA,
+                t.substring(g.range.first, fim),
+                "A taxa é ao mês ou ao ano?"
+            )
+        }
     }
 
     var prazo: BigDecimal? = null
@@ -348,18 +372,28 @@ fun interpretarDitado(falado: String): PedidoDitado {
         if (prazos.distinct().size == 1) {
             prazo = prazos[0].first
             unidade = prazos[0].second
-        } else ambiguidades += Ambiguidade(
-            CampoDitado.PRAZO, comUnidade.joinToString(" / ") { it.value }, "Qual é o prazo?"
-        )
+        } else {
+            ambiguidades += Ambiguidade(
+                CampoDitado.PRAZO,
+                comUnidade.joinToString(" / ") { it.value },
+                "Qual é o prazo?"
+            )
+        }
     } else {
         val semUnidade = rx("""\bprazo(?:\s+(?:de|é|em))?\s*:?\s*($NUM)""").find(t)
             ?: rx("""($NUM)\s*(?:parcelas|presta[çc][õo]es|vezes)(\s+mensais)?""").find(t)
         if (semUnidade != null) {
             prazo = numeroDe(semUnidade.groupValues[1])
             usados += semUnidade.range
-            if (semUnidade.groupValues.getOrNull(2).isNullOrEmpty()) ambiguidades += Ambiguidade(
-                CampoDitado.PRAZO, semUnidade.value, "O prazo é em meses ou anos?"
-            ) else unidade = Periodo.MES
+            if (semUnidade.groupValues.getOrNull(2).isNullOrEmpty()) {
+                ambiguidades += Ambiguidade(
+                    CampoDitado.PRAZO,
+                    semUnidade.value,
+                    "O prazo é em meses ou anos?"
+                )
+            } else {
+                unidade = Periodo.MES
+            }
         }
     }
 
@@ -377,9 +411,13 @@ fun interpretarDitado(falado: String): PedidoDitado {
             .filter { livre(it.range) && numeroDe(it.value) >= BigDecimal(100) }
             .map { MatchGroup(it.value, it.range) }.toList()
     }.map { numeroDe(it.value) }.distinct()
-    if (valores.size > 1) ambiguidades += Ambiguidade(
-        CampoDitado.VALOR, valores.joinToString(" / ") { escrever(it) }, "Qual é o valor?"
-    )
+    if (valores.size > 1) {
+        ambiguidades += Ambiguidade(
+            CampoDitado.VALOR,
+            valores.joinToString(" / ") { escrever(it) },
+            "Qual é o valor?"
+        )
+    }
 
     return PedidoDitado(
         original = falado, texto = t, correcoes = n.correcoes, produto = produto, cliente = cliente(t),

@@ -49,7 +49,7 @@ object SemAcesso {
 data class ResultadoPesquisa(
     val restricoes: Restricoes,
     val questoes: List<ResultadoQuestao>,
-    val aviso: String = "",
+    val aviso: String = ""
 )
 
 /** Dado observado e projeção ficam separados (H7; DESIGN: rótulos distintos). */
@@ -59,7 +59,7 @@ fun separarHistoricoEProjecoes(questoes: List<ResultadoQuestao>): Separacao {
     val incluidas = questoes.flatMap { it.incluidas }.distinct()
     return Separacao(
         historico = incluidas.filter { !it.achado.projecao },
-        projecoes = incluidas.filter { it.achado.projecao },
+        projecoes = incluidas.filter { it.achado.projecao }
     )
 }
 
@@ -132,7 +132,7 @@ class CoordenadorPesquisa(
     /** Falso quando o revisor é o placeholder desta versão: a tela mostra a prévia, mas não envia. */
     val revisorConectado: Boolean = true,
     /** Onde rodam Room e rede das telas. Os testes trocam por um executor próprio para provar que não é a thread do chamador. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = Dispatchers.IO
 ) {
     companion object {
         /**
@@ -145,7 +145,7 @@ class CoordenadorPesquisa(
             sgs = transporteSgsReal,
             revisor = cofre?.let(::revisorDoCofre) ?: SemAcesso.revisor,
             repositorio = repositorio,
-            revisorConectado = cofre != null,
+            revisorConectado = cofre != null
         )
     }
 
@@ -183,8 +183,7 @@ class CoordenadorPesquisa(
 
     private fun conteudoDaFicha(ficha: Ficha): Conteudo? = runCatching { conteudoDe(registroPlano(ficha.dados)) }.getOrNull()
 
-    private fun revisaoDe(ficha: Ficha, conteudo: Conteudo, revisoes: List<Revisao>): Revisao? =
-        revisoes.lastOrNull { (it.id == ficha.id || it.origemId == ficha.id) && it.conteudo == conteudo }
+    private fun revisaoDe(ficha: Ficha, conteudo: Conteudo, revisoes: List<Revisao>): Revisao? = revisoes.lastOrNull { (it.id == ficha.id || it.origemId == ficha.id) && it.conteudo == conteudo }
 
     /** Verdadeiro se nenhuma revisão do atendimento é mais nova que a da [ficha]. Sem revisão registrada ainda, vale como atual. Lê o repositório. */
     private fun ehVersaoAtual(ficha: Ficha): Boolean {
@@ -203,7 +202,7 @@ class CoordenadorPesquisa(
     /** M27.1–2: prévia com provedor, texto exato e aviso de cota. Nenhuma chamada ao revisor. */
     fun preverSegundaOpiniao(ficha: Ficha, origem: String): Previa {
         val revisao = revisaoDo(ficha) ?: return Previa.SemRevisao(
-            "Esta revisão ainda não foi registrada. Gere ou ajuste o explicador antes de pedir segunda opinião.",
+            "Esta revisão ainda não foi registrada. Gere ou ajuste o explicador antes de pedir segunda opinião."
         )
         val registro = runCatching { registroPlano(ficha.dados) }.getOrNull()
         val formulas = listOfNotNull(registro?.optString("formula")?.takeIf { it.isNotBlank() })
@@ -220,7 +219,7 @@ class CoordenadorPesquisa(
     fun pedirSegundaOpiniao(
         autorizacao: Autorizacao,
         controle: ControleRevisao = ControleRevisao(),
-        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS,
+        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS
     ): DesfechoRevisao = pedirParecer(autorizacao, revisor, controle, tempoMaximoMs)
 
     /** M28: cópia de trabalho sobre os dados atuais. Nulo se o parecer não é desta revisão. */
@@ -234,20 +233,19 @@ class CoordenadorPesquisa(
     fun debaterPonto(
         autorizacao: Autorizacao,
         controle: ControleRevisao = ControleRevisao(),
-        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS,
+        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS
     ): Debate = debater(autorizacao, revisor, controle, tempoMaximoMs)
 
     /**
      * Motivo pelo qual a cópia não pode ser gravada agora, ou nulo. Só olha a cópia e a [ficha]: não toca o repositório,
      * então a tela pode chamar na composição. A conferência da revisão mais nova fica na gravação.
      */
-    fun recusaDaCopia(ficha: Ficha, auditoria: Auditoria): String? =
-        try {
-            textoDaCopia(ficha, auditoria)
-            null
-        } catch (e: RecusaDaCopia) {
-            e.motivo
-        }
+    fun recusaDaCopia(ficha: Ficha, auditoria: Auditoria): String? = try {
+        textoDaCopia(ficha, auditoria)
+        null
+    } catch (e: RecusaDaCopia) {
+        e.motivo
+    }
 
     /** Texto do registro com as diferenças da cópia aplicadas, ou [RecusaDaCopia]. Puro: não lê nem grava. */
     private fun textoDaCopia(ficha: Ficha, auditoria: Auditoria): String {
@@ -284,7 +282,7 @@ class CoordenadorPesquisa(
         ficha: Ficha,
         auditoria: Auditoria,
         novoId: String = UUID.randomUUID().toString(),
-        agora: Long = System.currentTimeMillis(),
+        agora: Long = System.currentTimeMillis()
     ): Gravacao {
         val texto = try {
             textoDaCopia(ficha, auditoria)
@@ -306,12 +304,10 @@ class CoordenadorPesquisa(
     suspend fun pesquisarEmIo(pedido: String): ResultadoPesquisa = withContext(io) { pesquisarPedido(pedido) }
 
     /** M25: atualização em [io]. Só lê o repositório (versão atual) e consulta o SGS; nada é gravado. */
-    suspend fun atualizarEmIo(ficha: Ficha, decisao: DecisaoReabertura, taxaNova: BigDecimal? = null): Result<Reabertura> =
-        withContext(io) { runCatching { atualizarIndicadores(ficha, decisao, taxaNova) } }
+    suspend fun atualizarEmIo(ficha: Ficha, decisao: DecisaoReabertura, taxaNova: BigDecimal? = null): Result<Reabertura> = withContext(io) { runCatching { atualizarIndicadores(ficha, decisao, taxaNova) } }
 
     /** M27.1–2: prévia em [io] (lê as revisões no Room). Falha do repositório volta em [Result]. */
-    suspend fun preverEmIo(ficha: Ficha, origem: String): Result<Previa> =
-        withContext(io) { runCatching { preverSegundaOpiniao(ficha, origem) } }
+    suspend fun preverEmIo(ficha: Ficha, origem: String): Result<Previa> = withContext(io) { runCatching { preverSegundaOpiniao(ficha, origem) } }
 
     /**
      * M27.3 + M28: um pedido ao revisor e, havendo parecer desta revisão, a cópia de trabalho. Tudo em [io]: o envio
@@ -321,7 +317,7 @@ class CoordenadorPesquisa(
         autorizacao: Autorizacao,
         controle: ControleRevisao,
         ficha: Ficha,
-        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS,
+        tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS
     ): Result<ConsultaAoRevisor> = withContext(io) {
         runCatching {
             val desfecho = pedirSegundaOpiniao(autorizacao, controle, tempoMaximoMs)
@@ -331,15 +327,13 @@ class CoordenadorPesquisa(
     }
 
     /** M28.3: debate em [io]. */
-    suspend fun debaterEmIo(autorizacao: Autorizacao, controle: ControleRevisao): Result<Debate> =
-        withContext(io) { runCatching { debaterPonto(autorizacao, controle) } }
+    suspend fun debaterEmIo(autorizacao: Autorizacao, controle: ControleRevisao): Result<Debate> = withContext(io) { runCatching { debaterPonto(autorizacao, controle) } }
 
     /**
      * M28.4: gravação em [io] e sem cancelamento no meio: a revisão e o devolvido andam juntos. Quem chama deve entregar o
      * rascunho a quem persiste a ficha mesmo se a tela fechar, senão a revisão fica sem ficha (use `NonCancellable`).
      */
-    suspend fun gravarCopiaEmIo(ficha: Ficha, auditoria: Auditoria): Result<Gravacao> =
-        withContext(io + NonCancellable) { runCatching { gravarCopiaComoRascunho(ficha, auditoria) } }
+    suspend fun gravarCopiaEmIo(ficha: Ficha, auditoria: Auditoria): Result<Gravacao> = withContext(io + NonCancellable) { runCatching { gravarCopiaComoRascunho(ficha, auditoria) } }
 }
 
 /** Onde mora o registro financeiro: `dadosIniciais` no pacote 1.0.0, `dados` no envelope 0.1.0 e a raiz no legado. */
@@ -359,7 +353,7 @@ enum class OrigemNumero(val rotulo: String) {
     CALCULADA("Calculada pelo app"),
     PROJETADA("Projetada"),
     HIPOTETICA("Hipótese alterada na cópia"),
-    NAO_CONFIRMADA("Não confirmada"),
+    NAO_CONFIRMADA("Não confirmada")
 }
 
 /** Um número do explicador (ou da cópia de trabalho), com a origem e o trecho que a comprova. */
@@ -376,21 +370,29 @@ fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
     val calculado = if (registro.has("resultado")) {
         listOf(
             NumeroOrigem(
-                "resultado", registro.get("resultado").toString(), OrigemNumero.CALCULADA,
-                "Fórmula: " + registro.optString("formula").ifBlank { "não registrada" },
-            ),
+                "resultado",
+                registro.get("resultado").toString(),
+                OrigemNumero.CALCULADA,
+                "Fórmula: " + registro.optString("formula").ifBlank { "não registrada" }
+            )
         )
-    } else emptyList()
+    } else {
+        emptyList()
+    }
     val indices = registro.optString("indices")
     val oficiais = observacoesDoTexto(indices).map { l ->
         NumeroOrigem(
-            "SGS ${l.serie.codigo} ${l.serie.rotulo}", "${l.valor.toPlainString()} ${l.serie.unidade}",
-            OrigemNumero.OFICIAL, textoHistorico(l),
+            "SGS ${l.serie.codigo} ${l.serie.rotulo}",
+            "${l.valor.toPlainString()} ${l.serie.unidade}",
+            OrigemNumero.OFICIAL,
+            textoHistorico(l)
         )
     }
     val semValor = if (indices.contains("Aviso:")) {
         listOf(NumeroOrigem("índice oficial", "sem valor", OrigemNumero.NAO_CONFIRMADA, "Consulta indisponível. Nenhum número foi usado."))
-    } else emptyList()
+    } else {
+        emptyList()
+    }
     return informados + calculado + oficiais + semValor
 }
 
@@ -415,14 +417,13 @@ fun folhaDeFormulas(ficha: Ficha): List<String> {
 data class BarraGrafico(val rotulo: String, val fracao: Float)
 
 /** M26.3: barras do histórico observado, por série e por data de referência, cada uma com rótulo. */
-fun barrasDoHistorico(historico: List<LeituraOficial>): List<BarraGrafico> =
-    historico.groupBy { it.serie }.flatMap { (serie, leituras) ->
-        val maior = leituras.maxOf { it.valor.abs().toDouble() }
-        leituras.sortedBy { it.dataReferencia }.map { l ->
-            val fracao = if (maior <= 0.0) 0f else (l.valor.abs().toDouble() / maior).toFloat()
-            BarraGrafico(
-                "${serie.rotulo} · ref. ${l.dataReferencia.format(DATA_COORDENADOR)} · ${l.valor.toPlainString()} ${serie.unidade}",
-                fracao,
-            )
-        }
+fun barrasDoHistorico(historico: List<LeituraOficial>): List<BarraGrafico> = historico.groupBy { it.serie }.flatMap { (serie, leituras) ->
+    val maior = leituras.maxOf { it.valor.abs().toDouble() }
+    leituras.sortedBy { it.dataReferencia }.map { l ->
+        val fracao = if (maior <= 0.0) 0f else (l.valor.abs().toDouble() / maior).toFloat()
+        BarraGrafico(
+            "${serie.rotulo} · ref. ${l.dataReferencia.format(DATA_COORDENADOR)} · ${l.valor.toPlainString()} ${serie.unidade}",
+            fracao
+        )
     }
+}

@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,8 +47,7 @@ class FonteUri private constructor(
     override val origem: OrigemAnexo = OrigemAnexo.ARQUIVOS
 
     /** SecurityException (permissão revogada) sobe como está e vira [FalhaAnexo.PERMISSAO_REVOGADA]. */
-    override fun abrir(): InputStream =
-        contexto.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo indisponível")
+    override fun abrir(): InputStream = contexto.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo indisponível")
 
     companion object {
         /** Lê nome e tamanho declarados. Chame fora da thread principal. Sem metadados, nome genérico. */
@@ -57,7 +56,11 @@ class FonteUri private constructor(
             var tamanho: Long? = null
             runCatching {
                 contexto.contentResolver.query(
-                    uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null
                 )?.use { c ->
                     if (c.moveToFirst()) {
                         val iNome = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -99,8 +102,14 @@ fun AnexosTela(
     if (visiveis.isEmpty()) Text("Nenhum arquivo neste atendimento.", style = MaterialTheme.typography.bodyMedium)
     visiveis.forEach { anexo ->
         CartaoAnexo(
-            anexo, linhasEscolhidas[anexo.id].orEmpty(),
-            aoLer, aoCancelar, aoRepetir, aoRemover, aoAlternarLinha, aoGuardar
+            anexo,
+            linhasEscolhidas[anexo.id].orEmpty(),
+            aoLer,
+            aoCancelar,
+            aoRepetir,
+            aoRemover,
+            aoAlternarLinha,
+            aoGuardar
         )
     }
 }

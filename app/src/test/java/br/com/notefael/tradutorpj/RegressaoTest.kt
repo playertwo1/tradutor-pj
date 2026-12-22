@@ -18,7 +18,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,7 +38,9 @@ class RegressaoTest {
     private val contexto get() = RuntimeEnvironment.getApplication()
     private val abertas = mutableListOf<Biblioteca>()
 
-    @After fun fechar() { abertas.forEach { runCatching { it.db.close() } } }
+    @After fun fechar() {
+        abertas.forEach { runCatching { it.db.close() } }
+    }
 
     private fun abrir() = Biblioteca(contexto).also { abertas += it }
 
@@ -48,24 +49,36 @@ class RegressaoTest {
         val executor = Executors.newSingleThreadExecutor()
         try {
             return executor.submit(Callable { acao() }).get()
-        } finally { executor.shutdown() }
+        } finally {
+            executor.shutdown()
+        }
     }
 
     /** Fim do processo: fecha o banco e abre outro sobre os mesmos arquivos. */
-    private fun reiniciar(b: Biblioteca): Biblioteca { b.db.close(); return abrir() }
+    private fun reiniciar(b: Biblioteca): Biblioteca {
+        b.db.close()
+        return abrir()
+    }
 
     // ---- Fixtures sintéticas ----
 
     private fun dados(
-        explicacao: String = "Plano fictício de consórcio", valor: Int = 200000,
+        explicacao: String = "Plano fictício de consórcio",
+        valor: Int = 200000
     ) = JSONObject().put("valor", valor).put("prazo", 120).put("taxa", 16).put("reserva", 2).put("lance", 20)
         .put("explicacao", explicacao).put("risco", "Lance sem garantia.").put("fonte", "Exemplo fictício")
         .put("formula", "v*(1+i+r)/n").put("calculo", "Exemplo sintético")
         .put("resultado", Math.round(resultadoEsperado("Consórcio", valor.toDouble(), 120, 16.0, 2.0)!! * 100) / 100.0)
 
     private fun ficha(
-        id: String, grupo: String = "g-$id", versao: Int = 1, aprovada: Boolean = false, cliente: String = CLIENTE,
-        prompt: Int = promptVersao, modelo: Int = modeloVersao, d: String = dados().toString(),
+        id: String,
+        grupo: String = "g-$id",
+        versao: Int = 1,
+        aprovada: Boolean = false,
+        cliente: String = CLIENTE,
+        prompt: Int = promptVersao,
+        modelo: Int = modeloVersao,
+        d: String = dados().toString()
     ) = Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000 + versao, prompt, modelo, aprovada)
 
     private val colecoes = EstadoColecoes(
@@ -77,20 +90,20 @@ class RegressaoTest {
         ficha("aurora-v1", "g-aurora", 1, aprovada = true, prompt = 1, modelo = 1),
         ficha("aurora-v2", "g-aurora", 2, aprovada = true, prompt = 3, modelo = 3),
         ficha("aurora-v3", "g-aurora", 3, aprovada = false, prompt = 3, modelo = 4),
-        ficha("horizonte-v1", "g-horizonte", 1, aprovada = true, cliente = OUTRO_CLIENTE, prompt = 2, modelo = 2),
+        ficha("horizonte-v1", "g-horizonte", 1, aprovada = true, cliente = OUTRO_CLIENTE, prompt = 2, modelo = 2)
     )
     private val preferenciasAntigas = listOf(
         Preferencia("tema", "Escuro"),
         Preferencia(CHAVE_MODO, "Automático"),
         Preferencia(CHAVE_FAVORITOS, gravarFavoritos(setOf("g-aurora"))),
-        Preferencia(CHAVE_COLECOES, gravarColecoes(colecoes)),
+        Preferencia(CHAVE_COLECOES, gravarColecoes(colecoes))
     )
 
     private fun congeladoAntigo(f: Ficha) = "<!doctype html><p>congelado ${f.id} modelo ${f.modelo} — ç ã</p>"
 
     private fun inserir(db: SQLiteDatabase, f: Ficha) = db.execSQL(
         "INSERT INTO Ficha VALUES (?,?,?,?,?,?,?,?,?,?)",
-        arrayOf<Any>(f.id, f.grupo, f.produto, f.cliente, f.versao, f.dados, f.data, f.prompt, f.modelo, if (f.aprovada) 1 else 0),
+        arrayOf<Any>(f.id, f.grupo, f.produto, f.cliente, f.versao, f.dados, f.data, f.prompt, f.modelo, if (f.aprovada) 1 else 0)
     )
 
     /** Banco no esquema da versão 1, mais os HTML congelados dos aprovados. */
@@ -118,14 +131,22 @@ class RegressaoTest {
         assertTrue(b.reabrir(acervoAntigo.single { !it.aprovada }) is ReaberturaAcervo.Rascunho)
     }
 
-    private fun respostaDe(provedor: String, json: String): String =
-        if (provedor == GPT) lerChat(
+    private fun respostaDe(provedor: String, json: String): String = if (provedor == GPT) {
+        lerChat(
             "data: " + JSONObject().put("type", "response.output_text.delta").put("delta", json) + "\n" +
                 "data: " + JSONObject().put("type", "response.completed").put("response", JSONObject().put("status", "completed"))
-        ) else lerGemini(
-            JSONObject().put("candidates", JSONArray().put(JSONObject().put("finishReason", "STOP")
-                .put("content", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", json)))))).toString()
         )
+    } else {
+        lerGemini(
+            JSONObject().put(
+                "candidates",
+                JSONArray().put(
+                    JSONObject().put("finishReason", "STOP")
+                        .put("content", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", json))))
+                )
+            ).toString()
+        )
+    }
 
     private val semSgs = ClienteSgs(TransporteSgs { throw IOException("sem rede") })
 
@@ -140,7 +161,10 @@ class RegressaoTest {
 
     private class EspiaoDeRede : ProxySelector() {
         val pedidos = mutableListOf<URI>()
-        override fun select(uri: URI): List<Proxy> { pedidos += uri; return listOf(Proxy.NO_PROXY) }
+        override fun select(uri: URI): List<Proxy> {
+            pedidos += uri
+            return listOf(Proxy.NO_PROXY)
+        }
         override fun connectFailed(uri: URI, sa: SocketAddress, e: IOException) = Unit
     }
 
@@ -155,7 +179,7 @@ class RegressaoTest {
             assertTrue(b.revisoes.listar("g-aurora").isEmpty())
             assertEquals(
                 listOf(1 to 1, 3 to 3, 3 to 4),
-                b.dao.todas().filter { it.grupo == "g-aurora" }.sortedBy { it.versao }.map { it.prompt to it.modelo },
+                b.dao.todas().filter { it.grupo == "g-aurora" }.sortedBy { it.versao }.map { it.prompt to it.modelo }
             )
             // O acervo migrado já aceita revisão e exportação.
             val v2 = b.dao.todas().single { it.id == "aurora-v2" }
@@ -187,8 +211,10 @@ class RegressaoTest {
     @Test fun m562_listaExportadaPela010EntraComoRascunhoComPromptEModeloOriginais() {
         val lista = JSONArray()
         acervoAntigo.filter { it.aprovada }.forEach { f ->
-            lista.put(JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
-                .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo))
+            lista.put(
+                JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
+                    .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo)
+            )
         }
         noFundo {
             val b = abrir()
@@ -204,62 +230,75 @@ class RegressaoTest {
     // ---- M56.3 · Ponta a ponta ----
 
     @Test fun m563_doPedidoAExportacaoNosDoisProvedores() {
-        for (provedor in listOf(GPT, GEM)) noFundo {
-            val b = abrir()
-            val grupo = "g-fluxo-$provedor"
-            val envios = mutableListOf<String>()
-            var explicacao = "Plano fictício de consórcio"
-            val ia = Ia { envio, _ -> envios += envio; respostaDe(provedor, dados(explicacao).toString()) }
-            val indices = { indicesOficiais("Consórcio", PEDIDO, semSgs) }
+        for (provedor in listOf(GPT, GEM)) {
+            noFundo {
+                val b = abrir()
+                val grupo = "g-fluxo-$provedor"
+                val envios = mutableListOf<String>()
+                var explicacao = "Plano fictício de consórcio"
+                val ia = Ia { envio, _ ->
+                    envios += envio
+                    respostaDe(provedor, dados(explicacao).toString())
+                }
+                val indices = { indicesOficiais("Consórcio", PEDIDO, semSgs) }
 
-            // Geração.
-            val gerado = solicitar(PEDIDO, "Consórcio", "teste", ia, indices)
-            assertTrue(JSONObject(gerado).getString("indices").isNotBlank())
-            val v1 = ficha("$provedor-1", grupo, d = gerado)
-            b.dao.gravar(v1)
-            val origem = registrarRevisao(b.revisoes, grupo, v1.id, v1.dados)
+                // Geração.
+                val gerado = solicitar(PEDIDO, "Consórcio", "teste", ia, indices)
+                assertTrue(JSONObject(gerado).getString("indices").isNotBlank())
+                val v1 = ficha("$provedor-1", grupo, d = gerado)
+                b.dao.gravar(v1)
+                val origem = registrarRevisao(b.revisoes, grupo, v1.id, v1.dados)
 
-            // Ajuste só de linguagem.
-            explicacao = "Texto simplificado, ainda fictício"
-            val pedidoDeAjuste = Ajuste.SoLinguagem("Linguagem mais simples")
-            val envio = Historico(b.revisoes, grupo).contextoDoAjuste(origem, pedidoDeAjuste)
-            val ajustado = solicitar(envio, "Consórcio", "teste", ia,
-                Opcoes(maximoPedido = MAXIMO_CONTEXTO, conferir = conferirConstantes(origem.conteudo)), indices)
-            val v2 = ficha("$provedor-2", grupo, versao = 2, d = ajustado)
-            b.dao.gravar(v2)
-            Historico(b.revisoes, grupo) { v2.id }.ajustar(origem, pedidoDeAjuste, conteudoDe(JSONObject(ajustado)))
-            assertEquals(2, b.revisoes.listar(grupo).size)
-            assertEquals(2, envios.size)
+                // Ajuste só de linguagem.
+                explicacao = "Texto simplificado, ainda fictício"
+                val pedidoDeAjuste = Ajuste.SoLinguagem("Linguagem mais simples")
+                val envio = Historico(b.revisoes, grupo).contextoDoAjuste(origem, pedidoDeAjuste)
+                val ajustado = solicitar(
+                    envio,
+                    "Consórcio",
+                    "teste",
+                    ia,
+                    Opcoes(maximoPedido = MAXIMO_CONTEXTO, conferir = conferirConstantes(origem.conteudo)),
+                    indices
+                )
+                val v2 = ficha("$provedor-2", grupo, versao = 2, d = ajustado)
+                b.dao.gravar(v2)
+                Historico(b.revisoes, grupo) { v2.id }.ajustar(origem, pedidoDeAjuste, conteudoDe(JSONObject(ajustado)))
+                assertEquals(2, b.revisoes.listar(grupo).size)
+                assertEquals(2, envios.size)
 
-            // Aprovação, na mesma ordem da tela.
-            val congelado = congelar(v2, v2.dadosDoLeitor(), 1_735_000_000_000)
-            b.aprovarCongelado(congelado)
-            Historico(b.revisoes, grupo).aprovar(registrarRevisao(b.revisoes, grupo, v2.id, congelado.ficha.dados).id)
-            assertEquals(v2.id, b.revisoes.aprovada(grupo))
+                // Aprovação, na mesma ordem da tela.
+                val congelado = congelar(v2, v2.dadosDoLeitor(), 1_735_000_000_000)
+                b.aprovarCongelado(congelado)
+                Historico(b.revisoes, grupo).aprovar(registrarRevisao(b.revisoes, grupo, v2.id, congelado.ficha.dados).id)
+                assertEquals(v2.id, b.revisoes.aprovada(grupo))
 
-            // Recuperação sem pendência não altera nada; reabrir congelado não usa rede.
-            val anterior = ProxySelector.getDefault()
-            val espiao = EspiaoDeRede()
-            ProxySelector.setDefault(espiao)
-            val salva = b.dao.todas().single { it.id == v2.id }
-            try {
-                b.recuperarPendencia(salva)
-                assertEquals(ReaberturaAcervo.Congelado(congelado.html), b.reabrir(salva, escuro = true))
-            } finally { ProxySelector.setDefault(anterior) }
-            assertTrue(espiao.pedidos.isEmpty())
+                // Recuperação sem pendência não altera nada; reabrir congelado não usa rede.
+                val anterior = ProxySelector.getDefault()
+                val espiao = EspiaoDeRede()
+                ProxySelector.setDefault(espiao)
+                val salva = b.dao.todas().single { it.id == v2.id }
+                try {
+                    b.recuperarPendencia(salva)
+                    assertEquals(ReaberturaAcervo.Congelado(congelado.html), b.reabrir(salva, escuro = true))
+                } finally {
+                    ProxySelector.setDefault(anterior)
+                }
+                assertTrue(espiao.pedidos.isEmpty())
 
-            // Exportação.
-            val html = htmlDoCliente(salva)
-            assertTrue(html.contains(explicacao) && html.contains(CLIENTE) && html.contains(aviso))
-            assertTrue(blocosDoPdf(salva).any { it.rotulo == "Como calculei" && it.valor.isNotBlank() })
-            assertTrue(partesZip(gerarExcel(salva)).values.any { it.contains(CLIENTE) })
-            assertTrue(partesZip(gerarPowerPoint(salva)).values.any { it.contains(CLIENTE) })
+                // Exportação.
+                val html = htmlDoCliente(salva)
+                assertTrue(html.contains(explicacao) && html.contains(CLIENTE) && html.contains(aviso))
+                assertTrue(blocosDoPdf(salva).any { it.rotulo == "Como calculei" && it.valor.isNotBlank() })
+                assertTrue(partesZip(gerarExcel(salva)).values.any { it.contains(CLIENTE) })
+                assertTrue(partesZip(gerarPowerPoint(salva)).values.any { it.contains(CLIENTE) })
 
-            // Rascunho não exporta (D7).
-            val rascunho = b.dao.todas().single { it.id == v1.id }
-            assertThrows(IllegalArgumentException::class.java) { htmlDoCliente(rascunho) }
-            assertThrows(IllegalArgumentException::class.java) { gerarExcel(rascunho) }
-            assertThrows(IllegalArgumentException::class.java) { gerarPowerPoint(rascunho) }
+                // Rascunho não exporta (D7).
+                val rascunho = b.dao.todas().single { it.id == v1.id }
+                assertThrows(IllegalArgumentException::class.java) { htmlDoCliente(rascunho) }
+                assertThrows(IllegalArgumentException::class.java) { gerarExcel(rascunho) }
+                assertThrows(IllegalArgumentException::class.java) { gerarPowerPoint(rascunho) }
+            }
         }
     }
 
@@ -288,9 +327,13 @@ class RegressaoTest {
         b.salvar(f)
         val cofre = object : ArmazenamentoSessao {
             val mapa = mutableMapOf<String, String>()
-            override fun guardar(nome: String, token: String) { mapa[nome] = token }
+            override fun guardar(nome: String, token: String) {
+                mapa[nome] = token
+            }
             override fun ler(nome: String) = mapa[nome]
-            override fun sair(nome: String) { mapa.remove(nome) }
+            override fun sair(nome: String) {
+                mapa.remove(nome)
+            }
         }
         val sessoes = Sessoes(cofre) { 1_000L }
         fun entrar(s: Servico, token: String) = assertTrue(sessoes.concluir(s, sessoes.iniciar(s), token, 2_000L))
@@ -391,12 +434,17 @@ class RegressaoTest {
             val toques = (1..8).map {
                 executor.submit {
                     largada.await()
-                    if (guarda.entrar()) { b.aprovarCongelado(congelado); gravacoes.incrementAndGet() }
+                    if (guarda.entrar()) {
+                        b.aprovarCongelado(congelado)
+                        gravacoes.incrementAndGet()
+                    }
                 }
             }
             largada.countDown()
             toques.forEach { it.get() }
-        } finally { executor.shutdown() }
+        } finally {
+            executor.shutdown()
+        }
         assertEquals(1, gravacoes.get())
         noFundo {
             assertEquals(listOf(congelado.ficha), b.dao.todas())
@@ -412,12 +460,21 @@ class RegressaoTest {
         for (etapa in listOf("arquivo", "room", "arquivo-final")) {
             var temp = false
             var aprovadaNoRoom = false
-            val r = executarAprovacao(f, "<p>x</p>",
-                escreverTemp = { temp = true; if (etapa == "arquivo") cheio() },
-                gravarRoom = { if (etapa == "room") cheio(); aprovadaNoRoom = true },
+            val r = executarAprovacao(
+                f,
+                "<p>x</p>",
+                escreverTemp = {
+                    temp = true
+                    if (etapa == "arquivo") cheio()
+                },
+                gravarRoom = {
+                    if (etapa == "room") cheio()
+                    aprovadaNoRoom = true
+                },
                 promover = { if (etapa == "arquivo-final") cheio() },
                 apagarTemp = { temp = false },
-                reverterRoom = { aprovadaNoRoom = false })
+                reverterRoom = { aprovadaNoRoom = false }
+            )
             assertEquals(ResultadoAprovacao.Falhou(etapa), r)
             assertFalse(etapa, temp)
             assertFalse(etapa, aprovadaNoRoom)
@@ -431,13 +488,19 @@ class RegressaoTest {
         val congelado = congelar(rascunho, rascunho.dadosDoLeitor(), 80L)
 
         // Escrita do temporário falha: há um diretório no lugar dele.
-        val temp = File(contexto.filesDir, nomeTemp(rascunho.id)).apply { mkdirs(); resolve("ocupado").writeText("x") }
+        val temp = File(contexto.filesDir, nomeTemp(rascunho.id)).apply {
+            mkdirs()
+            resolve("ocupado").writeText("x")
+        }
         assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congelado) }
         assertEquals(listOf(rascunho), b.dao.todas())
         temp.deleteRecursively()
 
         // Renomear falha: o destino não pode ser substituído.
-        val destino = b.arquivo(rascunho).apply { mkdirs(); resolve("ocupado").writeText("x") }
+        val destino = b.arquivo(rascunho).apply {
+            mkdirs()
+            resolve("ocupado").writeText("x")
+        }
         assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congelado) }
         assertFalse(b.dao.todas().single().aprovada)
         assertFalse(temp.exists())
@@ -483,13 +546,13 @@ class RegressaoTest {
             acervo.replace("Oficina", "Fabrica"),
             "\u0000\u0001binario",
             "",
-            "[]",
+            "[]"
         )
         for (texto in ruins) assertTrue(runCatching { b.importar(texto) }.isFailure)
         val portaveisRuins = listOf(
             JSONObject(portavel).put("esquema", 2).toString(),
             portavel.dropLast(40),
-            portavel.replace("Oficina", "Fabrica"),
+            portavel.replace("Oficina", "Fabrica")
         )
         for (texto in portaveisRuins) {
             assertThrows(IllegalArgumentException::class.java) { previaRestauracao(texto, b.dao.todas()) }
@@ -515,7 +578,10 @@ class RegressaoTest {
         }
         SQLiteDatabase.openOrCreateDatabase(arquivo, null).use { db ->
             assertEquals(99, db.version)
-            db.rawQuery("SELECT COUNT(*) FROM Ficha", null).use { it.moveToFirst(); assertEquals(acervoAntigo.size, it.getInt(0)) }
+            db.rawQuery("SELECT COUNT(*) FROM Ficha", null).use {
+                it.moveToFirst()
+                assertEquals(acervoAntigo.size, it.getInt(0))
+            }
         }
     }
 }

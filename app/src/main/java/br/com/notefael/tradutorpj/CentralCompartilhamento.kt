@@ -55,19 +55,17 @@ data class EscolhaCentral(
     val alcance: AlcanceHtml = AlcanceHtml.CONGELADO,
     val parametros: Set<String> = emptySet(),
     val formato: FormatoCentral = FormatoCentral.PDF,
-    val tom: TomMensagem = TomMensagem.PROFISSIONAL,
+    val tom: TomMensagem = TomMensagem.PROFISSIONAL
 )
 
 /** Formato guardado nas preferências ("PDF", "HTML", "MP4"). Desconhecido volta para PDF. */
 fun formatoInicial(rotulo: String): FormatoCentral = FormatoCentral.entries.firstOrNull { it.rotulo == rotulo } ?: FormatoCentral.PDF
 
 /** Índice do pacote (`cenariosDeExportacao`) de um cenário da central. Original e explorado não têm. */
-fun indiceDoPacote(id: String): Int? =
-    if (id.startsWith("c")) id.drop(1).toIntOrNull()?.minus(1)?.takeIf { it >= 0 } else null
+fun indiceDoPacote(id: String): Int? = if (id.startsWith("c")) id.drop(1).toIntOrNull()?.minus(1)?.takeIf { it >= 0 } else null
 
 /** M44.2/44.3 · Material com as escolhas. Lança com a razão quando a escolha não cabe no aprovado. */
-fun materialDaEscolha(f: Ficha, cenarios: List<CenarioPreparacao>, escolha: EscolhaCentral): MaterialPreparado =
-    prepararHtml(f, selecionarCenarios(cenarios, escolha.ids), escolha.versao, escolha.alcance, escolha.parametros)
+fun materialDaEscolha(f: Ficha, cenarios: List<CenarioPreparacao>, escolha: EscolhaCentral): MaterialPreparado = prepararHtml(f, selecionarCenarios(cenarios, escolha.ids), escolha.versao, escolha.alcance, escolha.parametros)
 
 /** Bloqueios antes de gerar qualquer arquivo. Vazio libera a preparação, não o envio. */
 fun bloqueiosDaEscolha(f: Ficha, escolha: EscolhaCentral): List<String> = buildList {
@@ -78,16 +76,13 @@ fun bloqueiosDaEscolha(f: Ficha, escolha: EscolhaCentral): List<String> = buildL
 }
 
 /** M44.4 · Bloqueios da escolha mais a conferência prévia × documento. Lista vazia libera a geração. */
-fun impedimentosDaCentral(f: Ficha, escolha: EscolhaCentral, material: MaterialPreparado): List<String> =
-    bloqueiosDaEscolha(f, escolha) + impedimentosDoMaterial(material, f, material.html)
+fun impedimentosDaCentral(f: Ficha, escolha: EscolhaCentral, material: MaterialPreparado): List<String> = bloqueiosDaEscolha(f, escolha) + impedimentosDoMaterial(material, f, material.html)
 
 /** M49.1 · Texto exibido antes de abrir a folha. O autor pode editá-lo. */
-fun textoDaMensagem(material: MaterialPreparado, tom: TomMensagem, personalizado: String): String =
-    mensagemDeEnvio(material, tom, personalizado)
+fun textoDaMensagem(material: MaterialPreparado, tom: TomMensagem, personalizado: String): String = mensagemDeEnvio(material, tom, personalizado)
 
 /** M49.2 · Pedido só com toque explícito, texto revisado e o mesmo arquivo. */
-fun pedidoDaMensagem(material: MaterialPreparado, textoExibido: String, gestoExplicito: Boolean): PedidoDeEnvio =
-    pedirEnvio(vincular(textoExibido, material), material, textoExibido, gestoExplicito)
+fun pedidoDaMensagem(material: MaterialPreparado, textoExibido: String, gestoExplicito: Boolean): PedidoDeEnvio = pedirEnvio(vincular(textoExibido, material), material, textoExibido, gestoExplicito)
 
 /**
  * M49.3 · Registro local. `registrarPreparacao` só aceita formatos com `disponivel`; PNG, Cards, PPTX,
@@ -98,12 +93,11 @@ fun registroDaPreparacao(
     agora: Long,
     material: MaterialPreparado,
     formato: FormatoCentral,
-    opcoes: Map<String, String> = emptyMap(),
+    opcoes: Map<String, String> = emptyMap()
 ): RegistroPreparacao = registrarPreparacao(id, agora, material, FormatoCentral.HTML, opcoes).copy(formato = formato)
 
 /** Abrir a folha só marca "folha aberta". Entrega é declarada depois, pelo autor. */
-fun aoAbrirFolha(registro: RegistroPreparacao): RegistroPreparacao =
-    if (registro.estado == EstadoPreparacao.PREPARADO) mudarEstado(registro, EstadoPreparacao.FOLHA_ABERTA) else registro
+fun aoAbrirFolha(registro: RegistroPreparacao): RegistroPreparacao = if (registro.estado == EstadoPreparacao.PREPARADO) mudarEstado(registro, EstadoPreparacao.FOLHA_ABERTA) else registro
 
 fun rotuloDoEstado(estado: EstadoPreparacao): String = when (estado) {
     EstadoPreparacao.PREPARADO -> "Preparado"
@@ -155,7 +149,7 @@ fun CentralCompartilhamento(
     aoHtmlExplicador: (Int?) -> Unit,
     painelMp4: @Composable (Int?, (String) -> Unit) -> Unit,
     prepararArquivos: suspend (Context, Ficha, FormatoCentral, List<String>, MaterialPreparado) -> List<File> = ::gerarArquivosCentral,
-    gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao,
+    gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao
 ) {
     val scope = rememberCoroutineScope()
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
@@ -248,8 +242,14 @@ fun CentralCompartilhamento(
                 }
                 mensagemGerada.exceptionOrNull()?.let { Text("Bloqueado: ${it.message ?: "mensagem indisponível"}", color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(
-                    textoMensagem, { textoMensagem = it; erro = null }, Modifier.fillMaxWidth(),
-                    label = { Text("Texto que será compartilhado") }, minLines = 6,
+                    textoMensagem,
+                    {
+                        textoMensagem = it
+                        erro = null
+                    },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("Texto que será compartilhado") },
+                    minLines = 6
                 )
                 Botao("Abrir folha com a mensagem") {
                     runCatching {
@@ -259,7 +259,7 @@ fun CentralCompartilhamento(
                         val pedido = pedidoDaMensagem(mat, textoMensagem, gestoExplicito = true)
                         abrirFolhaTexto(ctx, pedido)
                         val registro = aoAbrirFolha(
-                            registroDaPreparacao(UUID.randomUUID().toString(), System.currentTimeMillis(), mat, FormatoCentral.MENSAGEM, mapOf("tom" to escolha.tom.name)),
+                            registroDaPreparacao(UUID.randomUUID().toString(), System.currentTimeMillis(), mat, FormatoCentral.MENSAGEM, mapOf("tom" to escolha.tom.name))
                         )
                         scope.launch {
                             runCatching { withContext(Dispatchers.IO) { acrescentarPreparacao(ctx, registro) } }
@@ -317,17 +317,17 @@ fun CentralCompartilhamento(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         enabled = !preparando,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         if (preparando) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = LocalContentColor.current,
+                                    color = LocalContentColor.current
                                 )
                                 Text("Preparando ${(preparandoFormato ?: escolha.formato).rotulo}...")
                             }
@@ -360,7 +360,7 @@ fun CentralCompartilhamento(
                     Column {
                         Text(
                             "${data.format(Date(r.data))} · ${r.formato.rotulo} · v${r.versao} · ${r.versaoMaterial.rotulo} · ${rotuloDoEstado(r.estado)}",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Text(r.cenarios.joinToString { it.nome }, style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {

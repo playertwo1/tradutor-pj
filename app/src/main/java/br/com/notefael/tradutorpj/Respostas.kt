@@ -85,8 +85,7 @@ internal fun acaoPara(motivo: MotivoFalha): Acao = when (motivo) {
  * Repetição automática só quando nenhum byte da resposta chegou (falha de conexão antes do status).
  * Cota, termos, credencial e resposta parcial exigem decisão do usuário, para não repetir pedido já processado.
  */
-internal fun podeRepetir(motivo: MotivoFalha, recebeuResposta: Boolean): Boolean =
-    motivo == MotivoFalha.CONEXAO && !recebeuResposta
+internal fun podeRepetir(motivo: MotivoFalha, recebeuResposta: Boolean): Boolean = motivo == MotivoFalha.CONEXAO && !recebeuResposta
 
 /** E-mail de uma das contas excluídas por D8. */
 internal class ContaExcluida : IllegalArgumentException("Conta não permitida")
@@ -102,8 +101,13 @@ internal fun codigoDoRetorno(erro: String?, codigo: String?): String {
 
 /** O que a tela de erro mostra. Cota e recusa não oferecem repetir o mesmo envio. */
 internal enum class ErroGeracao(val tentarNovamente: Boolean) {
-    COTA(false), LOGIN(true), PROVEDOR_DESATIVADO(false), CONFIGURACAO(true),
-    CONTA_EXCLUIDA(false), SEM_CONEXAO(true), MONTAGEM(true);
+    COTA(false),
+    LOGIN(true),
+    PROVEDOR_DESATIVADO(false),
+    CONFIGURACAO(true),
+    CONTA_EXCLUIDA(false),
+    SEM_CONEXAO(true),
+    MONTAGEM(true);
 
     fun titulo(provedor: String) = when (this) {
         COTA -> "Cota esgotada"

@@ -25,7 +25,11 @@ class MigracaoTest {
         }
         // O Room recusa acesso na thread principal; no app as chamadas usam Dispatchers.IO.
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        try { executor.submit { conferir(Biblioteca(contexto)) }.get() } finally { executor.shutdown() }
+        try {
+            executor.submit { conferir(Biblioteca(contexto)) }.get()
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private fun conferir(bib: Biblioteca) {

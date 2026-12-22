@@ -23,11 +23,18 @@ class ConhecimentoTest {
     ) = MaterialNovo(titulo, colecao, "Manual fictício", texto, validade, referencia)
 
     private fun BaseConhecimento.com(
-        sessao: SessaoConhecimento, id: String, material: MaterialNovo, global: Boolean = false
+        sessao: SessaoConhecimento,
+        id: String,
+        material: MaterialNovo,
+        global: Boolean = false
     ) = (cadastrar(sessao, material, global, id) as ResultadoCadastro.Aceito).base
 
     private fun BaseConhecimento.lembrando(
-        sessao: SessaoConhecimento, id: String, texto: String, geral: Boolean = false, fontes: List<String> = emptyList()
+        sessao: SessaoConhecimento,
+        id: String,
+        texto: String,
+        geral: Boolean = false,
+        fontes: List<String> = emptyList()
     ) = (memorizar(sessao, texto, geral, fontes, id = id) as ResultadoMemoria.Gravada).base
 
     private fun exemplo() = BaseConhecimento()
@@ -35,8 +42,7 @@ class ConhecimentoTest {
         .com(a, "so-a", novo("Proposta Padaria Fictícia", "Lance combinado na assembleia de maio.", colecao = "Proposta A"))
         .com(b, "so-b", novo("Proposta Oficina Fictícia", "Lance livre previsto para junho.", colecao = "Proposta B"))
 
-    private fun BaseConhecimento.ids(sessao: SessaoConhecimento, assunto: String = "lance") =
-        consultar(sessao, assunto, hoje).trechos.map { it.materialId }.toSet()
+    private fun BaseConhecimento.ids(sessao: SessaoConhecimento, assunto: String = "lance") = consultar(sessao, assunto, hoje).trechos.map { it.materialId }.toSet()
 
     @Test fun consultaPercorreOGlobalEOAtendimentoDaConversa() {
         val base = exemplo()
@@ -51,7 +57,10 @@ class ConhecimentoTest {
 
     @Test fun buscaIgnoraAcentosEPluralEDevolveTrechoLiteral() {
         val base = BaseConhecimento().com(
-            a, "g", novo("Regras", "Primeira linha sem relação.\nA antecipação de recebíveis tem custo."), global = true
+            a,
+            "g",
+            novo("Regras", "Primeira linha sem relação.\nA antecipação de recebíveis tem custo."),
+            global = true
         )
         val trecho = base.consultar(a, "ANTECIPACAO custos", hoje).trechos.single()
         assertEquals("A antecipação de recebíveis tem custo.", trecho.texto)
@@ -173,7 +182,13 @@ class ConhecimentoTest {
 
     @Test fun anexoEntraNoIndiceDaConversa() {
         val anexo = Anexo(
-            "x1", a.atendimentoId, "proposta.txt", "text/plain", TipoAnexo.TEXTO, OrigemAnexo.ARQUIVOS, 20,
+            "x1",
+            a.atendimentoId,
+            "proposta.txt",
+            "text/plain",
+            TipoAnexo.TEXTO,
+            OrigemAnexo.ARQUIVOS,
+            20,
             EstadoAnexo.PreviaPronta("Lance fictício do anexo.")
         )
         val base = BaseConhecimento()

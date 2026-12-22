@@ -25,7 +25,7 @@ data class OperacaoTemporal(
     val desembolsoInicial: BigDecimal = BigDecimal.ZERO,
     val desembolsoRealizado: Boolean = false,
     /** Meses 1..n já acontecidos, em ordem, sem lacuna. */
-    val realizados: List<MesRealizado> = emptyList(),
+    val realizados: List<MesRealizado> = emptyList()
 ) {
     init {
         require(prazoMeses in 1..HORIZONTE_MAXIMO_MESES) { "Prazo de 1 a $HORIZONTE_MAXIMO_MESES meses" }
@@ -45,7 +45,7 @@ data class EtapaTempo(
     val saida: BigDecimal,
     val saldoAnterior: BigDecimal,
     val saldo: BigDecimal,
-    val explicacao: String,
+    val explicacao: String
 )
 
 data class LinhaDoTempo(
@@ -53,7 +53,7 @@ data class LinhaDoTempo(
     /** Primeiro mês a partir do qual o saldo acumulado fica positivo até o fim. Null: não fica. */
     val mesRetorno: Int?,
     val conclusao: String,
-    val riscos: List<String>,
+    val riscos: List<String>
 ) {
     /** Versão sem animação: os mesmos números, natureza e riscos. */
     fun textoEstatico(): String = (etapas.map { it.explicacao } + conclusao + riscos).joinToString("\n")
@@ -80,7 +80,7 @@ fun linhaDoTempo(op: OperacaoTemporal): LinhaDoTempo {
                 fato != null -> fato.recebido
                 temReceita -> op.receitaMensal
                 else -> BigDecimal.ZERO
-            },
+            }
         )
         val saida = centavos(
             when {
@@ -88,7 +88,7 @@ fun linhaDoTempo(op: OperacaoTemporal): LinhaDoTempo {
                 fato != null -> fato.pago
                 mes <= op.prazoMeses -> op.parcela
                 else -> BigDecimal.ZERO
-            },
+            }
         )
         val antes = saldo
         saldo = antes + entrada - saida
@@ -104,9 +104,14 @@ fun linhaDoTempo(op: OperacaoTemporal): LinhaDoTempo {
         anteriorTinhaReceita = entrada.signum() > 0
         val rotulo = if (natureza == NaturezaFato.REALIZADO) "Realizado" else "Estimativa"
         EtapaTempo(
-            mes, natureza, entrada, saida, antes, saldo,
+            mes,
+            natureza,
+            entrada,
+            saida,
+            antes,
+            saldo,
             "Mês $mes ($rotulo): $motivo Entra ${reais(entrada)}, sai ${reais(saida)}; " +
-                "saldo acumulado passa de ${reais(antes)} para ${reais(saldo)}.",
+                "saldo acumulado passa de ${reais(antes)} para ${reais(saldo)}."
         )
     }
 
@@ -124,7 +129,7 @@ fun linhaDoTempo(op: OperacaoTemporal): LinhaDoTempo {
     }
     val riscos = listOf(
         "A receita pode atrasar, vir menor ou não acontecer; a parcela continua devida.",
-        "Meses marcados como estimativa não são fatos.",
+        "Meses marcados como estimativa não são fatos."
     )
     return LinhaDoTempo(etapas, retorno, conclusao, riscos)
 }
@@ -136,7 +141,7 @@ fun operacaoDoEstado(
     horizonteMeses: Int? = null,
     idParcela: String = "parcela",
     idReceita: String = "economia",
-    idPrazo: String = "prazo",
+    idPrazo: String = "prazo"
 ): OperacaoTemporal {
     fun valor(id: String) = requireNotNull(estado.leitura.valores[id]?.valor) { "Sem valor para '$id'" }
     val prazo = valor(idPrazo).intValueExact()
@@ -148,7 +153,7 @@ data class QuadroTempo(
     /** Etapas até a atual; voltar um passo restaura exatamente os valores anteriores. */
     val visiveis: List<EtapaTempo>,
     val posicao: String,
-    val animar: Boolean,
+    val animar: Boolean
 )
 
 /** Controles da linha do tempo. Com [reduzirMovimento] nada toca sozinho: o conteúdo anda por passos. */
@@ -156,7 +161,7 @@ data class ReprodutorLinha(
     val linha: LinhaDoTempo,
     val indice: Int = 0,
     val tocando: Boolean = false,
-    val reduzirMovimento: Boolean = false,
+    val reduzirMovimento: Boolean = false
 ) {
     init {
         require(indice in linha.etapas.indices) { "Etapa fora da linha do tempo" }
@@ -168,7 +173,7 @@ data class ReprodutorLinha(
             linha.etapas[indice],
             linha.etapas.take(indice + 1),
             "Passo ${indice + 1} de ${linha.etapas.size}",
-            animar = !reduzirMovimento,
+            animar = !reduzirMovimento
         )
 
     fun tocar(): ReprodutorLinha = copy(tocando = !reduzirMovimento && indice < linha.etapas.lastIndex)
@@ -192,6 +197,5 @@ data class ReprodutorLinha(
         return copy(indice = proximo, tocando = proximo < linha.etapas.lastIndex)
     }
 
-    fun comMovimentoReduzido(reduzir: Boolean): ReprodutorLinha =
-        copy(reduzirMovimento = reduzir, tocando = tocando && !reduzir)
+    fun comMovimentoReduzido(reduzir: Boolean): ReprodutorLinha = copy(reduzirMovimento = reduzir, tocando = tocando && !reduzir)
 }

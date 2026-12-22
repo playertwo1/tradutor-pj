@@ -1,10 +1,10 @@
 package br.com.notefael.tradutorpj
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 class PesquisaTest {
     private val hoje = LocalDate.of(2026, 12, 12)
@@ -31,9 +31,10 @@ class PesquisaTest {
                 AchadoBruto("Blog do CDI", "https://blog.exemplo.com/cdi"),
                 AchadoBruto("Expectativas para o CDI", "https://www.bcb.gov.br/focus"),
                 AchadoBruto(
-                    "SGS 12", "https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados",
-                    cobertura = Intervalo(data(2021), data(2024, 12, 31)),
-                ),
+                    "SGS 12",
+                    "https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados",
+                    cobertura = Intervalo(data(2021), data(2024, 12, 31))
+                )
             )
         }.single()
 
@@ -45,7 +46,7 @@ class PesquisaTest {
         assertEquals(listOf(Intervalo(data(2020), data(2020, 12, 31))), r.lacunas)
         assertEquals(
             listOf("https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=01/01/2020&dataFinal=31/12/2024"),
-            r.consultasSgs,
+            r.consultasSgs
         )
     }
 
@@ -60,13 +61,18 @@ class PesquisaTest {
         val e = extrair("Qual a norma vigente sobre consórcio?")
         assertTrue(e.questoes.single().normativa)
         fun fonte(titulo: String, url: String, ano: Int, posicao: String) = AchadoBruto(
-            titulo, url, publicadaEm = data(ano), assunto = "prazo fictício", posicao = posicao, vigente = true,
+            titulo,
+            url,
+            publicadaEm = data(ano),
+            assunto = "prazo fictício",
+            posicao = posicao,
+            vigente = true
         )
         val r = pesquisar(e) {
             listOf(
                 fonte("Portal", "https://noticias.exemplo.com/n", 2026, "30 dias"),
                 fonte("Antiga", "https://www.bcb.gov.br/antiga", 2019, "30 dias"),
-                fonte("Nova", "https://www.bcb.gov.br/nova", 2025, "60 dias"),
+                fonte("Nova", "https://www.bcb.gov.br/nova", 2025, "60 dias")
             )
         }.single()
 

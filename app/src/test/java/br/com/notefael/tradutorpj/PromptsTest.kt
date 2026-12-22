@@ -15,14 +15,30 @@ class PromptsTest {
         assertEquals(7, promptVersao)
         assertEquals(4, VERSAO_PROMPT_INEDITO)
         var enviado = ""
-        solicitar("Explique consórcio de R$ 200 mil", "Consórcio", "token", Ia { texto, _ -> enviado = texto; exemploConsorcio }) { "BCB SGS 432" }
+        solicitar(
+            "Explique consórcio de R$ 200 mil",
+            "Consórcio",
+            "token",
+            Ia { texto, _ ->
+                enviado = texto
+                exemploConsorcio
+            }
+        ) { "BCB SGS 432" }
         assertTrue(enviado.contains("Modelo $modeloVersao, pedido $promptVersao"))
         assertTrue(enviado.contains("Prompt inédito v$VERSAO_PROMPT_INEDITO, modelo v$VERSAO_MODELO_INEDITO."))
     }
 
     @Test fun promptDeProdutoIneditoOrientaCriacaoDeCenariosRealistasEDeterministicos() {
         var enviado = ""
-        solicitar("Avaliar compra de forno industrial", "Forno industrial", "token", Ia { texto, _ -> enviado = texto; exemploCenarios }) { "BCB SGS 432" }
+        solicitar(
+            "Avaliar compra de forno industrial",
+            "Forno industrial",
+            "token",
+            Ia { texto, _ ->
+                enviado = texto
+                exemploCenarios
+            }
+        ) { "BCB SGS 432" }
         assertTrue(enviado.contains("Criação de cenários PJ"))
         assertTrue(enviado.contains("exatamente 3 objetos comparáveis e realistas"))
         assertTrue(enviado.contains("cenário solicitado/base"))
@@ -33,7 +49,15 @@ class PromptsTest {
 
     @Test fun promptOrientaExplicacaoDidaticaETomComGuardrailsParaCliente() {
         var enviado = ""
-        solicitar("Explique consórcio de R$ 200 mil", "Consórcio", "token", Ia { texto, _ -> enviado = texto; exemploConsorcio }) { "BCB SGS 432" }
+        solicitar(
+            "Explique consórcio de R$ 200 mil",
+            "Consórcio",
+            "token",
+            Ia { texto, _ ->
+                enviado = texto
+                exemploConsorcio
+            }
+        ) { "BCB SGS 432" }
         assertTrue(enviado.contains("Didática da explicação financeira"))
         assertTrue(enviado.contains("traduzindo jargões financeiros e PJ"))
         assertTrue(enviado.contains("(1) o que é a atividade ou operação financeira"))
@@ -48,7 +72,7 @@ class PromptsTest {
     @Test fun composicaoIneditaReforcaDidaticaCenariosEGuardrails() {
         val texto = ComposicaoPedido.compor(
             "Comparar locação e compra de empilhadeira fictícia",
-            listOf(FonteDado("BCB", "SGS 432", "2026-12-12")),
+            listOf(FonteDado("BCB", "SGS 432", "2026-12-12"))
         )
         assertTrue(texto.contains("Prompt inédito v$VERSAO_PROMPT_INEDITO"))
         assertTrue(texto.contains("faixas realistas para o contexto PJ"))
@@ -66,8 +90,8 @@ class PromptsTest {
                 texto = "Parcela estimada em R$ 1.966,67.",
                 premissas = listOf("Taxa 16%", "Prazo 120 meses"),
                 valores = mapOf("valor" to 200000.0, "prazo" to 120.0, "taxa" to 16.0),
-                cenarios = listOf(Cenario("Base", mapOf("valor" to 200000.0, "prazo" to 120.0, "taxa" to 16.0))),
-            ),
+                cenarios = listOf(Cenario("Base", mapOf("valor" to 200000.0, "prazo" to 120.0, "taxa" to 16.0)))
+            )
         )
 
         val ajusteLinguagem = historico.contextoDoAjuste(r1, Ajuste.SoLinguagem("Deixe mais simples para o cliente"))

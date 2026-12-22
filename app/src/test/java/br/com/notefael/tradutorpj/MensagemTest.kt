@@ -6,16 +6,21 @@ import org.junit.Test
 
 class MensagemTest {
     private val ficha = Ficha(
-        id = "f1", grupo = "g", produto = "Consórcio", cliente = "Padaria Exemplo", versao = 2, aprovada = true,
+        id = "f1",
+        grupo = "g",
+        produto = "Consórcio",
+        cliente = "Padaria Exemplo",
+        versao = 2,
+        aprovada = true,
         dados = JSONObject().put("valor", 100000).put("prazo", 48).put("taxa", 15).put("explicacao", "Explicação fictícia")
             .put("risco", "Risco fictício").put("fonte", "Fonte fictícia").put("indices", "Selic antiga")
-            .put("formula", "credito").put("calculo", "parcela").toString(),
+            .put("formula", "credito").put("calculo", "parcela").toString()
     )
 
     private fun material(prazo: Int = 36) = prepararHtml(
         ficha,
         selecionarCenarios(cenariosDePreparacao(ficha, listOf(Explorado("$prazo meses", """{"prazo":$prazo}"""))), setOf("e1")),
-        VersaoMaterial.COMPLETA,
+        VersaoMaterial.COMPLETA
     )
 
     @Test fun tonsComAvisoSemDadoRestrito() {
@@ -81,7 +86,7 @@ class MensagemTest {
     @Test fun oitoFormatosDaCentral() {
         assertEquals(
             listOf("PDF", "HTML", "PNG", "CARDS", "PPTX", "XLSX", "MP4", "MENSAGEM"),
-            FormatoCentral.values().map { it.name },
+            FormatoCentral.values().map { it.name }
         )
         assertEquals(listOf("PDF", "HTML", "MENSAGEM"), FormatoCentral.values().filter { it.disponivel }.map { it.name })
         assertThrows(IllegalArgumentException::class.java) { registrarPreparacao("r", 1L, material(), FormatoCentral.MP4) }

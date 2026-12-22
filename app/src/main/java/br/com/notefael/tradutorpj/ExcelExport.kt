@@ -19,8 +19,7 @@ import org.json.JSONObject
 
 const val MIME_EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-fun nomeExcel(f: Ficha): String =
-    nomeArquivo(f.produto, f.cliente, f.versao, false).removeSuffix(".html") + ".xlsx"
+fun nomeExcel(f: Ficha): String = nomeArquivo(f.produto, f.cliente, f.versao, false).removeSuffix(".html") + ".xlsx"
 
 // Índices de cellXfs em ESTILOS_XLSX.
 private const val TITULO = 1
@@ -39,8 +38,15 @@ private class CelulaXlsx(val texto: String? = null, val numero: BigDecimal? = nu
 private class AbaXlsx(val nome: String, val larguras: List<Int>, val linhas: List<List<CelulaXlsx>>, val validacoes: List<String> = emptyList())
 
 private class PremissaXlsx(
-    val chave: String, val rotulo: String, val unidade: String, val limites: String,
-    val editavel: Int, val fixo: Int, val tipo: String, val minimo: String, val maximo: String,
+    val chave: String,
+    val rotulo: String,
+    val unidade: String,
+    val limites: String,
+    val editavel: Int,
+    val fixo: Int,
+    val tipo: String,
+    val minimo: String,
+    val maximo: String
 )
 
 private fun txt(s: String, estilo: Int = LIVRE) = CelulaXlsx(texto = s, estilo = estilo)
@@ -50,8 +56,7 @@ private fun cabecalho(vararg nomes: String) = nomes.map { txt(it, TITULO) }
 private fun coluna(indice: Int) = ('A' + indice).toString()
 private fun ref(aba: String, col: Int, linha: Int) = "'$aba'!${coluna(col)}$linha"
 
-private fun serialExcel(data: LocalDate) =
-    BigDecimal(ChronoUnit.DAYS.between(LocalDate.of(1899, 12, 30), data))
+private fun serialExcel(data: LocalDate) = BigDecimal(ChronoUnit.DAYS.between(LocalDate.of(1899, 12, 30), data))
 
 private fun premissasDe(produto: String): List<PremissaXlsx> {
     val taxa = when (produto) {
@@ -62,7 +67,7 @@ private fun premissasDe(produto: String): List<PremissaXlsx> {
     val lista = mutableListOf(
         PremissaXlsx("valor", "Valor", "R$", "De R$ 1 a R$ 10 bilhões", EDITA_DINHEIRO, DINHEIRO, "decimal", "1", "10000000000"),
         PremissaXlsx("prazo", "Prazo", "meses", "Inteiro de 1 a 1200", EDITA_INTEIRO, INTEIRO, "whole", "1", "1200"),
-        PremissaXlsx("taxa", taxa.first, taxa.second, "De 0% a 1000%", EDITA_PERCENTUAL, PERCENTUAL, "decimal", "0", "10"),
+        PremissaXlsx("taxa", taxa.first, taxa.second, "De 0% a 1000%", EDITA_PERCENTUAL, PERCENTUAL, "decimal", "0", "10")
     )
     if (produto == "Consórcio") {
         lista += PremissaXlsx("reserva", "Fundo de reserva", "% do crédito", "De 0% a 20%", EDITA_PERCENTUAL, PERCENTUAL, "decimal", "0", "0.2")
@@ -110,8 +115,11 @@ private val dataNoTexto = Regex("""\b(\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b""")
 private fun datasCitadas(texto: String): List<LocalDate> = dataNoTexto.findAll(texto).mapNotNull { m ->
     runCatching {
         val s = m.value
-        if ('/' in s) LocalDate.of(s.substring(6).toInt(), s.substring(3, 5).toInt(), s.substring(0, 2).toInt())
-        else LocalDate.parse(s)
+        if ('/' in s) {
+            LocalDate.of(s.substring(6).toInt(), s.substring(3, 5).toInt(), s.substring(0, 2).toInt())
+        } else {
+            LocalDate.parse(s)
+        }
     }.getOrNull()
 }.distinct().toList()
 
@@ -145,43 +153,52 @@ fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
         }
     }
 
-    val laudos = if (!base) emptyList() else cenarios.mapIndexed { indice, c ->
-        val laudo = laudoDosNumeros(
-            produto, c.numeros.getValue("valor"), c.numeros.getValue("prazo").toInt(), c.numeros.getValue("taxa"),
-            c.numeros["reserva"] ?: BigDecimal.ZERO, c.numeros["lance"] ?: BigDecimal.ZERO,
-            if (indice == 0 && o.has("resultado")) decimalDe(o, "resultado", null) else null,
-        )
-        require(laudo.classificacao != ClassificacaoConferencia.Inconsistencia) {
-            "Exportação interrompida. " + textoLaudo(laudo)
+    val laudos = if (!base) {
+        emptyList()
+    } else {
+        cenarios.mapIndexed { indice, c ->
+            val laudo = laudoDosNumeros(
+                produto,
+                c.numeros.getValue("valor"),
+                c.numeros.getValue("prazo").toInt(),
+                c.numeros.getValue("taxa"),
+                c.numeros["reserva"] ?: BigDecimal.ZERO,
+                c.numeros["lance"] ?: BigDecimal.ZERO,
+                if (indice == 0 && o.has("resultado")) decimalDe(o, "resultado", null) else null
+            )
+            require(laudo.classificacao != ClassificacaoConferencia.Inconsistencia) {
+                "Exportação interrompida. " + textoLaudo(laudo)
+            }
+            laudo
         }
-        laudo
     }
 
-    fun naPlanilha(p: PremissaXlsx, n: BigDecimal) =
-        if (p.tipo == "decimal" && p.chave != "valor") n.divide(BigDecimal(100), MathContext.DECIMAL128) else n
+    fun naPlanilha(p: PremissaXlsx, n: BigDecimal) = if (p.tipo == "decimal" && p.chave != "valor") n.divide(BigDecimal(100), MathContext.DECIMAL128) else n
 
-    fun validacao(p: PremissaXlsx, celulas: String) =
-        "<dataValidation type=\"${p.tipo}\" allowBlank=\"0\" showErrorMessage=\"1\" errorTitle=\"Fora do limite\" " +
-            "error=\"${escaparXml(p.limites)}\" sqref=\"$celulas\"><formula1>${p.minimo}</formula1>" +
-            "<formula2>${p.maximo}</formula2></dataValidation>"
+    fun validacao(p: PremissaXlsx, celulas: String) = "<dataValidation type=\"${p.tipo}\" allowBlank=\"0\" showErrorMessage=\"1\" errorTitle=\"Fora do limite\" " +
+        "error=\"${escaparXml(p.limites)}\" sqref=\"$celulas\"><formula1>${p.minimo}</formula1>" +
+        "<formula2>${p.maximo}</formula2></dataValidation>"
 
     // Entradas: linha 2 em diante, uma premissa por linha, coluna B.
     val entradas = AbaXlsx(
-        "Entradas", listOf(28, 20, 18, 34),
+        "Entradas",
+        listOf(28, 20, 18, 34),
         listOf(cabecalho("Entrada", if (base) "Valor (célula amarela é editável)" else "Valor", "Unidade", "Limites")) +
             premissas.map { p ->
                 listOf(
                     txt(p.rotulo),
                     num(naPlanilha(p, aprovados.getValue(p.chave)), if (base) p.editavel else p.fixo),
-                    txt(p.unidade), txt(p.limites),
+                    txt(p.unidade),
+                    txt(p.limites)
                 )
             },
-        if (base) premissas.mapIndexed { i, p -> validacao(p, "B${i + 2}") } else emptyList(),
+        if (base) premissas.mapIndexed { i, p -> validacao(p, "B${i + 2}") } else emptyList()
     )
 
     // Cenários: linha 2 espelha Entradas; as demais têm entradas próprias.
     val abaCenarios = AbaXlsx(
-        "Cenários", listOf(32) + premissas.map { 24 },
+        "Cenários",
+        listOf(32) + premissas.map { 24 },
         listOf(cabecalho("Cenário", *premissas.map { "${it.rotulo} (${it.unidade})" }.toTypedArray())) +
             cenarios.mapIndexed { indice, c ->
                 listOf(txt(c.nome)) + premissas.mapIndexed { j, p ->
@@ -192,49 +209,60 @@ fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
                     }
                 }
             },
-        if (base && cenarios.size > 1) premissas.mapIndexed { j, p -> validacao(p, "${coluna(j + 1)}3:${coluna(j + 1)}${cenarios.size + 1}") } else emptyList(),
+        if (base && cenarios.size > 1) premissas.mapIndexed { j, p -> validacao(p, "${coluna(j + 1)}3:${coluna(j + 1)}${cenarios.size + 1}") } else emptyList()
     )
 
     val campos = laudos.firstOrNull()?.itens?.map { it.campo } ?: emptyList()
     fun titulo(c: CampoConferencia) = c.rotulo.replaceFirstChar { it.uppercase() } + " (R$)"
     val resultados = AbaXlsx(
-        "Resultados", listOf(32) + campos.map { 26 }.ifEmpty { listOf(60) },
-        if (!base) listOf(cabecalho("Cenário", "Situação")) + cenarios.map { listOf(txt(it.nome), txt(limiteDoProduto(produto))) }
-        else listOf(cabecalho("Cenário", *campos.map(::titulo).toTypedArray())) +
-            cenarios.mapIndexed { indice, c ->
-                val linha = indice + 2
-                val celulas = premissas.indices.map { ref("Cenários", it + 1, linha) }
-                listOf(txt(c.nome)) + laudos[indice].itens.map { item ->
-                    num(item.exato.round(MathContext(15)), DINHEIRO, formulaDe(item.campo, celulas) { alvo ->
-                        ref("Resultados", campos.indexOf(alvo) + 1, linha)
-                    })
+        "Resultados",
+        listOf(32) + campos.map { 26 }.ifEmpty { listOf(60) },
+        if (!base) {
+            listOf(cabecalho("Cenário", "Situação")) + cenarios.map { listOf(txt(it.nome), txt(limiteDoProduto(produto))) }
+        } else {
+            listOf(cabecalho("Cenário", *campos.map(::titulo).toTypedArray())) +
+                cenarios.mapIndexed { indice, c ->
+                    val linha = indice + 2
+                    val celulas = premissas.indices.map { ref("Cenários", it + 1, linha) }
+                    listOf(txt(c.nome)) + laudos[indice].itens.map { item ->
+                        num(
+                            item.exato.round(MathContext(15)),
+                            DINHEIRO,
+                            formulaDe(item.campo, celulas) { alvo ->
+                                ref("Resultados", campos.indexOf(alvo) + 1, linha)
+                            }
+                        )
+                    }
                 }
-            },
+        }
     )
 
     val formulas = AbaXlsx(
-        "Fórmulas", listOf(32, 90),
+        "Fórmulas",
+        listOf(32, 90),
         listOf(cabecalho("Resultado ou cenário", "Fórmula (texto explicativo)")) +
             campos.mapIndexed { j, campo ->
                 val nomes = premissas.map { it.rotulo.lowercase() }
                 listOf(txt(titulo(campo)), txt("Calculado: " + formulaDe(campo, nomes) { it.rotulo }.replace("IF(", "SE(")))
             } +
-            cenarios.map { listOf(txt("Declarado · ${it.nome}"), txt("${it.formula} ${it.calculo}".trim())) },
+            cenarios.map { listOf(txt("Declarado · ${it.nome}"), txt("${it.formula} ${it.calculo}".trim())) }
     )
 
     val fonte = o.optString("fonte")
     val indices = o.optString("indices")
     val aprovacao = Instant.ofEpochMilli(f.data).atZone(fuso).toLocalDate()
     val fontes = AbaXlsx(
-        "Fontes", listOf(32, 100),
+        "Fontes",
+        listOf(32, 100),
         listOf(cabecalho("Item", "Conteúdo"), listOf(txt("Fonte declarada"), txt(fonte))) +
             listOfNotNull(indices.takeIf { it.isNotBlank() }?.let { listOf(txt("Índices oficiais"), txt(it)) }) +
             datasCitadas("$fonte $indices").map { listOf(txt("Data citada na fonte"), num(serialExcel(it), DATA)) } +
-            listOf(listOf(txt("Data desta versão aprovada"), num(serialExcel(aprovacao), DATA))),
+            listOf(listOf(txt("Data desta versão aprovada"), num(serialExcel(aprovacao), DATA)))
     )
 
     val resumo = AbaXlsx(
-        "Resumo", listOf(24, 100),
+        "Resumo",
+        listOf(24, 100),
         listOf(
             cabecalho("Tradutor PJ", "Resumo da simulação"),
             listOf(txt("Aviso"), txt(aviso, TITULO)),
@@ -247,14 +275,17 @@ fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
             listOf(
                 txt("Onde editar"),
                 txt(
-                    if (base) "Células amarelas: aba Entradas (valores aprovados) e aba Cenários (demais linhas). " +
-                        "Cada linha de Resultados usa só a própria linha de Cenários."
-                    else "Esta planilha não tem células de simulação.",
-                ),
+                    if (base) {
+                        "Células amarelas: aba Entradas (valores aprovados) e aba Cenários (demais linhas). " +
+                            "Cada linha de Resultados usa só a própria linha de Cenários."
+                    } else {
+                        "Esta planilha não tem células de simulação."
+                    }
+                )
             ),
             listOf(txt("Limites"), txt(limiteDoProduto(produto))),
-            listOf(txt("Valores editados"), txt("Mudar uma célula cria uma exploração sua, não um explicador aprovado.")),
-        ),
+            listOf(txt("Valores editados"), txt("Mudar uma célula cria uma exploração sua, não um explicador aprovado."))
+        )
     )
 
     return empacotar(listOf(resumo, entradas, abaCenarios, resultados, formulas, fontes))
@@ -302,8 +333,11 @@ private fun xmlDaAba(aba: AbaXlsx): String {
     val linhas = aba.linhas.mapIndexed { i, linha ->
         "<row r=\"${i + 1}\">" + linha.mapIndexed { j, c -> xmlDaCelula(c, "${coluna(j)}${i + 1}") }.joinToString("") + "</row>"
     }.joinToString("")
-    val validacoes = if (aba.validacoes.isEmpty()) "" else
+    val validacoes = if (aba.validacoes.isEmpty()) {
+        ""
+    } else {
         "<dataValidations count=\"${aba.validacoes.size}\">${aba.validacoes.joinToString("")}</dataValidations>"
+    }
     val impressao = escaparXml(aviso.replace("&", "&&"))
     return "$XML<worksheet xmlns=\"$NS\"><sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><cols>$colunas</cols>" +
         "<sheetData>$linhas</sheetData>$validacoes" +
@@ -313,9 +347,8 @@ private fun xmlDaAba(aba: AbaXlsx): String {
 }
 
 private val ESTILOS_XLSX: String get() {
-    fun xf(formato: Int, fonte: Int = 0, fundo: Int = 0) =
-        "<xf numFmtId=\"$formato\" fontId=\"$fonte\" fillId=\"$fundo\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" " +
-            "applyFont=\"1\" applyFill=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf>"
+    fun xf(formato: Int, fonte: Int = 0, fundo: Int = 0) = "<xf numFmtId=\"$formato\" fontId=\"$fonte\" fillId=\"$fundo\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" " +
+        "applyFont=\"1\" applyFill=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf>"
     // Ordem igual à dos índices: padrão, título, texto, três de edição, dinheiro, data, percentual, inteiro.
     val xfs = listOf(xf(0), xf(0, fonte = 1), xf(0), xf(4, fundo = 2), xf(1, fundo = 2), xf(164, fundo = 2), xf(4), xf(14), xf(164), xf(1))
     return "$XML<styleSheet xmlns=\"$NS\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.00##%\"/></numFmts>" +

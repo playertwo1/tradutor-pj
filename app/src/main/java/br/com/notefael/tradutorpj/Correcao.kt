@@ -60,7 +60,7 @@ sealed class Desfecho {
         val diagnosticoInicial: Diagnostico,
         val reparo: String,
         val tentativas: Int,
-        val alteracoes: List<String>,
+        val alteracoes: List<String>
     ) : Desfecho() {
         /** Chamar só depois da decisão humana. */
         fun aprovar(): String = reparo
@@ -72,7 +72,7 @@ sealed class Desfecho {
         override val original: String,
         val diagnosticoInicial: Diagnostico,
         val tentativas: Int,
-        val motivo: MotivoBloqueio,
+        val motivo: MotivoBloqueio
     ) : Desfecho() {
         val podeApresentar: Boolean get() = false
         val podeCompartilhar: Boolean get() = false
@@ -92,7 +92,7 @@ object Correcao {
         reparador: Reparador,
         agora: () -> Long,
         politica: Politica = Politica(),
-        cancelado: () -> Boolean = { false },
+        cancelado: () -> Boolean = { false }
     ): Desfecho {
         val inicial = diagnosticar(original, validar) ?: return Desfecho.Valido(original)
         val inicio = agora()

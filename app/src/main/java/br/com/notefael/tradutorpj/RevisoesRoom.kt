@@ -15,11 +15,21 @@ data class Aprovacao(@PrimaryKey val atendimentoId: String, val revisaoId: Strin
 @Dao
 interface CatalogoRevisoes {
     @Insert fun gravar(item: RevisaoGravada)
-    @Query("SELECT * FROM RevisaoGravada WHERE atendimentoId=:atendimento ORDER BY numero") fun listar(atendimento: String): List<RevisaoGravada>
-    @Query("SELECT revisaoId FROM Aprovacao WHERE atendimentoId=:atendimento") fun aprovada(atendimento: String): String?
-    @Insert(onConflict = OnConflictStrategy.REPLACE) fun aprovar(item: Aprovacao)
-    @Query("DELETE FROM RevisaoGravada WHERE atendimentoId=:atendimento") fun excluir(atendimento: String)
-    @Query("DELETE FROM Aprovacao WHERE atendimentoId=:atendimento") fun excluirAprovacao(atendimento: String)
+
+    @Query("SELECT * FROM RevisaoGravada WHERE atendimentoId=:atendimento ORDER BY numero")
+    fun listar(atendimento: String): List<RevisaoGravada>
+
+    @Query("SELECT revisaoId FROM Aprovacao WHERE atendimentoId=:atendimento")
+    fun aprovada(atendimento: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun aprovar(item: Aprovacao)
+
+    @Query("DELETE FROM RevisaoGravada WHERE atendimentoId=:atendimento")
+    fun excluir(atendimento: String)
+
+    @Query("DELETE FROM Aprovacao WHERE atendimentoId=:atendimento")
+    fun excluirAprovacao(atendimento: String)
 }
 
 val MIGRACAO_1_2 = object : Migration(1, 2) {
@@ -30,11 +40,9 @@ val MIGRACAO_1_2 = object : Migration(1, 2) {
 }
 
 class RepositorioRoom(private val dao: CatalogoRevisoes) : RepositorioRevisoes {
-    override fun gravar(revisao: Revisao) =
-        dao.gravar(RevisaoGravada(revisao.id, revisao.atendimentoId, revisao.numero, revisao.origemId, revisao.paraJson()))
+    override fun gravar(revisao: Revisao) = dao.gravar(RevisaoGravada(revisao.id, revisao.atendimentoId, revisao.numero, revisao.origemId, revisao.paraJson()))
 
-    override fun listar(atendimentoId: String) =
-        dao.listar(atendimentoId).map { Revisao(it.id, it.atendimentoId, it.numero, it.origemId, conteudoDeJson(it.conteudo)) }
+    override fun listar(atendimentoId: String) = dao.listar(atendimentoId).map { Revisao(it.id, it.atendimentoId, it.numero, it.origemId, conteudoDeJson(it.conteudo)) }
 
     override fun aprovada(atendimentoId: String) = dao.aprovada(atendimentoId)
 

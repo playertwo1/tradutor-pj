@@ -1,12 +1,12 @@
 package br.com.notefael.tradutorpj
 
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /** Compatibility checks for the fictitious records and their legacy HTML renderer. */
 class BaseLegadaTest {
@@ -34,8 +34,12 @@ class BaseLegadaTest {
                 dados.getDouble("taxa"),
                 dados.optDouble("reserva", 0.0)
             )
-            assertEquals(ficha.getString("grupo"), esperados[ficha.getString("grupo")]!!,
-                resultado!!, 0.005)
+            assertEquals(
+                ficha.getString("grupo"),
+                esperados[ficha.getString("grupo")]!!,
+                resultado!!,
+                0.005
+            )
             assertTrue(dados.getString("formula").isNotBlank())
             assertTrue(dados.getString("calculo").isNotBlank())
         }

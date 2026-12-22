@@ -1,12 +1,12 @@
 package br.com.notefael.tradutorpj
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 /** M17 · dados fictícios. Recálculo independente dos casos de referência. */
 class ConferenciaTest {
@@ -63,9 +63,9 @@ class ConferenciaTest {
             financiamento(
                 informados = mapOf(
                     CampoConferencia.PARCELA_PRICE to BigDecimal("5013.63"),
-                    CampoConferencia.SAC_PRIMEIRA to BigDecimal("6233.33"),
-                ),
-            ),
+                    CampoConferencia.SAC_PRIMEIRA to BigDecimal("6233.33")
+                )
+            )
         )
         assertEquals(ClassificacaoConferencia.Verificado, informado.classificacao)
     }
@@ -75,9 +75,9 @@ class ConferenciaTest {
             financiamento(
                 informados = mapOf(
                     CampoConferencia.PARCELA_PRICE to BigDecimal("5013.64"),
-                    CampoConferencia.SAC_PRIMEIRA to BigDecimal("6233.34"),
-                ),
-            ),
+                    CampoConferencia.SAC_PRIMEIRA to BigDecimal("6233.34")
+                )
+            )
         )
         assertEquals(ClassificacaoConferencia.Inconsistencia, laudo.classificacao)
         assertFalse(laudo.admiteLiberacaoManual)
@@ -96,7 +96,7 @@ class ConferenciaTest {
         val alem = noLimite.add(BigDecimal("0.01"))
         assertEquals(
             ClassificacaoConferencia.Verificado,
-            conferir(financiamento(informados = mapOf(CampoConferencia.PARCELA_PRICE to noLimite))).classificacao,
+            conferir(financiamento(informados = mapOf(CampoConferencia.PARCELA_PRICE to noLimite))).classificacao
         )
         val fora = conferir(financiamento(informados = mapOf(CampoConferencia.PARCELA_PRICE to alem)))
         assertEquals(ClassificacaoConferencia.Inconsistencia, fora.classificacao)
@@ -110,7 +110,7 @@ class ConferenciaTest {
 
     @Test fun formulaSemProvaFicaEmRevisaoEDivergenciaNaoLibera() {
         val inedita = conferir(
-            EntradaConferencia("Tema inédito", BigDecimal("1000"), 12, BigDecimal("1")),
+            EntradaConferencia("Tema inédito", BigDecimal("1000"), 12, BigDecimal("1"))
         )
         assertEquals(ClassificacaoConferencia.RevisaoNecessaria, inedita.classificacao)
         assertTrue(inedita.admiteLiberacaoManual)
@@ -125,7 +125,7 @@ class ConferenciaTest {
         assertCentavos("1966.67", catalogoSemProva.item(CampoConferencia.PARCELA_CONSORCIO))
 
         val divergente = conferir(
-            consorcio(temProva = false, informados = mapOf(CampoConferencia.PARCELA_CONSORCIO to BigDecimal("1966.68"))),
+            consorcio(temProva = false, informados = mapOf(CampoConferencia.PARCELA_CONSORCIO to BigDecimal("1966.68")))
         )
         assertEquals(ClassificacaoConferencia.Inconsistencia, divergente.classificacao)
         assertFalse(divergente.admiteLiberacaoManual)
@@ -206,8 +206,8 @@ class ConferenciaTest {
                 BigDecimal("1000"),
                 3,
                 BigDecimal("40"),
-                reservaPercentual = BigDecimal("21"),
-            ),
+                reservaPercentual = BigDecimal("21")
+            )
         )
         assertEquals(ClassificacaoConferencia.Inconsistencia, combinado.classificacao)
         assertTrue(combinado.camposAfetados.containsAll(listOf(CampoConferencia.RESERVA, CampoConferencia.DESCONTO)))
@@ -245,7 +245,7 @@ class ConferenciaTest {
             CampoConferencia.TAXA to financiamento(taxa = "-0.01"),
             CampoConferencia.TAXA to financiamento(taxa = "1000.01"),
             CampoConferencia.RESERVA to consorcio(reserva = "20.01"),
-            CampoConferencia.LANCE_PERCENTUAL to consorcio(lance = "100.01"),
+            CampoConferencia.LANCE_PERCENTUAL to consorcio(lance = "100.01")
         ).forEach { (campo, entrada) ->
             val laudo = conferir(entrada)
             assertEquals(ClassificacaoConferencia.Inconsistencia, laudo.classificacao)
@@ -300,7 +300,7 @@ class ConferenciaTest {
         reserva: String = "2",
         lance: String = "20",
         informados: Map<CampoConferencia, BigDecimal> = emptyMap(),
-        temProva: Boolean = true,
+        temProva: Boolean = true
     ) = EntradaConferencia(
         produto = "Consórcio",
         valor = BigDecimal("200000"),
@@ -309,19 +309,19 @@ class ConferenciaTest {
         reservaPercentual = BigDecimal(reserva),
         lancePercentual = BigDecimal(lance),
         informados = informados,
-        temProvaIndependente = temProva,
+        temProvaIndependente = temProva
     )
 
     private fun financiamento(
         valor: String = "200000",
         prazo: Int = 60,
         taxa: String = "1.45",
-        informados: Map<CampoConferencia, BigDecimal> = emptyMap(),
+        informados: Map<CampoConferencia, BigDecimal> = emptyMap()
     ) = EntradaConferencia(
         produto = "SAC × Price",
         valor = BigDecimal(valor),
         prazo = prazo,
         taxaPercentual = BigDecimal(taxa),
-        informados = informados,
+        informados = informados
     )
 }

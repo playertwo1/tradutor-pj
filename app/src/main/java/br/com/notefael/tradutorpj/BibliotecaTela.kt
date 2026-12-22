@@ -69,11 +69,11 @@ private val FORMATO_DATA_FILTRO: DateTimeFormatter = DateTimeFormatter.ofPattern
 enum class AbaBiblioteca(
     val rotulo: String,
     val situacao: SituacaoRevisao,
-    val subtituloSecao: String,
+    val subtituloSecao: String
 ) {
     APROVADOS("Aprovados", SituacaoRevisao.APROVADO, "APROVADOS · DISPONÍVEIS OFFLINE"),
     RASCUNHOS("Rascunhos", SituacaoRevisao.RASCUNHO, "RASCUNHOS · REVISAR"),
-    REVER("Rever", SituacaoRevisao.DESATUALIZADO, "REVER · FONTES ANTIGAS"),
+    REVER("Rever", SituacaoRevisao.DESATUALIZADO, "REVER · FONTES ANTIGAS")
     ;
 
     companion object {
@@ -90,7 +90,7 @@ data class FiltrosBiblioteca(
     val produto: String? = null,
     val desdeTexto: String = "",
     val somenteFavoritos: Boolean = false,
-    val colecaoId: String? = null,
+    val colecaoId: String? = null
 ) {
     fun ativosCount(colecoes: EstadoColecoes = EstadoColecoes()): Int {
         var total = 0
@@ -106,7 +106,7 @@ data class FiltrosBiblioteca(
     fun paraFiltroColecao(
         busca: String,
         situacao: SituacaoRevisao?,
-        colecoes: EstadoColecoes = EstadoColecoes(),
+        colecoes: EstadoColecoes = EstadoColecoes()
     ): FiltroColecao {
         val idValido = colecaoId?.takeIf { id -> colecoes.colecoes.any { it.id == id } }
         return FiltroColecao(
@@ -116,14 +116,13 @@ data class FiltrosBiblioteca(
             ate = null,
             situacao = situacao,
             colecaoId = idValido,
-            somenteFavoritos = somenteFavoritos,
+            somenteFavoritos = somenteFavoritos
         )
     }
 }
 
 /** Converte epoch millis UTC do DatePicker do Material 3 para dd/MM/uuuu compatível com [millisDoDia]. */
-fun formatarDataFiltroUtc(utcMillis: Long): String =
-    Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().format(FORMATO_DATA_FILTRO)
+fun formatarDataFiltroUtc(utcMillis: Long): String = Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().format(FORMATO_DATA_FILTRO)
 
 /** Converte texto dd/MM/uuuu para epoch millis UTC para pré-selecionar o DatePicker do Material 3. */
 fun millisUtcDoTexto(texto: String): Long? {
@@ -318,8 +317,7 @@ private fun siglaProduto(produto: String): String = when {
     else -> produto.take(2).uppercase().ifBlank { "PJ" }
 }
 
-private fun contagemExplicadores(quantidade: Int): String =
-    if (quantidade == 1) "1 explicador" else "$quantidade explicadores"
+private fun contagemExplicadores(quantidade: Int): String = if (quantidade == 1) "1 explicador" else "$quantidade explicadores"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -342,7 +340,7 @@ fun BibliotecaConteudo(
     corRascunho: Color,
     ocupadoModeloInicial: Boolean = false,
     aoApresentarModeloInicial: ((Ficha) -> Unit)? = null,
-    aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null,
+    aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
@@ -357,7 +355,7 @@ fun BibliotecaConteudo(
     Text(
         "Biblioteca",
         style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Bold
     )
 
     Box(Modifier.fillMaxWidth()) {
@@ -375,7 +373,7 @@ fun BibliotecaConteudo(
                 Icon(
                     imageVector = IconeBusca,
                     contentDescription = null,
-                    tint = cores.onSurfaceVariant,
+                    tint = cores.onSurfaceVariant
                 )
             },
             trailingIcon = {
@@ -385,23 +383,23 @@ fun BibliotecaConteudo(
                             badge = {
                                 Badge(
                                     containerColor = cores.primary,
-                                    contentColor = cores.onPrimary,
+                                    contentColor = cores.onPrimary
                                 ) {
                                     Text(ativos.toString())
                                 }
-                            },
+                            }
                         ) {
                             Icon(
                                 imageVector = IconeFiltros,
                                 contentDescription = "Abrir filtros ($ativos ativos)",
-                                tint = cores.primary,
+                                tint = cores.primary
                             )
                         }
                     } else {
                         Icon(
                             imageVector = IconeFiltros,
                             contentDescription = "Abrir filtros",
-                            tint = cores.primary,
+                            tint = cores.primary
                         )
                     }
                 }
@@ -415,14 +413,14 @@ fun BibliotecaConteudo(
                 focusedTextColor = cores.onSurface,
                 unfocusedTextColor = cores.onSurface,
                 focusedPlaceholderColor = cores.onSurfaceVariant,
-                unfocusedPlaceholderColor = cores.onSurfaceVariant,
-            ),
+                unfocusedPlaceholderColor = cores.onSurfaceVariant
+            )
         )
         DropdownMenu(
             expanded = mostrarSugestoes,
             onDismissRequest = { sugestoesDispensadasPara = busca },
             properties = PopupProperties(focusable = false),
-            modifier = Modifier.fillMaxWidth(0.88f),
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
             sugestoes.forEach { s ->
                 DropdownMenuItem(
@@ -431,7 +429,7 @@ fun BibliotecaConteudo(
                         val termo = s.rotulo.substringBefore(" ·")
                         sugestoesDispensadasPara = termo
                         aoMudarBusca(termo)
-                    },
+                    }
                 )
             }
         }
@@ -445,9 +443,9 @@ fun BibliotecaConteudo(
                 text = {
                     Text(
                         aba.rotulo,
-                        fontWeight = if (aba == abaAtual) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (aba == abaAtual) FontWeight.SemiBold else FontWeight.Normal
                     )
-                },
+                }
             )
         }
     }
@@ -456,7 +454,7 @@ fun BibliotecaConteudo(
         abaAtual.subtituloSecao,
         style = MaterialTheme.typography.labelSmall,
         color = cores.onSurfaceVariant,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.SemiBold
     )
 
     val itens = remember(lista, favoritos, colecoes, busca, abaAtual, filtros, hoje, indice) {
@@ -466,7 +464,7 @@ fun BibliotecaConteudo(
             colecoes,
             filtros.paraFiltroColecao(busca, abaAtual.situacao, colecoes),
             hoje,
-            indice,
+            indice
         )
     }
 
@@ -476,7 +474,7 @@ fun BibliotecaConteudo(
                 .fillMaxWidth()
                 .padding(vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 when {
@@ -491,20 +489,20 @@ fun BibliotecaConteudo(
                         "Nenhum aprovado ainda. Rascunhos ficam na aba Rascunhos ou no Início."
                     else -> "Nenhum explicador encontrado para essa busca."
                 },
-                color = cores.onSurfaceVariant,
+                color = cores.onSurfaceVariant
             )
             if (lista.isEmpty() && aoApresentarModeloInicial != null && aoDuplicarModeloInicial != null) {
                 GaleriaModelosIniciais(
                     ocupado = ocupadoModeloInicial,
                     aoApresentar = aoApresentarModeloInicial,
-                    aoDuplicar = aoDuplicarModeloInicial,
+                    aoDuplicar = aoDuplicarModeloInicial
                 )
             }
             if (ativos > 0) {
                 OutlinedButton(
                     onClick = aoLimparFiltros,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Limpar filtros")
                 }
@@ -523,7 +521,7 @@ fun BibliotecaConteudo(
                     aoAlternarColecao = { colId, dentro ->
                         aoAlternarColecao(colId, item.ficha.grupo, dentro)
                     },
-                    aoGerenciarColecoes = aoAbrirColecoes,
+                    aoGerenciarColecoes = aoAbrirColecoes
                 )
             }
         }
@@ -531,11 +529,11 @@ fun BibliotecaConteudo(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.End
     ) {
         TextButton(
             onClick = aoAbrirColecoes,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 48.dp)
         ) {
             Text("Ver coleções", fontWeight = FontWeight.SemiBold)
         }
@@ -553,7 +551,7 @@ private fun CartaoBiblioteca(
     aoAbrirDetalhes: () -> Unit,
     aoAlternarFavorito: () -> Unit,
     aoAlternarColecao: (colecaoId: String, dentro: Boolean) -> Unit,
-    aoGerenciarColecoes: () -> Unit,
+    aoGerenciarColecoes: () -> Unit
 ) {
     val cores = MaterialTheme.colorScheme
     val atual = item.ficha
@@ -563,47 +561,47 @@ private fun CartaoBiblioteca(
         onClick = aoAbrir,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = cores.surface),
+        colors = CardDefaults.cardColors(containerColor = cores.surface)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
                 modifier = Modifier.size(44.dp),
                 shape = RoundedCornerShape(12.dp),
                 color = cores.secondaryContainer,
-                contentColor = if (item.situacao == SituacaoRevisao.APROVADO) cores.onSecondaryContainer else corRascunho,
+                contentColor = if (item.situacao == SituacaoRevisao.APROVADO) cores.onSecondaryContainer else corRascunho
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         siglaProduto(atual.produto),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     atual.cliente,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     "${atual.produto} · v${atual.versao}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cores.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val selo = when (item.situacao) {
                     SituacaoRevisao.RASCUNHO -> "Rascunho · Revisar"
@@ -616,7 +614,7 @@ private fun CartaoBiblioteca(
                     color = if (item.situacao == SituacaoRevisao.APROVADO) cores.primary else corRascunho,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -625,7 +623,7 @@ private fun CartaoBiblioteca(
                     Icon(
                         imageVector = if (item.favorito) IconeEstrelaCheia else IconeEstrelaVazia,
                         contentDescription = if (item.favorito) "Remover dos favoritos" else "Favoritar",
-                        tint = if (item.favorito) cores.primary else cores.onSurfaceVariant,
+                        tint = if (item.favorito) cores.primary else cores.onSurfaceVariant
                     )
                 }
                 Box {
@@ -633,26 +631,26 @@ private fun CartaoBiblioteca(
                         Icon(
                             imageVector = IconeMais,
                             contentDescription = "Mais opções",
-                            tint = cores.onSurfaceVariant,
+                            tint = cores.onSurfaceVariant
                         )
                     }
                     DropdownMenu(
                         expanded = menuAberto,
-                        onDismissRequest = { menuAberto = false },
+                        onDismissRequest = { menuAberto = false }
                     ) {
                         DropdownMenuItem(
                             text = { Text(item.acao.rotulo) },
                             onClick = {
                                 menuAberto = false
                                 aoAbrir()
-                            },
+                            }
                         )
                         DropdownMenuItem(
                             text = { Text("Detalhes e versões") },
                             onClick = {
                                 menuAberto = false
                                 aoAbrirDetalhes()
-                            },
+                            }
                         )
                         if (colecoes.colecoes.isNotEmpty()) {
                             HorizontalDivider()
@@ -663,13 +661,13 @@ private fun CartaoBiblioteca(
                                         Text(
                                             if (dentro) "Remover de ${col.nome}" else "Incluir em ${col.nome}",
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     onClick = {
                                         menuAberto = false
                                         aoAlternarColecao(col.id, dentro)
-                                    },
+                                    }
                                 )
                             }
                         } else {
@@ -679,7 +677,7 @@ private fun CartaoBiblioteca(
                                 onClick = {
                                     menuAberto = false
                                     aoGerenciarColecoes()
-                                },
+                                }
                             )
                         }
                     }
@@ -696,7 +694,7 @@ fun FolhaFiltrosBiblioteca(
     colecoes: EstadoColecoes,
     aoAplicar: (FiltrosBiblioteca) -> Unit,
     aoLimpar: () -> Unit,
-    aoFechar: () -> Unit,
+    aoFechar: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var rascunho by remember(filtrosAtuais) { mutableStateOf(filtrosAtuais) }
@@ -704,26 +702,26 @@ fun FolhaFiltrosBiblioteca(
 
     ModalBottomSheet(
         onDismissRequest = aoFechar,
-        sheetState = sheetState,
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 "Filtrar biblioteca",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Bold
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Produto", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Escolha(
                     lista = listOf("Todos") + produtos,
-                    atual = rascunho.produto ?: "Todos",
+                    atual = rascunho.produto ?: "Todos"
                 ) { escolhido ->
                     rascunho = rascunho.copy(produto = if (escolhido == "Todos") null else escolhido)
                 }
@@ -734,23 +732,23 @@ fun FolhaFiltrosBiblioteca(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
                         onClick = { abrirCalendario = true },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
-                            if (rascunho.desdeTexto.isBlank()) "Selecionar data" else "A partir de ${rascunho.desdeTexto}",
+                            if (rascunho.desdeTexto.isBlank()) "Selecionar data" else "A partir de ${rascunho.desdeTexto}"
                         )
                     }
                     if (rascunho.desdeTexto.isNotBlank()) {
                         TextButton(
                             onClick = { rascunho = rascunho.copy(desdeTexto = "") },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("Limpar data")
                         }
@@ -761,16 +759,16 @@ fun FolhaFiltrosBiblioteca(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "Somente favoritos",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Switch(
                     checked = rascunho.somenteFavoritos,
-                    onCheckedChange = { rascunho = rascunho.copy(somenteFavoritos = it) },
+                    onCheckedChange = { rascunho = rascunho.copy(somenteFavoritos = it) }
                 )
             }
 
@@ -780,25 +778,25 @@ fun FolhaFiltrosBiblioteca(
                     Text(
                         "Nenhuma coleção criada ainda.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
                             selected = rascunho.colecaoId == null,
                             onClick = { rascunho = rascunho.copy(colecaoId = null) },
                             label = { Text("Todas") },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                         colecoes.colecoes.forEach { col ->
                             FilterChip(
                                 selected = rascunho.colecaoId == col.id,
                                 onClick = { rascunho = rascunho.copy(colecaoId = col.id) },
                                 label = { Text(col.nome) },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -808,7 +806,7 @@ fun FolhaFiltrosBiblioteca(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     onClick = {
@@ -816,7 +814,7 @@ fun FolhaFiltrosBiblioteca(
                         aoLimpar()
                         aoFechar()
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Limpar filtros")
                 }
@@ -828,7 +826,7 @@ fun FolhaFiltrosBiblioteca(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Aplicar filtros")
                 }
@@ -838,7 +836,7 @@ fun FolhaFiltrosBiblioteca(
 
     if (abrirCalendario) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = millisUtcDoTexto(rascunho.desdeTexto),
+            initialSelectedDateMillis = millisUtcDoTexto(rascunho.desdeTexto)
         )
         DatePickerDialog(
             onDismissRequest = { abrirCalendario = false },
@@ -849,7 +847,7 @@ fun FolhaFiltrosBiblioteca(
                             rascunho = rascunho.copy(desdeTexto = formatarDataFiltroUtc(millis))
                         }
                         abrirCalendario = false
-                    },
+                    }
                 ) {
                     Text("Confirmar")
                 }
@@ -858,7 +856,7 @@ fun FolhaFiltrosBiblioteca(
                 TextButton(onClick = { abrirCalendario = false }) {
                     Text("Cancelar")
                 }
-            },
+            }
         ) {
             DatePicker(state = datePickerState)
         }
@@ -868,7 +866,7 @@ fun FolhaFiltrosBiblioteca(
 private enum class AbaColecoes(val rotulo: String) {
     TODOS("Todos"),
     FAVORITOS("Favoritos"),
-    RECENTES("Recentes"),
+    RECENTES("Recentes")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -885,7 +883,7 @@ fun ColecoesConteudo(
     aoSeguirContinuidade: (Ficha, AcaoContinuidade) -> Unit,
     aoAlternarFavorito: (String) -> Unit,
     abrirDialogoCriar: Boolean,
-    aoFecharDialogoCriar: () -> Unit,
+    aoFecharDialogoCriar: () -> Unit
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
@@ -901,7 +899,7 @@ fun ColecoesConteudo(
     Text(
         "Favoritos e coleções",
         style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Bold
     )
 
     TextField(
@@ -915,7 +913,7 @@ fun ColecoesConteudo(
             Icon(
                 imageVector = IconeBusca,
                 contentDescription = null,
-                tint = cores.onSurfaceVariant,
+                tint = cores.onSurfaceVariant
             )
         },
         colors = TextFieldDefaults.colors(
@@ -927,8 +925,8 @@ fun ColecoesConteudo(
             focusedTextColor = cores.onSurface,
             unfocusedTextColor = cores.onSurface,
             focusedPlaceholderColor = cores.onSurfaceVariant,
-            unfocusedPlaceholderColor = cores.onSurfaceVariant,
-        ),
+            unfocusedPlaceholderColor = cores.onSurfaceVariant
+        )
     )
 
     PrimaryTabRow(selectedTabIndex = abaAtual.ordinal) {
@@ -939,9 +937,9 @@ fun ColecoesConteudo(
                 text = {
                     Text(
                         item.rotulo,
-                        fontWeight = if (item == abaAtual) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (item == abaAtual) FontWeight.SemiBold else FontWeight.Normal
                     )
-                },
+                }
             )
         }
     }
@@ -952,7 +950,7 @@ fun ColecoesConteudo(
                 "ORGANIZAR MATERIAIS",
                 style = MaterialTheme.typography.labelSmall,
                 color = cores.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.SemiBold
             )
 
             val totalFavoritos = remember(lista, favoritos, colecoes, hoje, indice) {
@@ -962,7 +960,7 @@ fun ColecoesConteudo(
                     colecoes,
                     FiltroColecao(somenteFavoritos = true),
                     hoje,
-                    indice,
+                    indice
                 ).size
             }
 
@@ -970,20 +968,20 @@ fun ColecoesConteudo(
                 onClick = { aba = AbaColecoes.FAVORITOS.name },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = cores.surface),
+                colors = CardDefaults.cardColors(containerColor = cores.surface)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         modifier = Modifier.size(44.dp),
                         shape = RoundedCornerShape(12.dp),
                         color = cores.secondaryContainer,
-                        contentColor = cores.onSecondaryContainer,
+                        contentColor = cores.onSecondaryContainer
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(IconeEstrelaVazia, contentDescription = null)
@@ -994,7 +992,7 @@ fun ColecoesConteudo(
                         Text(
                             contagemExplicadores(totalFavoritos),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = cores.onSurfaceVariant,
+                            color = cores.onSurfaceVariant
                         )
                     }
                 }
@@ -1002,8 +1000,11 @@ fun ColecoesConteudo(
 
             val colecoesVisiveis = remember(colecoes, buscaLocal) {
                 val termo = buscaLocal.trim().busca()
-                if (termo.isBlank()) colecoes.colecoes
-                else colecoes.colecoes.filter { it.nome.busca().contains(termo) }
+                if (termo.isBlank()) {
+                    colecoes.colecoes
+                } else {
+                    colecoes.colecoes.filter { it.nome.busca().contains(termo) }
+                }
             }
 
             if (colecoesVisiveis.isEmpty()) {
@@ -1014,7 +1015,7 @@ fun ColecoesConteudo(
                         "Nenhuma coleção encontrada para essa busca."
                     },
                     color = cores.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
                 )
             } else {
                 colecoesVisiveis.forEach { col ->
@@ -1026,7 +1027,7 @@ fun ColecoesConteudo(
                             colecoes,
                             FiltroColecao(colecaoId = col.id),
                             hoje,
-                            indice,
+                            indice
                         )
                     }
                     val expandida = colecaoAbertaId == col.id
@@ -1035,24 +1036,24 @@ fun ColecoesConteudo(
                         onClick = { colecaoAbertaId = if (expandida) null else col.id },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = cores.surface),
+                        colors = CardDefaults.cardColors(containerColor = cores.surface)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Surface(
                                     modifier = Modifier.size(44.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     color = cores.secondaryContainer,
-                                    contentColor = cores.onSecondaryContainer,
+                                    contentColor = cores.onSecondaryContainer
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(IconePasta, contentDescription = null)
@@ -1064,12 +1065,12 @@ fun ColecoesConteudo(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         contagemExplicadores(itensDaColecao.size),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = cores.onSurfaceVariant,
+                                        color = cores.onSurfaceVariant
                                     )
                                 }
                                 Box {
@@ -1077,12 +1078,12 @@ fun ColecoesConteudo(
                                         Icon(
                                             imageVector = IconeMais,
                                             contentDescription = "Opções da coleção ${col.nome}",
-                                            tint = cores.onSurfaceVariant,
+                                            tint = cores.onSurfaceVariant
                                         )
                                     }
                                     DropdownMenu(
                                         expanded = menuAberto,
-                                        onDismissRequest = { menuAberto = false },
+                                        onDismissRequest = { menuAberto = false }
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text("Renomear coleção") },
@@ -1090,14 +1091,14 @@ fun ColecoesConteudo(
                                                 menuAberto = false
                                                 textoNovoNome = col.nome
                                                 renomearAlvo = col
-                                            },
+                                            }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Filtrar na Biblioteca") },
                                             onClick = {
                                                 menuAberto = false
                                                 aoFiltrarNaBiblioteca(col.id)
-                                            },
+                                            }
                                         )
                                     }
                                 }
@@ -1109,14 +1110,14 @@ fun ColecoesConteudo(
                                     Text(
                                         "Nenhum explicador nesta coleção. Use o menu de um explicador na Biblioteca para incluir.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = cores.onSurfaceVariant,
+                                        color = cores.onSurfaceVariant
                                     )
                                 } else {
                                     itensDaColecao.forEach { item ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(
@@ -1124,23 +1125,23 @@ fun ColecoesConteudo(
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     "${item.ficha.produto} · v${item.ficha.versao}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = cores.onSurfaceVariant,
+                                                    color = cores.onSurfaceVariant
                                                 )
                                             }
                                             TextButton(
                                                 onClick = { aoSeguirContinuidade(item.ficha, item.acao) },
-                                                modifier = Modifier.heightIn(min = 48.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text(item.acao.rotulo)
                                             }
                                             TextButton(
                                                 onClick = { aoRemoverDaColecao(col.id, item.ficha.grupo) },
-                                                modifier = Modifier.heightIn(min = 48.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text("Remover")
                                             }
@@ -1162,14 +1163,14 @@ fun ColecoesConteudo(
                     colecoes,
                     FiltroColecao(texto = buscaLocal, somenteFavoritos = true),
                     hoje,
-                    indice,
+                    indice
                 )
             }
             if (itensFavoritos.isEmpty()) {
                 Text(
                     "Nenhum explicador favoritado.",
                     color = cores.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
+                    modifier = Modifier.padding(vertical = 16.dp)
                 )
             } else {
                 itensFavoritos.forEach { item ->
@@ -1177,14 +1178,14 @@ fun ColecoesConteudo(
                         onClick = { aoSeguirContinuidade(item.ficha, item.acao) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = cores.surface),
+                        colors = CardDefaults.cardColors(containerColor = cores.surface)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -1192,19 +1193,19 @@ fun ColecoesConteudo(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${item.ficha.produto} · v${item.ficha.versao} · ${item.acao.rotulo}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (item.situacao == SituacaoRevisao.APROVADO) cores.primary else corRascunho,
+                                    color = if (item.situacao == SituacaoRevisao.APROVADO) cores.primary else corRascunho
                                 )
                             }
                             IconButton(onClick = { aoAlternarFavorito(item.ficha.grupo) }) {
                                 Icon(
                                     imageVector = IconeEstrelaCheia,
                                     contentDescription = "Remover dos favoritos",
-                                    tint = cores.primary,
+                                    tint = cores.primary
                                 )
                             }
                         }
@@ -1217,16 +1218,19 @@ fun ColecoesConteudo(
             val recentesLista = remember(lista, buscaLocal, hoje, indice) {
                 val base = recentes(lista, hoje, indice = indice)
                 val termo = buscaLocal.trim().busca()
-                if (termo.isBlank()) base
-                else base.filter { r ->
-                    "${r.ficha.cliente} ${r.ficha.produto}".busca().contains(termo)
+                if (termo.isBlank()) {
+                    base
+                } else {
+                    base.filter { r ->
+                        "${r.ficha.cliente} ${r.ficha.produto}".busca().contains(termo)
+                    }
                 }
             }
             if (recentesLista.isEmpty()) {
                 Text(
                     "Nenhum explicador recente.",
                     color = cores.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
+                    modifier = Modifier.padding(vertical = 16.dp)
                 )
             } else {
                 recentesLista.forEach { r ->
@@ -1235,14 +1239,14 @@ fun ColecoesConteudo(
                         onClick = { aoSeguirContinuidade(r.ficha, r.acao) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = cores.surface),
+                        colors = CardDefaults.cardColors(containerColor = cores.surface)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -1250,17 +1254,17 @@ fun ColecoesConteudo(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${r.ficha.produto} · v${r.ficha.versao} · ${rotuloDaSituacao(situacao)}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (situacao == SituacaoRevisao.APROVADO) cores.onSurfaceVariant else corRascunho,
+                                    color = if (situacao == SituacaoRevisao.APROVADO) cores.onSurfaceVariant else corRascunho
                                 )
                             }
                             TextButton(
                                 onClick = { aoSeguirContinuidade(r.ficha, r.acao) },
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text(r.acao.rotulo)
                             }
@@ -1286,7 +1290,7 @@ fun ColecoesConteudo(
                     onValueChange = { textoNovaColecao = it },
                     label = { Text("Nome da coleção") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -1297,7 +1301,7 @@ fun ColecoesConteudo(
                             textoNovaColecao = ""
                             aoFecharDialogoCriar()
                         }
-                    },
+                    }
                 ) {
                     Text("Criar")
                 }
@@ -1307,11 +1311,11 @@ fun ColecoesConteudo(
                     onClick = {
                         textoNovaColecao = ""
                         aoFecharDialogoCriar()
-                    },
+                    }
                 ) {
                     Text("Cancelar")
                 }
-            },
+            }
         )
     }
 
@@ -1326,7 +1330,7 @@ fun ColecoesConteudo(
                     onValueChange = { textoNovoNome = it },
                     label = { Text("Novo nome da coleção") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -1336,7 +1340,7 @@ fun ColecoesConteudo(
                             aoRenomearColecao(alvo.id, textoNovoNome)
                             renomearAlvo = null
                         }
-                    },
+                    }
                 ) {
                     Text("Salvar")
                 }
@@ -1345,7 +1349,7 @@ fun ColecoesConteudo(
                 TextButton(onClick = { renomearAlvo = null }) {
                     Text("Cancelar")
                 }
-            },
+            }
         )
     }
 }

@@ -20,11 +20,10 @@ class ColecoesTest {
         aprovada: Boolean = true,
         versao: Int = 1,
         data: Long = 1_700_000_000_000,
-        dados: String = "{}",
+        dados: String = "{}"
     ) = Ficha(id, grupo, produto, cliente, versao, dados, data, 2, 3, aprovada)
 
-    private fun indices(referencia: String) =
-        "Banco Central do Brasil (Copom) · SGS 432 Selic · 10.5 % a.a. · referência $referencia · obtido $referencia · confirmado"
+    private fun indices(referencia: String) = "Banco Central do Brasil (Copom) · SGS 432 Selic · 10.5 % a.a. · referência $referencia · obtido $referencia · confirmado"
 
     @Test
     fun colecoesSobrevivemAoReinicio() {
@@ -32,10 +31,10 @@ class ColecoesTest {
             incluirNaColecao(
                 criarColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "Mesa", id = "c2"),
                 "c1",
-                "g-aurora",
+                "g-aurora"
             ),
             "c2",
-            "g-aurora",
+            "g-aurora"
         )
         val json = gravarColecoes(estado)
         val lido = lerColecoes(json)
@@ -68,7 +67,7 @@ class ColecoesTest {
             lidos,
             EstadoColecoes(),
             FiltroColecao(somenteFavoritos = true),
-            hoje,
+            hoje
         ).single()
         assertEquals(cartao.grupo, item.ficha.grupo)
         assertTrue(item.favorito)
@@ -83,10 +82,10 @@ class ColecoesTest {
             incluirNaColecao(
                 criarColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "Mesa", id = "c2"),
                 "c1",
-                f.grupo,
+                f.grupo
             ),
             "c2",
-            f.grupo,
+            f.grupo
         )
         val naVisita = filtrarBiblioteca(listOf(f), emptySet(), estado, FiltroColecao(colecaoId = "c1"), hoje).single()
         val naMesa = filtrarBiblioteca(listOf(f), emptySet(), estado, FiltroColecao(colecaoId = "c2"), hoje).single()
@@ -125,9 +124,9 @@ class ColecoesTest {
             "w",
             dados = JSONObject().put(
                 "visual",
-                JSONObject().put("fontes", JSONArray().put(JSONObject().put("data", "01/01/2020"))),
+                JSONObject().put("fontes", JSONArray().put(JSONObject().put("data", "01/01/2020")))
             ).toString(),
-            data = 3,
+            data = 3
         )
         assertEquals(AcaoContinuidade.ABRIR, acaoDe(situacaoDaFicha(aprovado, hoje)))
         assertEquals("Apresentar", AcaoContinuidade.ABRIR.destino)
@@ -172,7 +171,7 @@ class ColecoesTest {
             produto = "Consórcio",
             desdeTexto = "12/12/2026",
             somenteFavoritos = true,
-            colecaoId = "c-maq",
+            colecaoId = "c-maq"
         )
         assertEquals(4, ativo.ativosCount(estado))
         assertEquals(3, ativo.ativosCount(EstadoColecoes()))
@@ -205,7 +204,7 @@ class ColecoesTest {
         indicesTexto: String = "",
         fonteDataVisual: String? = null,
         explicacao: String = "Explicação híbrida fictícia",
-        htmlExtra: String = "",
+        htmlExtra: String = ""
     ): String {
         val dadosIniciais = JSONObject()
             .put("explicacao", explicacao)
@@ -239,16 +238,15 @@ class ColecoesTest {
             .toString()
     }
 
-    private fun envelope010Json(indicesTexto: String, explicacao: String = "Explicação envelope fictícia"): String =
-        JSONObject()
-            .put("formato", "0.1.0")
-            .put(
-                "dados",
-                JSONObject()
-                    .put("explicacao", explicacao)
-                    .put("indices", indicesTexto),
-            )
-            .toString()
+    private fun envelope010Json(indicesTexto: String, explicacao: String = "Explicação envelope fictícia"): String = JSONObject()
+        .put("formato", "0.1.0")
+        .put(
+            "dados",
+            JSONObject()
+                .put("explicacao", explicacao)
+                .put("indices", indicesTexto)
+        )
+        .toString()
 
     @Test
     fun fonteDefasadaEIndiceCobremPacoteHibridoEnvelope010ELegadoComVisual() {
@@ -263,7 +261,7 @@ class ColecoesTest {
             dados = JSONObject()
                 .put("explicacao", "Legado com visual")
                 .put("visual", JSONObject().put("fontes", JSONArray().put(JSONObject().put("data", "01/01/2020"))))
-                .toString(),
+                .toString()
         )
 
         assertFalse(fonteDefasada(hibridoNovo, hoje))
@@ -289,7 +287,7 @@ class ColecoesTest {
 
         assertEquals(
             sugestoesGerais(todas, "chave-hibrida-nova", hoje),
-            sugestoesGerais(todas, "chave-hibrida-nova", hoje, indice),
+            sugestoesGerais(todas, "chave-hibrida-nova", hoje, indice)
         )
         assertEquals(listOf("g-h-novo"), sugestoesGerais(todas, "chave-hibrida-nova", hoje, indice).map { it.grupo })
         assertEquals(listOf("g-e-novo"), sugestoesGerais(todas, "chave-envelope-novo", hoje, indice).map { it.grupo })
@@ -303,7 +301,7 @@ class ColecoesTest {
             versao = 1,
             aprovada = true,
             data = 100L,
-            dados = pacoteHibridoJson(indicesTexto = indices("10/01/2025")),
+            dados = pacoteHibridoJson(indicesTexto = indices("10/01/2025"))
         )
         val v2RascunhoNovo = ficha(
             id = "v2",
@@ -311,7 +309,7 @@ class ColecoesTest {
             versao = 2,
             aprovada = false,
             data = 200L,
-            dados = pacoteHibridoJson(indicesTexto = indices("10/12/2026")),
+            dados = pacoteHibridoJson(indicesTexto = indices("10/12/2026"))
         )
         val fichas = listOf(v1AprovadaVelha, v2RascunhoNovo)
         val indice = indexarBiblioteca(fichas, hoje)
@@ -346,8 +344,8 @@ class ColecoesTest {
                 dados = pacoteHibridoJson(
                     indicesTexto = indices(dataRef),
                     explicacao = "Resumo técnico do atendimento $i",
-                    htmlExtra = padding,
-                ),
+                    htmlExtra = padding
+                )
             )
         }
         val favoritos = setOf("g-1", "g-10", "g-25")
@@ -355,7 +353,7 @@ class ColecoesTest {
         val filtros = listOf(
             FiltroColecao(texto = "", situacao = SituacaoRevisao.APROVADO),
             FiltroColecao(texto = "empresa", situacao = SituacaoRevisao.DESATUALIZADO),
-            FiltroColecao(texto = "consorcio", produto = "Consórcio"),
+            FiltroColecao(texto = "consorcio", produto = "Consórcio")
         )
 
         val inicioBaseline = System.nanoTime()
@@ -380,7 +378,7 @@ class ColecoesTest {
         assertEquals(listOf("g-250"), otimizadoSugestoes.map { it.grupo })
         assertTrue(
             "Consultas com índice (${tempoConsultasNs / 1_000_000}ms) deveriam ser mais rápidas que sem índice (${tempoBaselineNs / 1_000_000}ms; indexação=${tempoIndexNs / 1_000_000}ms)",
-            tempoConsultasNs < tempoBaselineNs,
+            tempoConsultasNs < tempoBaselineNs
         )
     }
 }

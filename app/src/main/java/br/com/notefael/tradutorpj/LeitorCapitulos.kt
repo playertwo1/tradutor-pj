@@ -22,8 +22,7 @@ val PRAZOS_COMPARADOS: List<Int> = listOf(36, 48, 60)
 val FORMATOS_LEITOR: List<FormatoNarrativa> = FormatoNarrativa.entries.toList()
 
 /** Cenários 36/48/60 (M39.4): só o prazo muda, via [Comparador.variando]. Ids: prazo-36, prazo-48, prazo-60. */
-fun cenariosDePrazo(estado: EstadoCapitulos, prazos: List<Int> = PRAZOS_COMPARADOS): Comparador =
-    Comparador.variando(estado, "prazo", prazos.map { BigDecimal(it) })
+fun cenariosDePrazo(estado: EstadoCapitulos, prazos: List<Int> = PRAZOS_COMPARADOS): Comparador = Comparador.variando(estado, "prazo", prazos.map { BigDecimal(it) })
 
 private fun idCenario(meses: Int) = "prazo-$meses"
 
@@ -38,8 +37,7 @@ data class PosicaoLeitor(val capitulo: String, val formato: String, val cenario:
         .toString()
 
     companion object {
-        fun padrao(modelo: ModeloCapitulos): PosicaoLeitor =
-            PosicaoLeitor(modelo.capitulos.first().id, FormatoNarrativa.RELATORIO.name.lowercase(), idCenario(PRAZOS_COMPARADOS.first()), 0)
+        fun padrao(modelo: ModeloCapitulos): PosicaoLeitor = PosicaoLeitor(modelo.capitulos.first().id, FormatoNarrativa.RELATORIO.name.lowercase(), idCenario(PRAZOS_COMPARADOS.first()), 0)
 
         /** Versão, capítulo, formato ou cenário desconhecido caem no padrão, campo a campo. */
         fun reabrir(json: String?, modelo: ModeloCapitulos): PosicaoLeitor {
@@ -58,14 +56,13 @@ data class PosicaoLeitor(val capitulo: String, val formato: String, val cenario:
                 capitulo = if (modelo.capitulos.any { it.id == capitulo }) capitulo else base.capitulo,
                 formato = if (FORMATOS_LEITOR.any { it.name.lowercase() == formato }) formato else base.formato,
                 cenario = if (PRAZOS_COMPARADOS.any { idCenario(it) == cenario }) cenario else base.cenario,
-                passo = o.optInt("passo", 0).coerceAtLeast(0),
+                passo = o.optInt("passo", 0).coerceAtLeast(0)
             )
         }
     }
 }
 
-private fun valorJson(v: ValorCapitulo): JSONObject =
-    JSONObject().put("id", v.id).put("rotulo", v.rotulo).put("texto", v.texto)
+private fun valorJson(v: ValorCapitulo): JSONObject = JSONObject().put("id", v.id).put("rotulo", v.rotulo).put("texto", v.texto)
 
 private fun secaoJson(s: SecaoNarrativa): JSONObject = JSONObject()
     .put("id", s.idCapitulo)
@@ -95,7 +92,7 @@ private fun capituloJson(c: CapituloLido): JSONObject = JSONObject()
     .put("indicadores", JSONArray(c.indicadores.map(::valorJson)))
     .put(
         "graficos",
-        JSONArray(c.graficos.map { g -> JSONObject().put("titulo", g.titulo).put("alternativo", g.textoAlternativo) }),
+        JSONArray(c.graficos.map { g -> JSONObject().put("titulo", g.titulo).put("alternativo", g.textoAlternativo) })
     )
 
 /** O rótulo é o prazo atual do cenário; um cenário editado depois de criado leva "(editado)". */
@@ -121,8 +118,8 @@ private fun tempoJson(linha: LinhaDoTempo): JSONObject = JSONObject()
                     .put("saida", UnidadeCapitulo.REAL.formatar(e.saida, 2))
                     .put("saldo", UnidadeCapitulo.REAL.formatar(e.saldo, 2))
                     .put("explicacao", e.explicacao)
-            },
-        ),
+            }
+        )
     )
     .put("retorno", linha.mesRetorno != null)
     .put("mesRetorno", linha.mesRetorno ?: 0)
@@ -139,7 +136,7 @@ fun payloadLeitor(
     titulo: String,
     posicao: PosicaoLeitor,
     operacao: OperacaoTemporal? = null,
-    cenarios: Comparador = cenariosDePrazo(estado),
+    cenarios: Comparador = cenariosDePrazo(estado)
 ): JSONObject {
     val leitura = estado.leitura
     val formatos = JSONObject()
@@ -168,7 +165,7 @@ fun htmlLeitorCapitulos(
     titulo: String,
     posicao: PosicaoLeitor,
     operacao: OperacaoTemporal? = null,
-    cenarios: Comparador = cenariosDePrazo(estado),
+    cenarios: Comparador = cenariosDePrazo(estado)
 ): String {
     val dados = payloadLeitor(estado, roteiro, titulo, posicao, operacao, cenarios).toString().replace("<", "\\u003c")
     return """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"><title>Tradutor PJ · Leitor</title>

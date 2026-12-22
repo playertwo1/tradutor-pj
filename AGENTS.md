@@ -18,9 +18,18 @@ Contrato curto para qualquer agente (Claude, Codex, Gemini). O que não serve à
 - Distribuição: APK assinado, instalado direto (D15). Chave de assinatura fora do repositório.
 
 ## Comandos
-- Com JDK 17+ e SDK Android 36, rode `.\gradlew.bat :app:assembleDebug :app:testReleaseUnitTest :app:assembleRelease`. Configure ANDROID_HOME para a raiz do SDK.
+- Com JDK 17+ e SDK Android 36 (`ANDROID_HOME` apontando para a raiz do SDK), rode a verificação completa (igual ao CI):
+  - **Linux/macOS**: `./gradlew ktlintCheck :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease`
+  - **Windows**: `.\gradlew.bat ktlintCheck :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease`
+- Formatação Kotlin automática: `./gradlew ktlintFormat` (Linux/macOS) ou `.\gradlew.bat ktlintFormat` (Windows).
+- Instalar os hooks Git versionados (executa `ktlintCheck` no `pre-commit`):
+  - **Linux/macOS**: `bash scripts/install-hooks.sh` (ou `git config core.hooksPath .githooks`)
+  - **Windows**: `git config core.hooksPath .githooks`
 - Debug usa o pacote separado `br.com.notefael.tradutorpj.qa` com geração sintética de consórcio. As palavras cota, offline e divergente simulam falhas. Use apenas dados fictícios, sem login. Release usa os provedores reais.
-- Assinatura local em `~/.android/tradutor-pj-release/signing.properties`, com storeFile relativo à pasta, storePassword, keyAlias e keyPassword. Não versionar credenciais.
+- Assinatura de release: em CI lê `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` e `KEY_PASSWORD` via variáveis de ambiente; localmente usa fallback em `~/.android/tradutor-pj-release/signing.properties` (com `storeFile` relativo à pasta, `storePassword`, `keyAlias` e `keyPassword`). Sem nenhum dos dois, `:app:assembleRelease` gera APK não assinado. Não versionar credenciais.
+- Verificação de CI e release:
+  - `.github/workflows/android-ci.yml` executa `ktlintCheck`, `:app:lintDebug`, `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:testReleaseUnitTest` e `:app:assembleRelease` em cada PR e push na `main` (exigido pelo auto-merge fail-closed em `.github/workflows/stitch-automerge.yml`).
+  - `.github/workflows/release.yml` valida os segredos de assinatura, executa `./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease`, verifica a assinatura com `apksigner verify --verbose`, gera `SHA256SUMS.txt`, remove o keystore temporário (`if: always()`) e publica atestação SLSA com `actions/attest-build-provenance`.
 - Instalar com `adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk` após conferir o serial.
 
 ## Regras

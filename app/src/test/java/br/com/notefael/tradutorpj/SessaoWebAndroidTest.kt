@@ -51,9 +51,9 @@ class SessaoWebAndroidTest {
             listOf(
                 "tradutorpj://oauth/callback?code=ok" to null,
                 null to "Login cancelado.",
-                null to "Falha no login (código 42).",
+                null to "Falha no login (código 42)."
             ),
-            resultados,
+            resultados
         )
     }
 
@@ -138,7 +138,7 @@ class SessaoWebAndroidTest {
                 assertTrue(body.contains("grant_type=authorization_code"))
                 assertTrue(body.contains("code=codigo-ok"))
                 """{"access_token":"tok-1","token_type":"Bearer","expires_in":120,"refresh_token":"ref-1"}"""
-            },
+            }
         )
         val escopoDireto = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         val fluxo = FluxoPkceOAuth(
@@ -148,7 +148,7 @@ class SessaoWebAndroidTest {
             redirectUrl = REDIRECT_URI_OAUTH_APP,
             escopoAplicacao = escopoDireto,
             ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
-            escopos = listOf("openid", "offline_access"),
+            escopos = listOf("openid", "offline_access")
         )
 
         val act1 = Robolectric.buildActivity(ComponentActivity::class.java).create()
@@ -171,7 +171,7 @@ class SessaoWebAndroidTest {
 
         sessaoWeb.sessaoAtual()!!.entregarResultadoAuthTab(
             AuthTabIntent.RESULT_OK,
-            "$REDIRECT_URI_OAUTH_APP?code=codigo-ok&state=$stateGerado",
+            "$REDIRECT_URI_OAUTH_APP?code=codigo-ok&state=$stateGerado"
         )
 
         val concluido = fluxo.estadoAuth.value
@@ -189,8 +189,8 @@ class SessaoWebAndroidTest {
                 tentativa,
                 concluido.token!!.accessToken,
                 System.currentTimeMillis() + 120_000L,
-                concluido.token!!.refreshToken,
-            ),
+                concluido.token!!.refreshToken
+            )
         )
         fluxo.limparEstado()
         assertEquals("tok-1", cofre.sessoes.tokenParaUso(Servico.CHATGPT))

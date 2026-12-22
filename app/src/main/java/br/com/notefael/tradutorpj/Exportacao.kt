@@ -1,7 +1,7 @@
 package br.com.notefael.tradutorpj
 
-import java.text.NumberFormat
 import java.text.Normalizer
+import java.text.NumberFormat
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,7 +118,7 @@ fun fichaParaCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null)
             dados.optDouble("valor", 0.0),
             dados.optInt("prazo", 1).coerceAtLeast(1),
             dados.optDouble("taxa", 0.0),
-            dados.optDouble("reserva", 0.0),
+            dados.optDouble("reserva", 0.0)
         )
         if (parcela != null) dados.put("resultado", Math.round(parcela * 100.0) / 100.0)
     }
@@ -153,8 +153,7 @@ fun nomeArquivo(produto: String, cliente: String, versao: Int, extensao: String)
 }
 
 /** Nome de arquivo ASCII. */
-fun nomeArquivo(produto: String, cliente: String, versao: Int, pdf: Boolean): String =
-    nomeArquivo(produto, cliente, versao, if (pdf) "pdf" else "html")
+fun nomeArquivo(produto: String, cliente: String, versao: Int, pdf: Boolean): String = nomeArquivo(produto, cliente, versao, if (pdf) "pdf" else "html")
 
 fun nomeVideo(f: Ficha): String = nomeArquivo(f.produto, f.cliente, f.versao, "mp4")
 
@@ -202,8 +201,11 @@ fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela(), exploracao:
         }
     }
     val campos = if (base) tela.campos.ifBlank { numeros.joinToString("\n") } else numeros.joinToString("\n")
-    val calculo = if (base && tela.memoria.isNotBlank()) tela.memoria
-        else listOf(t("formula"), t("calculo"), numeros.joinToString(" · ")).filter { it.isNotBlank() }.joinToString("\n")
+    val calculo = if (base && tela.memoria.isNotBlank()) {
+        tela.memoria
+    } else {
+        listOf(t("formula"), t("calculo"), numeros.joinToString(" · ")).filter { it.isNotBlank() }.joinToString("\n")
+    }
     val blocoCenario = if (validado != null) {
         Bloco("Cenário", rotuloExploracao(f.versao))
     } else {
@@ -212,19 +214,22 @@ fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela(), exploracao:
     return listOfNotNull(
         Bloco(f.produto + " · " + f.cliente, t("explicacao")),
         blocoCenario,
-        Bloco(tela.rotulo.takeIf { base && it.isNotBlank() } ?: "Valor de referência",
-            tela.resultado.takeIf { base && it.isNotBlank() } ?: reais(o.optDouble(if (base && o.has("resultado")) "resultado" else "valor", 0.0))),
+        Bloco(
+            tela.rotulo.takeIf { base && it.isNotBlank() } ?: "Valor de referência",
+            tela.resultado.takeIf { base && it.isNotBlank() } ?: reais(o.optDouble(if (base && o.has("resultado")) "resultado" else "valor", 0.0))
+        ),
         tela.extra.takeIf { base && it.isNotBlank() }?.let { Bloco("Detalhes", it) },
         Bloco("Condições", campos),
         Bloco("Gráfico", barras = barrasDoGrafico(o)),
         Bloco("Risco", t("risco")),
         Bloco("Como calculei", calculo),
-        Bloco("Fonte", (t("fonte") + "\n" + t("indices")).trim()),
+        Bloco("Fonte", (t("fonte") + "\n" + t("indices")).trim())
     )
 }
 
 /** Alturas de um bloco: rótulo e cada linha do valor. */
 data class Medida(val rotulo: Int, val linhas: List<Int>)
+
 /** Linhas [de, ate) do bloco numa página; o rótulo é desenhado no início de todo trecho. */
 data class Trecho(val bloco: Int, val de: Int, val ate: Int, val topo: Int)
 
@@ -235,7 +240,10 @@ data class Trecho(val bloco: Int, val de: Int, val ate: Int, val topo: Int)
 fun paginar(blocos: List<Medida>, altura: Int, espaco: Int = 12): List<List<Trecho>> {
     val paginas = mutableListOf(mutableListOf<Trecho>())
     var y = 0
-    fun virar() { paginas += mutableListOf<Trecho>(); y = 0 }
+    fun virar() {
+        paginas += mutableListOf<Trecho>()
+        y = 0
+    }
     blocos.forEachIndexed { i, m ->
         if (y > 0 && y + m.rotulo + m.linhas.sum() > altura) virar()
         var de = 0

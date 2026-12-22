@@ -67,7 +67,7 @@ class SimuladorTest {
     fun bancoDeBasesComparaSomenteQuandoCompativel() {
         val ok = compararBases(
             listOf(ValorComparavel("A", n("100"), UnidadeCapitulo.REAL_MES), ValorComparavel("B", n("1100"), UnidadeCapitulo.REAL_ANO)),
-            UnidadeCapitulo.REAL_ANO,
+            UnidadeCapitulo.REAL_ANO
         )
         assertTrue(ok.completa)
         assertEquals("B", ok.menor)
@@ -78,9 +78,9 @@ class SimuladorTest {
             listOf(
                 ValorComparavel("A", n("100"), UnidadeCapitulo.REAL_MES),
                 ValorComparavel("B", n("50"), UnidadeCapitulo.KWH_MES),
-                ValorComparavel("C", null, UnidadeCapitulo.REAL_MES),
+                ValorComparavel("C", null, UnidadeCapitulo.REAL_MES)
             ),
-            UnidadeCapitulo.REAL_MES,
+            UnidadeCapitulo.REAL_MES
         )
         assertFalse(incompleta.completa)
         assertNull(incompleta.menor)

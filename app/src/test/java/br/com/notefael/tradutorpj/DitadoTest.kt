@@ -1,7 +1,6 @@
 package br.com.notefael.tradutorpj
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,8 +10,14 @@ class DitadoTest {
     private fun texto(s: String) = normalizarDitado(s).texto
 
     private fun confere(
-        falado: String, produto: String?, cliente: String?, valor: String?, prazoMeses: Int?, taxa: String?,
-        periodo: Periodo? = null, reserva: String? = null
+        falado: String,
+        produto: String?,
+        cliente: String?,
+        valor: String?,
+        prazoMeses: Int?,
+        taxa: String?,
+        periodo: Periodo? = null,
+        reserva: String? = null
     ) {
         val p = interpretarDitado(falado)
         assertEquals(falado, produto, p.produto)
@@ -41,7 +46,8 @@ class DitadoTest {
                 CorrecaoDitado("duzentos mil", "200000"),
                 CorrecaoDitado("cento e vinte", "120"),
                 CorrecaoDitado("um vírgula quarenta e cinco por cento", "1,45%")
-            ), n.correcoes
+            ),
+            n.correcoes
         )
     }
 
@@ -80,43 +86,92 @@ class DitadoTest {
     @Test fun dezPedidosDitados() {
         confere(
             "consórcio para a Padaria Aurora, duzentos mil reais em cento e vinte meses, taxa de administração de dezoito por cento, reserva de dois por cento",
-            "Consórcio", "Padaria Aurora", "200000", 120, "18", reserva = "2"
+            "Consórcio",
+            "Padaria Aurora",
+            "200000",
+            120,
+            "18",
+            reserva = "2"
         )
         confere(
             "capital de giro para a Oficina Horizonte de oitenta mil reais em vinte e quatro meses a um vírgula quarenta e cinco por cento ao mês",
-            "Capital de giro", "Oficina Horizonte", "80000", 24, "1.45", Periodo.MES
+            "Capital de giro",
+            "Oficina Horizonte",
+            "80000",
+            24,
+            "1.45",
+            Periodo.MES
         )
         confere(
             "antecipação de cinquenta mil reais para Mercado Ipê, três meses, taxa de dois por cento ao mês",
-            "Antecipação", "Mercado Ipê", "50000", 3, "2", Periodo.MES
+            "Antecipação",
+            "Mercado Ipê",
+            "50000",
+            3,
+            "2",
+            Periodo.MES
         )
         confere(
             "comparar SAC e Price, cliente Construtora Vale Azul, valor de dois milhões e meio, prazo de dez anos, juros de doze por cento ao ano",
-            "SAC × Price", "Construtora Vale Azul", "2500000", 120, "12", Periodo.ANO
+            "SAC × Price",
+            "Construtora Vale Azul",
+            "2500000",
+            120,
+            "12",
+            Periodo.ANO
         )
         confere(
             "consórcio empresa Transportes Lumen, crédito de 350 mil, 180 meses, taxa de vinte e um por cento",
-            "Consórcio", "Transportes Lumen", "350000", 180, "21"
+            "Consórcio",
+            "Transportes Lumen",
+            "350000",
+            180,
+            "21"
         )
         confere(
             "capital de giro de um milhão e duzentos mil reais para a Indústria Norte em três anos com taxa mensal de dois vírgula um por cento",
-            "Capital de giro", "Indústria Norte", "1200000", 36, "2.1", Periodo.MES
+            "Capital de giro",
+            "Indústria Norte",
+            "1200000",
+            36,
+            "2.1",
+            Periodo.MES
         )
         confere(
             "antecipar quinze mil e quinhentos reais em dois meses a três por cento a.m.",
-            "Antecipação", null, "15500", 2, "3", Periodo.MES
+            "Antecipação",
+            null,
+            "15500",
+            2,
+            "3",
+            Periodo.MES
         )
         confere(
             "financiamento price de R$ 90 mil para Clínica Sol em quatro anos e meio a 1,2% ao mês",
-            "SAC × Price", "Clínica Sol", "90000", 54, "1.2", Periodo.MES
+            "SAC × Price",
+            "Clínica Sol",
+            "90000",
+            54,
+            "1.2",
+            Periodo.MES
         )
         confere(
             "consórcio para Fazenda Boa Vista, meio milhão, duzentos meses, administração de 16,5 por cento, fundo de reserva 3",
-            "Consórcio", "Fazenda Boa Vista", "500000", 200, "16.5", reserva = "3"
+            "Consórcio",
+            "Fazenda Boa Vista",
+            "500000",
+            200,
+            "16.5",
+            reserva = "3"
         )
         confere(
             "capital de giro, quarenta e cinco mil reais, dezoito meses, juros de um e meio por cento ao mês, cliente Studio Mar",
-            "Capital de giro", "Studio Mar", "45000", 18, "1.5", Periodo.MES
+            "Capital de giro",
+            "Studio Mar",
+            "45000",
+            18,
+            "1.5",
+            Periodo.MES
         )
     }
 

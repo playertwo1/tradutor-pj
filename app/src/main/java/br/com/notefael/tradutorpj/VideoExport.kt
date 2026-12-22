@@ -61,14 +61,14 @@ enum class CapituloVideo(val id: String, val rotulo: String) {
     PREMISSAS("premissas", "Premissas"),
     GRAFICO("grafico", "Composição e custos"),
     RISCOS("riscos", "Riscos"),
-    MEMORIA("memoria", "Como calculei e fontes"),
+    MEMORIA("memoria", "Como calculei e fontes")
 }
 
 enum class TransicaoVideo(val rotulo: String) {
     SURGIR("Surgir suave"),
     DESLIZAR("Deslizar para o lado"),
     DESTAQUE("Destaque de número"),
-    NENHUMA("Corte seco"),
+    NENHUMA("Corte seco")
 }
 
 data class CenaVideo(
@@ -84,7 +84,7 @@ data class CenaVideo(
     val transicao: TransicaoVideo,
     val transicaoMs: Long = DURACAO_TRANSICAO_MS,
     val avisoRodape: String = aviso,
-    val ehEncerramento: Boolean = false,
+    val ehEncerramento: Boolean = false
 ) {
     val quadros: Int
         get() = ((duracaoMs * VIDEO_FPS) / 1000L).toInt().coerceAtLeast(1)
@@ -97,7 +97,7 @@ data class RoteiroVideo(
     val cenario: String,
     val cenas: List<CenaVideo>,
     val aviso: String,
-    val origem: String,
+    val origem: String
 ) {
     val duracaoTotalMs: Long get() = cenas.sumOf { it.duracaoMs }
     val totalQuadros: Int get() = cenas.sumOf { it.quadros }
@@ -110,7 +110,7 @@ data class ProgressoVideo(
     val totalCenas: Int,
     val tituloCena: String,
     val quadroAtual: Int,
-    val totalQuadros: Int,
+    val totalQuadros: Int
 ) {
     val fracao: Float
         get() = when {
@@ -141,7 +141,7 @@ fun interface MotorCodificacaoVideo {
         roteiro: RoteiroVideo,
         arquivoTemporario: File,
         cancelado: () -> Boolean,
-        onQuadro: (cenaIndice: Int, quadroGlobal: Int) -> Unit,
+        onQuadro: (cenaIndice: Int, quadroGlobal: Int) -> Unit
     )
 }
 
@@ -195,7 +195,7 @@ fun roteiroDoVideo(
     f: Ficha,
     cenario: Int? = null,
     capitulosSelecionados: Set<CapituloVideo> = CapituloVideo.entries.toSet(),
-    tela: Tela = Tela(),
+    tela: Tela = Tela()
 ): RoteiroVideo {
     require(capitulosSelecionados.isNotEmpty()) { "Selecione ao menos um capítulo para o vídeo." }
 
@@ -204,13 +204,15 @@ fun roteiroDoVideo(
         cenario = cenario,
         cenarioPadrao = "Valores aprovados",
         incluirTaxaVazia = false,
-        erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+        erroValorPrazo = "Faltam valor e prazo válidos no explicador."
     )
     if (expl.base) {
         val o = expl.dados
-        fun dec(chave: String, padrao: BigDecimal? = null): BigDecimal =
-            if (!o.has(chave)) requireNotNull(padrao) { "Falta o número \"$chave\" no explicador." }
-            else requireNotNull(o.get(chave).toString().toBigDecimalOrNull()) { "O campo \"$chave\" não é um número." }
+        fun dec(chave: String, padrao: BigDecimal? = null): BigDecimal = if (!o.has(chave)) {
+            requireNotNull(padrao) { "Falta o número \"$chave\" no explicador." }
+        } else {
+            requireNotNull(o.get(chave).toString().toBigDecimalOrNull()) { "O campo \"$chave\" não é um número." }
+        }
 
         val laudo = laudoDosNumeros(
             f.produto,
@@ -219,7 +221,7 @@ fun roteiroDoVideo(
             dec("taxa"),
             dec("reserva", BigDecimal.ZERO),
             dec("lance", BigDecimal.ZERO),
-            if (o.has("resultado")) dec("resultado") else null,
+            if (o.has("resultado")) dec("resultado") else null
         )
         require(laudo.classificacao != ClassificacaoConferencia.Inconsistencia) {
             "Exportação interrompida. " + textoLaudo(laudo)
@@ -229,8 +231,11 @@ fun roteiroDoVideo(
     val rotuloPrincipal = tela.rotulo.takeIf { expl.base && it.isNotBlank() } ?: expl.rotuloPrincipal
     val textoPrincipal = tela.resultado.takeIf { expl.base && it.isNotBlank() } ?: reais(expl.valorPrincipal)
     val memoriaLinhas = buildList {
-        val calc = if (expl.base && tela.memoria.isNotBlank()) tela.memoria
-        else listOf(expl.formula, expl.calculo).filter { it.isNotEmpty() }.joinToString("\n")
+        val calc = if (expl.base && tela.memoria.isNotBlank()) {
+            tela.memoria
+        } else {
+            listOf(expl.formula, expl.calculo).filter { it.isNotEmpty() }.joinToString("\n")
+        }
         if (calc.isNotEmpty()) addAll(quebrarTextoVideo(calc))
         addAll(quebrarTextoVideo("Fonte: ${expl.fonte}"))
         if (expl.indices.isNotEmpty()) addAll(quebrarTextoVideo("Índices: ${expl.indices}"))
@@ -245,7 +250,7 @@ fun roteiroDoVideo(
         val linhas: List<String>,
         val barras: List<Barra>,
         val transicao: TransicaoVideo,
-        val ehEncerramento: Boolean = false,
+        val ehEncerramento: Boolean = false
     )
 
     val rascunhos = mutableListOf<RascunhoCena>()
@@ -257,7 +262,7 @@ fun roteiroDoVideo(
             destaque = "$rotuloPrincipal: $textoPrincipal",
             linhas = listOf(origem) + tela.extra.takeIf { expl.base && it.isNotBlank() }?.let(::quebrarTextoVideo).orEmpty(),
             barras = emptyList(),
-            transicao = TransicaoVideo.SURGIR,
+            transicao = TransicaoVideo.SURGIR
         )
     }
     if (CapituloVideo.EXPLICACAO in capitulosSelecionados) {
@@ -268,7 +273,7 @@ fun roteiroDoVideo(
             destaque = textoPrincipal,
             linhas = quebrarTextoVideo(expl.explicacao),
             barras = emptyList(),
-            transicao = TransicaoVideo.DESLIZAR,
+            transicao = TransicaoVideo.DESLIZAR
         )
     }
     if (CapituloVideo.PREMISSAS in capitulosSelecionados) {
@@ -279,7 +284,7 @@ fun roteiroDoVideo(
             destaque = reais(expl.valor) + " · ${expl.prazo} meses",
             linhas = expl.premissas,
             barras = emptyList(),
-            transicao = TransicaoVideo.DESTAQUE,
+            transicao = TransicaoVideo.DESTAQUE
         )
     }
     if (CapituloVideo.GRAFICO in capitulosSelecionados && expl.barras.isNotEmpty()) {
@@ -290,7 +295,7 @@ fun roteiroDoVideo(
             destaque = expl.barras.firstOrNull()?.let { "${it.legenda}: ${reais(it.valor)}" }.orEmpty(),
             linhas = expl.barras.map { "${it.legenda}: ${reais(it.valor)}" },
             barras = expl.barras,
-            transicao = TransicaoVideo.DESLIZAR,
+            transicao = TransicaoVideo.DESLIZAR
         )
     }
     if (CapituloVideo.RISCOS in capitulosSelecionados) {
@@ -301,7 +306,7 @@ fun roteiroDoVideo(
             destaque = "Atenção antes de decidir",
             linhas = quebrarTextoVideo(expl.risco),
             barras = emptyList(),
-            transicao = TransicaoVideo.SURGIR,
+            transicao = TransicaoVideo.SURGIR
         )
     }
     if (CapituloVideo.MEMORIA in capitulosSelecionados) {
@@ -312,7 +317,7 @@ fun roteiroDoVideo(
             destaque = "$rotuloPrincipal: $textoPrincipal",
             linhas = memoriaLinhas,
             barras = emptyList(),
-            transicao = TransicaoVideo.DESLIZAR,
+            transicao = TransicaoVideo.DESLIZAR
         )
     }
 
@@ -327,7 +332,7 @@ fun roteiroDoVideo(
         linhas = quebrarTextoVideo(aviso, maximoCaracteresPorLinha = 34),
         barras = emptyList(),
         transicao = TransicaoVideo.SURGIR,
-        ehEncerramento = true,
+        ehEncerramento = true
     )
 
     val total = rascunhos.size
@@ -346,7 +351,7 @@ fun roteiroDoVideo(
             transicao = r.transicao,
             transicaoMs = if (r.transicao == TransicaoVideo.NENHUMA) 0L else DURACAO_TRANSICAO_MS,
             avisoRodape = aviso,
-            ehEncerramento = r.ehEncerramento,
+            ehEncerramento = r.ehEncerramento
         )
     }
 
@@ -357,7 +362,7 @@ fun roteiroDoVideo(
         cenario = expl.nomeCenario,
         cenas = cenas,
         aviso = aviso,
-        origem = origem,
+        origem = origem
     )
 }
 
@@ -377,7 +382,7 @@ fun exportarVideoLocal(
     verificadorEspaco: VerificadorEspaco = VerificadorEspacoStatFs,
     motor: MotorCodificacaoVideo = CodificadorMediaCodec,
     cancelado: () -> Boolean = { false },
-    onProgresso: (ProgressoVideo) -> Unit = {},
+    onProgresso: (ProgressoVideo) -> Unit = {}
 ): ResultadoVideo {
     if (cancelado()) return ResultadoVideo.Cancelado()
 
@@ -391,7 +396,7 @@ fun exportarVideoLocal(
     if (disponivel in 0 until necessario) {
         return ResultadoVideo.Falha(
             "Espaço insuficiente no aparelho. Necessário cerca de ${formatarMb(necessario)}, disponível ${formatarMb(disponivel)}.",
-            faltaEspaco = true,
+            faltaEspaco = true
         )
     }
 
@@ -412,8 +417,8 @@ fun exportarVideoLocal(
                     totalCenas = totalCenas,
                     tituloCena = cena.titulo,
                     quadroAtual = quadroEmCurso,
-                    totalQuadros = totalQuadros,
-                ),
+                    totalQuadros = totalQuadros
+                )
             )
         }
 
@@ -434,8 +439,8 @@ fun exportarVideoLocal(
                     totalCenas = totalCenas,
                     tituloCena = ultimaCena.titulo,
                     quadroAtual = totalQuadros,
-                    totalQuadros = totalQuadros,
-                ),
+                    totalQuadros = totalQuadros
+                )
             )
         }
         ResultadoVideo.Sucesso(destinoFinal, roteiro, destinoFinal.length())
@@ -479,7 +484,7 @@ internal sealed class SaidaEncoder {
         val indice: Int,
         val size: Int,
         val ehCodecConfig: Boolean,
-        val ehFimFluxo: Boolean,
+        val ehFimFluxo: Boolean
     ) : SaidaEncoder()
 }
 
@@ -489,7 +494,7 @@ internal interface SessaoCodificacaoVideo {
         cena: CenaVideo,
         progressoTransicao: Float,
         quadroGlobal: Int,
-        redesenhar: Boolean,
+        redesenhar: Boolean
     )
 
     fun sinalizarFimDoFluxo()
@@ -507,7 +512,7 @@ internal fun executarCicloCodificacao(
     cancelado: () -> Boolean,
     onQuadro: (cenaIndice: Int, quadroGlobal: Int) -> Unit,
     prazoDrenagemEosMs: Long = TIMEOUT_DRENAGEM_EOS_MS,
-    relogioMs: () -> Long = System::currentTimeMillis,
+    relogioMs: () -> Long = System::currentTimeMillis
 ) {
     var muxerIniciado = false
     var quadrosGravados = 0L
@@ -561,8 +566,11 @@ internal fun executarCicloCodificacao(
             val quadrosTransicao = ((cena.transicaoMs * VIDEO_FPS) / 1000L).toInt().coerceAtLeast(0)
             for (q in 0 until quadrosCena) {
                 if (cancelado()) throw CancellationException("Exportação cancelada")
-                val progressoTransicao = if (quadrosTransicao <= 0 || q >= quadrosTransicao) 1f
-                else (q + 1).toFloat() / quadrosTransicao.toFloat()
+                val progressoTransicao = if (quadrosTransicao <= 0 || q >= quadrosTransicao) {
+                    1f
+                } else {
+                    (q + 1).toFloat() / quadrosTransicao.toFloat()
+                }
                 val redesenhar = (q == 0) || (q <= quadrosTransicao)
 
                 sessao.renderizarQuadro(roteiro, cena, progressoTransicao, quadroGlobal, redesenhar)
@@ -591,7 +599,7 @@ object CodificadorMediaCodec : MotorCodificacaoVideo {
         roteiro: RoteiroVideo,
         arquivoTemporario: File,
         cancelado: () -> Boolean,
-        onQuadro: (cenaIndice: Int, quadroGlobal: Int) -> Unit,
+        onQuadro: (cenaIndice: Int, quadroGlobal: Int) -> Unit
     ) {
         val sessao = SessaoMediaCodec(arquivoTemporario)
         sessao.preparar()
@@ -599,7 +607,7 @@ object CodificadorMediaCodec : MotorCodificacaoVideo {
             roteiro = roteiro,
             sessao = sessao,
             cancelado = cancelado,
-            onQuadro = onQuadro,
+            onQuadro = onQuadro
         )
     }
 }
@@ -690,7 +698,7 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
             config,
             EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE),
-            0,
+            0
         )
         check(contexto != null && contexto != EGL14.EGL_NO_CONTEXT) { "Falha ao criar contexto OpenGL ES 2.0." }
         eglContext = contexto
@@ -700,7 +708,7 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
             config,
             inputSurface,
             intArrayOf(EGL14.EGL_NONE),
-            0,
+            0
         )
         check(janela != null && janela != EGL14.EGL_NO_SURFACE) { "Falha ao criar EGLSurface para o codificador." }
         eglSurface = janela
@@ -736,10 +744,11 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
             EGL_RECORDABLE_ANDROID, 1,
-            EGL14.EGL_NONE,
+            EGL14.EGL_NONE
         )
         if (EGL14.eglChooseConfig(display, atributosPreferidos, 0, configs, 0, 1, numConfigs, 0) &&
-            numConfigs[0] > 0 && configs[0] != null
+            numConfigs[0] > 0 &&
+            configs[0] != null
         ) {
             return configs[0]!!
         }
@@ -749,11 +758,12 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
             EGL14.EGL_BLUE_SIZE, 8,
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_NONE,
+            EGL14.EGL_NONE
         )
         check(
             EGL14.eglChooseConfig(display, atributosBasicos, 0, configs, 0, 1, numConfigs, 0) &&
-                numConfigs[0] > 0 && configs[0] != null,
+                numConfigs[0] > 0 &&
+                configs[0] != null
         ) {
             "Nenhuma configuração EGL compatível encontrada."
         }
@@ -765,7 +775,7 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
         cena: CenaVideo,
         progressoTransicao: Float,
         quadroGlobal: Int,
-        redesenhar: Boolean,
+        redesenhar: Boolean
     ) {
         val bmp = checkNotNull(bitmap)
         val cnv = checkNotNull(canvas)
@@ -816,7 +826,7 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
                 indice = status,
                 size = info.size,
                 ehCodecConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0,
-                ehFimFluxo = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0,
+                ehFimFluxo = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
             )
             else -> error("Estado inesperado do codificador: $status")
         }
@@ -896,14 +906,13 @@ private class SessaoMediaCodec(private val arquivoTemporario: File) : SessaoCodi
     }
 }
 
-private fun floatBufferDe(dados: FloatArray): FloatBuffer =
-    ByteBuffer.allocateDirect(dados.size * 4)
-        .order(ByteOrder.nativeOrder())
-        .asFloatBuffer()
-        .apply {
-            put(dados)
-            position(0)
-        }
+private fun floatBufferDe(dados: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(dados.size * 4)
+    .order(ByteOrder.nativeOrder())
+    .asFloatBuffer()
+    .apply {
+        put(dados)
+        position(0)
+    }
 
 private fun compilarShader(tipo: Int, codigo: String): Int {
     val shader = GLES20.glCreateShader(tipo)
@@ -931,7 +940,7 @@ private fun criarProgramaTextura(): Int {
             gl_Position = vec4(aPos, 0.0, 1.0);
             vTex = aTex;
         }
-        """.trimIndent(),
+        """.trimIndent()
     )
     val fs = compilarShader(
         GLES20.GL_FRAGMENT_SHADER,
@@ -942,7 +951,7 @@ private fun criarProgramaTextura(): Int {
         void main() {
             gl_FragColor = texture2D(uTex, vTex);
         }
-        """.trimIndent(),
+        """.trimIndent()
     )
     val programa = GLES20.glCreateProgram()
     check(programa != 0) { "Falha ao criar programa OpenGL." }
@@ -963,17 +972,17 @@ private fun criarProgramaTextura(): Int {
 
 /* ---------- Desenho do quadro (DESIGN.md: azul profundo, âmbar para custo/atenção, contraste AA, sem verde) ---------- */
 
-private const val COR_FUNDO = 0xFFF5F8FC.toInt()           // #F5F8FC
-private const val COR_SUPERFICIE = 0xFFFFFFFF.toInt()      // #FFFFFF
+private const val COR_FUNDO = 0xFFF5F8FC.toInt() // #F5F8FC
+private const val COR_SUPERFICIE = 0xFFFFFFFF.toInt() // #FFFFFF
 private const val COR_SUPERFICIE_AZUL = 0xFFEAF0FA.toInt() // #EAF0FA
-private const val COR_BORDA = 0xFFCBD7E8.toInt()           // #CBD7E8
-private const val COR_TINTA = 0xFF0F1F38.toInt()           // #0F1F38
-private const val COR_SUAVE = 0xFF475B78.toInt()           // #475B78
-private const val COR_PRIMARIA = 0xFF0D3B7A.toInt()        // #0D3B7A
-private const val COR_SECUNDARIA = 0xFF1954A6.toInt()      // #1954A6
-private const val COR_AMBAR = 0xFFD97706.toInt()           // #D97706
-private const val COR_AMBAR_FUNDO = 0xFFFEF3C7.toInt()     // #FEF3C7
-private const val COR_CIANO = 0xFF0EA5E9.toInt()           // #0EA5E9
+private const val COR_BORDA = 0xFFCBD7E8.toInt() // #CBD7E8
+private const val COR_TINTA = 0xFF0F1F38.toInt() // #0F1F38
+private const val COR_SUAVE = 0xFF475B78.toInt() // #475B78
+private const val COR_PRIMARIA = 0xFF0D3B7A.toInt() // #0D3B7A
+private const val COR_SECUNDARIA = 0xFF1954A6.toInt() // #1954A6
+private const val COR_AMBAR = 0xFFD97706.toInt() // #D97706
+private const val COR_AMBAR_FUNDO = 0xFFFEF3C7.toInt() // #FEF3C7
+private const val COR_CIANO = 0xFF0EA5E9.toInt() // #0EA5E9
 
 private fun desenharQuadroVideo(canvas: Canvas, roteiro: RoteiroVideo, cena: CenaVideo, progressoTransicao: Float) {
     val w = VIDEO_LARGURA.toFloat()
@@ -1075,7 +1084,11 @@ private fun desenharQuadroVideo(canvas: Canvas, roteiro: RoteiroVideo, cena: Cen
             alpha = alphaConteudo
         }
         val layoutDestaque = StaticLayout.Builder.obtain(
-            cena.destaque, 0, cena.destaque.length, paintDestaque, larguraInterna - 32,
+            cena.destaque,
+            0,
+            cena.destaque.length,
+            paintDestaque,
+            larguraInterna - 32
         ).build()
         val alturaCaixa = layoutDestaque.height + 32f
         canvas.drawRoundRect(RectF(xTexto, y, w - margem - 28f, y + alturaCaixa), 16f, 16f, paintCaixa)
@@ -1118,7 +1131,11 @@ private fun desenharQuadroVideo(canvas: Canvas, roteiro: RoteiroVideo, cena: Cen
         val textoCorpo = cena.linhas.joinToString("\n")
         if (textoCorpo.isNotEmpty()) {
             val layoutCorpo = StaticLayout.Builder.obtain(
-                textoCorpo, 0, textoCorpo.length, paintCorpo, larguraInterna,
+                textoCorpo,
+                0,
+                textoCorpo.length,
+                paintCorpo,
+                larguraInterna
             ).setLineSpacing(6f, 1f).build()
             canvas.save()
             canvas.clipRect(xTexto, y, w - margem - 28f, fundoCartao - 20f)
@@ -1136,7 +1153,11 @@ private fun desenharQuadroVideo(canvas: Canvas, roteiro: RoteiroVideo, cena: Cen
         textSize = 20f
     }
     val layoutAviso = StaticLayout.Builder.obtain(
-        cena.avisoRodape, 0, cena.avisoRodape.length, paintAviso, (w - margem * 2f).toInt(),
+        cena.avisoRodape,
+        0,
+        cena.avisoRodape.length,
+        paintAviso,
+        (w - margem * 2f).toInt()
     ).build()
     canvas.save()
     canvas.translate(margem, h - 148f)

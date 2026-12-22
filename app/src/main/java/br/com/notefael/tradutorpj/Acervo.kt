@@ -47,8 +47,11 @@ private fun indice(f: Ficha) = semAcentos(
 /** Todas as palavras do texto precisam aparecer em produto, cliente, versão ou data. Sem acento nem caixa. */
 fun buscarAcervo(fichas: List<Ficha>, filtro: FiltroAcervo, temArquivo: (Ficha) -> Boolean): ResultadoBusca {
     if (fichas.isEmpty()) return ResultadoBusca.AcervoVazio
-    val palavras = if (filtro.texto.isBlank()) emptyList()
-        else semAcentos(filtro.texto).split(REGEX_ESPACOS).filter { it.isNotEmpty() }
+    val palavras = if (filtro.texto.isBlank()) {
+        emptyList()
+    } else {
+        semAcentos(filtro.texto).split(REGEX_ESPACOS).filter { it.isNotEmpty() }
+    }
     val itens = fichas.filter { f ->
         (filtro.produto == null || f.produto == filtro.produto) &&
             (filtro.estado == EstadoAcervo.TODOS || f.aprovada == (filtro.estado == EstadoAcervo.APROVADO)) &&
@@ -67,8 +70,10 @@ fun Biblioteca.buscar(filtro: FiltroAcervo): ResultadoBusca = buscarAcervo(dao.t
 sealed class ReaberturaAcervo {
     /** HTML gravado na aprovação, byte a byte. Não passa pelo modelo atual. */
     data class Congelado(val html: String) : ReaberturaAcervo()
+
     /** Rascunho não tem arquivo: é montado a partir dos dados. */
     data class Rascunho(val html: String) : ReaberturaAcervo()
+
     /** Aprovado sem arquivo (ou ilegível). Não é regenerado em silêncio. */
     object ArquivoAusente : ReaberturaAcervo()
 }
@@ -90,9 +95,15 @@ private fun padraoDoNome(nome: String): Regex {
     val corpo = semAcentos(nome).trim().split(Regex("""\s+""")).joinToString("""(?:\s|&nbsp;)+""") { palavra ->
         palavra.map { c ->
             when (c) {
-                'a' -> "[aáàâãä]"; 'e' -> "[eéèêë]"; 'i' -> "[iíìîï]"; 'o' -> "[oóòôõö]"
-                'u' -> "[uúùûü]"; 'c' -> "[cç]"; 'n' -> "[nñ]"
-                '&' -> "(?:&amp;|&)"; '\'', '’' -> """(?:\\?['’]|&#39;)"""
+                'a' -> "[aáàâãä]"
+                'e' -> "[eéèêë]"
+                'i' -> "[iíìîï]"
+                'o' -> "[oóòôõö]"
+                'u' -> "[uúùûü]"
+                'c' -> "[cç]"
+                'n' -> "[nñ]"
+                '&' -> "(?:&amp;|&)"
+                '\'', '’' -> """(?:\\?['’]|&#39;)"""
                 else -> Regex.escape(c.toString())
             }
         }.joinToString("")
@@ -116,8 +127,11 @@ fun copiaParaCliente(origem: Ficha, novoCliente: String, agora: Long = System.cu
     require(novo.isNotEmpty() && novo.length <= 120 && novo.none { it in "<>\"\\`\n" }) { "Nome de cliente inválido" }
     val anterior = origem.cliente.trim()
     require(semAcentos(anterior) != semAcentos(novo)) { "O cliente é o mesmo" }
-    val nomes = if (anterior.isEmpty() || anterior == SEM_CLIENTE) emptyList()
-        else listOf(anterior, anterior.replace(sufixoSocial, "")).filter { it.length >= 2 }.distinct()
+    val nomes = if (anterior.isEmpty() || anterior == SEM_CLIENTE) {
+        emptyList()
+    } else {
+        listOf(anterior, anterior.replace(sufixoSocial, "")).filter { it.length >= 2 }.distinct()
+    }
     val padroes = nomes.map(::padraoDoNome)
     fun trocar(s: String) = padroes.fold(Normalizer.normalize(s, Normalizer.Form.NFC)) { t, p -> p.replace(t) { novo } }
 
@@ -139,8 +153,7 @@ fun copiaParaCliente(origem: Ficha, novoCliente: String, agora: Long = System.cu
 }
 
 /** Grava a cópia como rascunho. A origem e o arquivo dela ficam como estão. */
-fun Biblioteca.trocarCliente(origem: Ficha, novoCliente: String): CopiaLimpa =
-    copiaParaCliente(origem, novoCliente).also { dao.gravar(it.ficha) }
+fun Biblioteca.trocarCliente(origem: Ficha, novoCliente: String): CopiaLimpa = copiaParaCliente(origem, novoCliente).also { dao.gravar(it.ficha) }
 
 // ---- Textos da ficha ----
 
@@ -172,13 +185,16 @@ private fun sha256(s: String) = MessageDigest.getInstance("SHA-256").digest(s.to
 fun acervoParaJson(fichas: List<Ficha>): String {
     val itens = JSONArray()
     fichas.filter { it.aprovada }.forEach { f ->
-        itens.put(JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
-            .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo))
+        itens.put(
+            JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
+                .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo)
+        )
     }
     return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256(canonico(itens))).put("itens", itens).toString()
 }
 
 data class Conflito(val local: Ficha, val importada: Ficha)
+
 /** `posicao` começa em 1. O motivo não repete o conteúdo recusado. */
 data class Rejeitado(val posicao: Int, val motivo: String)
 data class AnaliseAcervo(val novos: List<Ficha>, val duplicadas: Int, val conflitos: List<Conflito>, val rejeitados: List<Rejeitado>)
@@ -190,9 +206,11 @@ private fun fichaImportada(o: JSONObject): Ficha {
     val id = o.optString("id").ifEmpty { UUID.randomUUID().toString() }
     val grupo = o.getString("grupo")
     require(id.matches(idSeguro) && grupo.matches(idSeguro)) { "Identificador inválido" }
-    val f = Ficha(id = id, grupo = grupo, cliente = o.getString("cliente"), produto = o.getString("produto"),
+    val f = Ficha(
+        id = id, grupo = grupo, cliente = o.getString("cliente"), produto = o.getString("produto"),
         versao = o.getInt("versao"), dados = o.getString("dados"), data = o.getLong("data"),
-        prompt = o.optInt("prompt", 1), modelo = o.optInt("modelo", 1), aprovada = false)
+        prompt = o.optInt("prompt", 1), modelo = o.optInt("modelo", 1), aprovada = false
+    )
     require(f.versao >= 1 && f.cliente.length <= 120 && f.produto.isNotBlank() && f.produto.length <= 80) { "Campo inválido" }
     if (PacoteHibrido.ler(f.dados) is PacoteHibrido.Leitura.Legado) validar(JSONObject(f.dados).let { it.optJSONObject("dados") ?: it })
     require(!fichaIlegivel(f)) { "Dados ilegíveis" }
@@ -206,7 +224,9 @@ private fun chaveDeConteudo(f: Ficha) = listOf(f.produto, f.cliente, f.versao.to
  * Falha inteira se o arquivo for ilegível, adulterado ou de versão desconhecida; item ruim vai para `rejeitados`.
  */
 fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
-    val itens = if (texto.trimStart().startsWith("[")) JSONArray(texto) else {
+    val itens = if (texto.trimStart().startsWith("[")) {
+        JSONArray(texto)
+    } else {
         val raiz = JSONObject(texto)
         require(raiz.getString("formato") == FORMATO_ACERVO && raiz.getInt("versao") == 1) { "Formato de acervo desconhecido" }
         raiz.getJSONArray("itens").also { require(sha256(canonico(it)) == raiz.getString("sha256")) { "Arquivo corrompido ou alterado" } }
@@ -224,14 +244,21 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
             rejeitados += Rejeitado(i + 1, "Registro inválido")
             null
         } ?: continue
-        if (!conhecidos.add(chaveDeConteudo(f))) { duplicadas++; continue }
+        if (!conhecidos.add(chaveDeConteudo(f))) {
+            duplicadas++
+            continue
+        }
         val doGrupo = locais.filter { it.grupo == f.grupo }
         val local = locais.find { it.id == f.id }
             ?: doGrupo.find { it.versao == f.versao && it.cliente == f.cliente && it.produto == f.produto }
-        if (local != null) { conflitos += Conflito(local, f); continue }
+        if (local != null) {
+            conflitos += Conflito(local, f)
+            continue
+        }
         // Mesmo grupo com outro cliente ou produto é outro atendimento.
-        if (doGrupo.any { it.cliente != f.cliente || it.produto != f.produto })
+        if (doGrupo.any { it.cliente != f.cliente || it.produto != f.produto }) {
             f = f.copy(grupo = gruposTrocados.getOrPut(listOf(f.grupo, f.cliente, f.produto)) { UUID.randomUUID().toString() })
+        }
         if (!idsNovos.add(f.id)) f = f.copy(id = UUID.randomUUID().toString())
         novos += f
     }

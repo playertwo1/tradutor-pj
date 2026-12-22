@@ -10,21 +10,20 @@ import org.junit.Test
 
 /** M20 · Controles ao vivo. JVM, sem WebView e sem rede. */
 class ApresentacaoTest {
-    private fun consorcio(lance: Double = 20.0, prazo: Int = 120, taxa: Double = 16.0, limite: Double? = null) =
-        JSONObject()
-            .put("produto", "Consórcio")
-            .put("cliente", "Padaria Aurora Ltda")
-            .put("valor", 200000)
-            .put("prazo", prazo)
-            .put("taxa", taxa)
-            .put("reserva", 2)
-            .put("lance", lance)
-            .put("explicacao", "Carta fictícia da Padaria Aurora")
-            .put("risco", "Pode não ser contemplado")
-            .put("fonte", "Banco Central, série ilustrativa")
-            .put("formula", "Crédito × (1 + administração + reserva) ÷ prazo")
-            .put("calculo", "200000 × 1,18 ÷ 120")
-            .apply { if (limite != null) put("limiteValor", limite) }
+    private fun consorcio(lance: Double = 20.0, prazo: Int = 120, taxa: Double = 16.0, limite: Double? = null) = JSONObject()
+        .put("produto", "Consórcio")
+        .put("cliente", "Padaria Aurora Ltda")
+        .put("valor", 200000)
+        .put("prazo", prazo)
+        .put("taxa", taxa)
+        .put("reserva", 2)
+        .put("lance", lance)
+        .put("explicacao", "Carta fictícia da Padaria Aurora")
+        .put("risco", "Pode não ser contemplado")
+        .put("fonte", "Banco Central, série ilustrativa")
+        .put("formula", "Crédito × (1 + administração + reserva) ÷ prazo")
+        .put("calculo", "200000 × 1,18 ÷ 120")
+        .apply { if (limite != null) put("limiteValor", limite) }
 
     @Test fun extremosDosSlidersFicamNoMinimoENoMaximo() {
         val origem = consorcio()
@@ -177,7 +176,7 @@ class ApresentacaoTest {
                 aprovada = true,
                 modoExportacao = modoExportacao,
                 capturado = aprovado,
-                aprovado = aprovado,
+                aprovado = aprovado
             )
             assertFalse(transicao.atualizarSessao)
             assertNull(transicao.sessaoControles)
@@ -227,7 +226,7 @@ class ApresentacaoTest {
             aprovada = true,
             modoExportacao = ModoExportacao.APROVADO,
             capturado = editado,
-            aprovado = aprovado,
+            aprovado = aprovado
         )
 
         assertTrue(transicao.atualizarSessao)
@@ -272,26 +271,35 @@ class ApresentacaoTest {
         val fichas = listOf(
             Ficha(grupo = "g1", produto = "Consórcio", cliente = "Padaria Aurora Ltda", versao = 1, dados = consorcio().toString(), aprovada = true),
             Ficha(
-                grupo = "g2", produto = "SAC × Price", cliente = "Oficina Sol Ltda", versao = 1,
+                grupo = "g2",
+                produto = "SAC × Price",
+                cliente = "Oficina Sol Ltda",
+                versao = 1,
                 dados = JSONObject().put("valor", 150000).put("prazo", 48).put("taxa", 1.65)
                     .put("explicacao", "Comparativo").put("risco", "Juros compostos").put("fonte", "BCB")
                     .put("formula", "Price e SAC").put("calculo", "150000 em 48x").toString(),
-                aprovada = true,
+                aprovada = true
             ),
             Ficha(
-                grupo = "g3", produto = "Capital de giro", cliente = "Mercado Sul Ltda", versao = 1,
+                grupo = "g3",
+                produto = "Capital de giro",
+                cliente = "Mercado Sul Ltda",
+                versao = 1,
                 dados = JSONObject().put("valor", 80000).put("prazo", 24).put("taxa", 2.1)
                     .put("explicacao", "Fluxo de caixa").put("risco", "Parcela fixa").put("fonte", "BCB")
                     .put("formula", "Price").put("calculo", "80000 em 24x").toString(),
-                aprovada = true,
+                aprovada = true
             ),
             Ficha(
-                grupo = "g4", produto = "Antecipação", cliente = "Têxtil Norte Ltda", versao = 1,
+                grupo = "g4",
+                produto = "Antecipação",
+                cliente = "Têxtil Norte Ltda",
+                versao = 1,
                 dados = JSONObject().put("valor", 50000).put("prazo", 3).put("taxa", 1.8)
                     .put("explicacao", "Recebíveis").put("risco", "Desconto linear").put("fonte", "BCB")
                     .put("formula", "v*(1-i*n)").put("calculo", "50000 em 3 meses").toString(),
-                aprovada = true,
-            ),
+                aprovada = true
+            )
         )
         for (f in fichas) {
             for (escuro in listOf(false, true)) {

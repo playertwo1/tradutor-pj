@@ -29,8 +29,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class InicioTest {
-    private fun cartao(id: String, grupo: String, produto: String, cliente: String, versao: Int, data: Long, aprovada: Boolean) =
-        CartaoInicio(id, grupo, produto, cliente, versao, data, aprovada, false)
+    private fun cartao(id: String, grupo: String, produto: String, cliente: String, versao: Int, data: Long, aprovada: Boolean) = CartaoInicio(id, grupo, produto, cliente, versao, data, aprovada, false)
 
     @Test
     fun sessaoVencidaAbreInicioSemForcarLogin() {
@@ -138,16 +137,22 @@ class InicioTest {
         assertEquals("Padaria", volta.busca)
         assertEquals(TELA_BIBLIOTECA, volta.tela)
         assertEquals("", volta.revisaoId)
-        assertEquals(TELA_INICIO, voltarSemCopia(
-            Retomada("Confira antes de gerar", "", "", "Padaria", TELA_INICIO),
-            retomarErro = false,
-            temAjuste = false,
-        ).tela)
-        assertEquals("Revisar", voltarSemCopia(
-            Retomada("Apresentar", "fav-1", "rev-3", "Padaria", TELA_BIBLIOTECA),
-            retomarErro = false,
-            temAjuste = false,
-        ).tela)
+        assertEquals(
+            TELA_INICIO,
+            voltarSemCopia(
+                Retomada("Confira antes de gerar", "", "", "Padaria", TELA_INICIO),
+                retomarErro = false,
+                temAjuste = false
+            ).tela
+        )
+        assertEquals(
+            "Revisar",
+            voltarSemCopia(
+                Retomada("Apresentar", "fav-1", "rev-3", "Padaria", TELA_BIBLIOTECA),
+                retomarErro = false,
+                temAjuste = false
+            ).tela
+        )
     }
 
     @Test
@@ -167,7 +172,7 @@ class InicioTest {
 
         val secoes = secoesInicio(
             listOf(rascunhoMenor, aprovadoMaior, rascunhoIgual, aprovadoIgual),
-            setOf("g-menor", "g-igual"),
+            setOf("g-menor", "g-igual")
         )
 
         assertTrue(secoes.rascunhos.isEmpty())
@@ -184,7 +189,7 @@ class InicioTest {
 
         val secoes = secoesInicio(
             listOf(aprovado, rascunhoNovo, rascunhoSemAprovacao),
-            setOf("g-solo"),
+            setOf("g-solo")
         )
 
         assertEquals(listOf("r-solo", "r2"), secoes.rascunhos.map { it.id })
@@ -204,7 +209,7 @@ class InicioTest {
             versao = versao,
             dados = "{}",
             data = 1_700_000_000_000L + indice * 1_000L,
-            aprovada = aprovada,
+            aprovada = aprovada
         )
     }
 
@@ -218,7 +223,7 @@ class InicioTest {
 
     private fun rodarComposicao(
         conteudo: @Composable () -> Unit,
-        acoes: suspend (avancarQuadro: suspend () -> Unit) -> Unit,
+        acoes: suspend (avancarQuadro: suspend () -> Unit) -> Unit
     ) = runBlocking {
         val relogio = BroadcastFrameClock()
         val recomposer = Recomposer(coroutineContext + relogio)
@@ -252,7 +257,7 @@ class InicioTest {
         aoAbrir: (CartaoInicio) -> Unit,
         aoAtalho: (CartaoInicio, String) -> Unit,
         aoFavorito: (CartaoInicio) -> Unit,
-        aoCompor: () -> Unit,
+        aoCompor: () -> Unit
     ) {
         // Consome os parâmetros estáveis como ListaInicio faz para validar skippability de SecoesInicio.
         if (secoes.temAlguma && corRascunho != Color.Unspecified) {
@@ -283,13 +288,28 @@ class InicioTest {
                     secoesInicio(fichas.map { cartaoDe(it) }, favs)
                 }
                 val fichasPorId = remember(lista) { lista.associateBy { it.id } }
-                val aoAbrir = remember(fichasPorId) { { item: CartaoInicio -> fichasPorId[item.id]; Unit } }
-                val aoAtalho = remember(fichasPorId) { { item: CartaoInicio, _: String -> fichasPorId[item.id]; Unit } }
+                val aoAbrir = remember(fichasPorId) {
+                    { item: CartaoInicio ->
+                        fichasPorId[item.id]
+                        Unit
+                    }
+                }
+                val aoAtalho = remember(fichasPorId) {
+                    { item: CartaoInicio, _: String ->
+                        fichasPorId[item.id]
+                        Unit
+                    }
+                }
                 val aoFavorito = remember { { _: CartaoInicio -> Unit } }
-                val contarLista = remember { { recomposicoesLista++; Unit } }
+                val contarLista = remember {
+                    {
+                        recomposicoesLista++
+                        Unit
+                    }
+                }
                 ultimasSecoes = secoes
                 EspiaoListaInicio(secoes, Color.Red, aoAbrir, aoAtalho, aoFavorito, contarLista)
-            },
+            }
         ) { avancarQuadro ->
             assertEquals(1, recomposicoesTela)
             assertEquals(1, derivacoes)
@@ -335,7 +355,7 @@ class InicioTest {
                     derivacoesAntes++
                     secoesAntes = secoesInicio(fichas.map { cartaoDe(it) }, favoritosIniciais)
                 }
-            },
+            }
         ) { avancarQuadro ->
             repeat(50) { i ->
                 pedidoAntes = "a".repeat(i + 1)
@@ -356,7 +376,7 @@ class InicioTest {
                         secoesInicio(listaAtual.map { cartaoDe(it) }, favsAtuais)
                     }
                 }
-            },
+            }
         ) { avancarQuadro ->
             repeat(50) { i ->
                 pedidoDepois = "a".repeat(i + 1)
@@ -370,7 +390,7 @@ class InicioTest {
         assertEquals(secoesAntes, secoesDepois)
         println(
             "BENCHMARK_INICIO: antes=%d derivacoes (%.2f ms) | depois=%d derivacao (%.2f ms)"
-                .format(derivacoesAntes, duracaoAntesMs, derivacoesDepois, duracaoDepoisMs),
+                .format(derivacoesAntes, duracaoAntesMs, derivacoesDepois, duracaoDepoisMs)
         )
     }
 

@@ -1,13 +1,13 @@
 package br.com.notefael.tradutorpj
 
+import java.io.IOException
+import java.math.BigDecimal
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.math.BigDecimal
-import java.time.LocalDate
 
 /** M16 · sem rede e sem dado de cliente. O transporte é falso. */
 class IndicesTest {
@@ -33,7 +33,7 @@ class IndicesTest {
         assertFalse(url.contains("cliente") || url.contains("cpf") || url.contains("cnpj") || url.contains("@"))
         assertEquals(
             setOf(432, 12, 433, 226),
-            SerieOficial.entries.map { urlUltimo(it).substringAfter("bcdata.sgs.").substringBefore("/").toInt() }.toSet(),
+            SerieOficial.entries.map { urlUltimo(it).substringAfter("bcdata.sgs.").substringBefore("/").toInt() }.toSet()
         )
     }
 
@@ -140,10 +140,13 @@ class IndicesTest {
     @Test fun indisponivelDevolveUltimoConfirmadoComAsDatasOriginais() {
         var falhar = false
         var dia = hoje
-        val cliente = ClienteSgs(TransporteSgs {
-            if (falhar) throw IOException("sem rede")
-            ponto("10/12/2026", "13.75")
-        }, hoje = { dia })
+        val cliente = ClienteSgs(
+            TransporteSgs {
+                if (falhar) throw IOException("sem rede")
+                ponto("10/12/2026", "13.75")
+            },
+            hoje = { dia }
+        )
         val primeira = (cliente.consultar(listOf(SerieOficial.SELIC)).single() as ResultadoIndice.Confirmado).leitura
         falhar = true
         dia = LocalDate.of(2026, 12, 20)
@@ -181,7 +184,7 @@ class IndicesTest {
         val premissas: List<Premissa> = listOf(
             Premissa.DadoOficial(confirmado(SerieOficial.IPCA, ponto("01/11/2026", "0.36"))),
             Premissa.EntradaGerente("prazo de 120 meses dito na conversa"),
-            Premissa.Hipotese("administração de 15% se o regulamento não vier"),
+            Premissa.Hipotese("administração de 15% se o regulamento não vier")
         )
         val rotulos = premissas.map { premissa ->
             when (premissa) {
@@ -220,11 +223,14 @@ class IndicesTest {
     @Test fun textoNaoInventaValorEIndisponibilidadeNaoLanca() {
         var falhar = false
         var dia = hoje
-        val cliente = ClienteSgs(TransporteSgs { url ->
-            assertFalse(url.contains("Oficina") || url.contains("Leste") || url.contains("@"))
-            if (falhar) throw IOException("sem rede")
-            ponto("10/12/2026", "0.050788")
-        }, hoje = { dia })
+        val cliente = ClienteSgs(
+            TransporteSgs { url ->
+                assertFalse(url.contains("Oficina") || url.contains("Leste") || url.contains("@"))
+                if (falhar) throw IOException("sem rede")
+                ponto("10/12/2026", "0.050788")
+            },
+            hoje = { dia }
+        )
         val pedido = "Antecipar recebíveis fictícios da Oficina Leste"
         val primeiro = indicesOficiais("Antecipação", pedido, cliente)
         assertTrue(primeiro.contains("0.050788"))

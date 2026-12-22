@@ -20,11 +20,9 @@ class ExcelExportTest {
         .put("taxa", taxa).put("reserva", 2).put("lance", 10).put("explicacao", "Explicação fictícia").put("risco", "Risco fictício")
         .put("fonte", "Banco Central, série 4390, 10/12/2026").put("formula", "Price").put("calculo", "cálculo fictício")
 
-    private fun cenario(nome: String, valor: Int, prazo: Int = 12, taxa: Double = 2.0) =
-        JSONObject().put("nome", nome).put("valor", valor).put("prazo", prazo).put("taxa", taxa).put("formula", "f").put("calculo", "c")
+    private fun cenario(nome: String, valor: Int, prazo: Int = 12, taxa: Double = 2.0) = JSONObject().put("nome", nome).put("valor", valor).put("prazo", prazo).put("taxa", taxa).put("formula", "f").put("calculo", "c")
 
-    private fun ficha(o: JSONObject = dados(), produto: String = "SAC × Price", aprovada: Boolean = true) =
-        Ficha(grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 2, dados = o.toString(), data = data, aprovada = aprovada)
+    private fun ficha(o: JSONObject = dados(), produto: String = "SAC × Price", aprovada: Boolean = true) = Ficha(grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 2, dados = o.toString(), data = data, aprovada = aprovada)
 
     private fun gerar(f: Ficha) = gerarExcel(f, ZoneOffset.UTC)
 
@@ -72,6 +70,7 @@ class ExcelExportTest {
         var i = 0
         fun olhar() = tokens.getOrNull(i)
         fun comer() = tokens[i++]
+
         // Devolve funções para o IF avaliar só o ramo escolhido.
         fun expressao(): () -> Double {
             fun atomo(): () -> Double {
@@ -80,7 +79,13 @@ class ExcelExportTest {
                     t == "-" -> atomo().let { a -> { -a() } }
                     t == "(" -> expressao().also { comer() }
                     t == "IF" -> {
-                        comer(); val cond = expressao(); comer(); val sim = expressao(); comer(); val nao = expressao(); comer()
+                        comer()
+                        val cond = expressao()
+                        comer()
+                        val sim = expressao()
+                        comer()
+                        val nao = expressao()
+                        comer()
                         ({ if (cond() != 0.0) sim() else nao() })
                     }
                     t.startsWith("'") -> ({ avaliar(cels, t.replace("'", ""), trocas) })
@@ -89,21 +94,40 @@ class ExcelExportTest {
             }
             fun potencia(): () -> Double {
                 var a = atomo()
-                while (olhar() == "^") { comer(); val x = a; val b = atomo(); a = { x().pow(b()) } }
+                while (olhar() == "^") {
+                    comer()
+                    val x = a
+                    val b = atomo()
+                    a = { x().pow(b()) }
+                }
                 return a
             }
             fun termo(): () -> Double {
                 var a = potencia()
                 while (olhar() == "*" || olhar() == "/") {
-                    val op = comer(); val x = a; val b = potencia()
-                    a = if (op == "*") ({ x() * b() }) else ({ val d = b(); check(d != 0.0) { "divisão por zero" }; x() / d })
+                    val op = comer()
+                    val x = a
+                    val b = potencia()
+                    a = if (op == "*") {
+                        ({ x() * b() })
+                    } else {
+                        (
+                            {
+                                val d = b()
+                                check(d != 0.0) { "divisão por zero" }
+                                x() / d
+                            }
+                            )
+                    }
                 }
                 return a
             }
             fun soma(): () -> Double {
                 var a = termo()
                 while (olhar() == "+" || olhar() == "-") {
-                    val op = comer(); val x = a; val b = termo()
+                    val op = comer()
+                    val x = a
+                    val b = termo()
                     a = if (op == "+") ({ x() + b() }) else ({ x() - b() })
                 }
                 return a
@@ -120,8 +144,12 @@ class ExcelExportTest {
     private fun conferirComKotlin(produto: String, o: JSONObject) {
         val cels = celulas(gerar(ficha(o, produto)))
         val laudo = laudoDosNumeros(
-            produto, BigDecimal(o.get("valor").toString()), o.getInt("prazo"), BigDecimal(o.get("taxa").toString()),
-            BigDecimal("2"), BigDecimal("10"),
+            produto,
+            BigDecimal(o.get("valor").toString()),
+            o.getInt("prazo"),
+            BigDecimal(o.get("taxa").toString()),
+            BigDecimal("2"),
+            BigDecimal("10")
         )
         laudo.itens.forEachIndexed { j, item ->
             val chave = "Resultados!${'B' + j}2"
@@ -153,7 +181,7 @@ class ExcelExportTest {
         val cels = celulas(bytes)
         assertEquals(
             listOf("Resumo", "Entradas", "Cenários", "Resultados", "Fórmulas", "Fontes"),
-            xml(partes(bytes).getValue("xl/workbook.xml")).todos("sheet").map { it.getAttribute("name") },
+            xml(partes(bytes).getValue("xl/workbook.xml")).todos("sheet").map { it.getAttribute("name") }
         )
         assertEquals(Lida("n", "1234.56", null, 3), cels["Entradas!B2"])
         assertEquals("n", cels.getValue("Entradas!B3").tipo)

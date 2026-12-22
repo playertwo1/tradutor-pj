@@ -32,7 +32,7 @@ suspend fun gerarArquivosCentral(
     f: Ficha,
     formato: FormatoCentral,
     ids: List<String>,
-    material: MaterialPreparado,
+    material: MaterialPreparado
 ): List<File> = withContext(Dispatchers.IO) {
     val dir = diretorioEnvios(ctx)
     when (formato) {
@@ -77,8 +77,8 @@ fun abrirFolhaArquivos(ctx: Context, arquivos: List<File>, mime: String) {
                 clipData = clip
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             },
-            "Compartilhar com o cliente",
-        ),
+            "Compartilhar com o cliente"
+        )
     )
 }
 
@@ -90,8 +90,8 @@ fun abrirFolhaTexto(ctx: Context, pedido: PedidoDeEnvio) {
                 type = MIME_TEXTO
                 putExtra(Intent.EXTRA_TEXT, pedido.texto)
             },
-            "Compartilhar com o cliente",
-        ),
+            "Compartilhar com o cliente"
+        )
     )
 }
 

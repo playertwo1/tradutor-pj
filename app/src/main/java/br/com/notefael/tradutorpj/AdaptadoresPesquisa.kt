@@ -47,7 +47,7 @@ internal fun pontosDoSgs(corpo: String): List<Pair<LocalDate, BigDecimal>> {
  */
 class BuscaSeriesSuportadas(
     private val transporte: TransporteSgs,
-    private val hoje: () -> LocalDate = { LocalDate.now() },
+    private val hoje: () -> LocalDate = { LocalDate.now() }
 ) : BuscaPublica {
     override fun buscar(consulta: String): List<AchadoBruto> {
         val periodo = periodoDaConsulta(consulta)
@@ -65,7 +65,7 @@ class BuscaSeriesSuportadas(
             titulo = "${serie.rotulo} (SGS ${serie.codigo}) · ${serie.orgao}",
             url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados",
             publicadaEm = ultimo,
-            cobertura = if (primeiro != null && ultimo != null) Intervalo(primeiro, ultimo) else null,
+            cobertura = if (primeiro != null && ultimo != null) Intervalo(primeiro, ultimo) else null
         )
     }
 }
@@ -79,7 +79,7 @@ internal fun instrucaoRevisor(copia: String): String = """
     |Cada achado tem: id (texto único), gravidade ("CRITICO", "ALTO", "MEDIO", "BAIXO" ou "INFORMATIVO"), achado, justificativa, referencia e diferenca (objeto com campo, antes e depois, ou null).
     |Cópia:
     |$copia
-    """.trimMargin()
+""".trimMargin()
 
 /** Lê a resposta do revisor. Formato errado, achado repetido ou gravidade desconhecida viram falha: nada é aproveitado. */
 internal fun respostaDoRevisor(texto: String): RespostaRevisor {
@@ -101,7 +101,7 @@ private fun achadoDoRevisor(o: JSONObject): AchadoAuditoria {
         achado = o.getString("achado"),
         justificativa = o.getString("justificativa"),
         referencia = o.getString("referencia"),
-        diferenca = diferenca?.let { Mudanca(it.getString("campo"), it.getString("antes"), it.getString("depois")) },
+        diferenca = diferenca?.let { Mudanca(it.getString("campo"), it.getString("antes"), it.getString("depois")) }
     )
 }
 
@@ -117,7 +117,7 @@ internal fun revisorPelaIa(
     },
     verificarConta: (provedor: String, token: String) -> Unit = { provedor, token ->
         if (provedor == GEM) verificarGoogle(token)
-    },
+    }
 ): Revisor = Revisor { provedor, copia ->
     val token = tokenDo(provedor)?.takeIf { it.isNotBlank() } ?: throw Falha(401)
     try {
@@ -129,5 +129,4 @@ internal fun revisorPelaIa(
 }
 
 /** Revisor ligado ao cofre desta instalação. Só lê token de sessão ativa, no momento do envio. */
-fun revisorDoCofre(cofre: Cofre): Revisor =
-    revisorPelaIa({ provedor -> cofre.sessoes.tokenParaUso(servico(provedor)) })
+fun revisorDoCofre(cofre: Cofre): Revisor = revisorPelaIa({ provedor -> cofre.sessoes.tokenParaUso(servico(provedor)) })

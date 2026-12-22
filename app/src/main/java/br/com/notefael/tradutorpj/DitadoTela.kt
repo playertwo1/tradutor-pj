@@ -15,7 +15,7 @@ enum class FimCaptura { PARAR, CANCELAR, SILENCIO, INTERRUPCAO, PAUSA }
 fun bloqueioParaGravar(
     reconhecimentoLocal: Boolean,
     ptBr: Boolean,
-    permissaoConcedida: Boolean?,
+    permissaoConcedida: Boolean?
 ): BloqueioDitado? = when {
     !reconhecimentoLocal -> BloqueioDitado.SEM_RECONHECIMENTO
     !ptBr -> BloqueioDitado.SEM_IDIOMA
@@ -61,7 +61,7 @@ data class SessaoDitado(
     val parcial: String = "",
     val conclusao: String = "",
     val edicao: String? = null,
-    val ouvindo: Boolean = false,
+    val ouvindo: Boolean = false
 ) {
     val texto: String get() = edicao ?: mesclarTranscricao(base, parcial, conclusao)
 }
@@ -118,15 +118,14 @@ data class PainelDitado(
     val taxa: String,
     val reserva: String,
     val correcoes: List<CorrecaoDitado>,
-    val ambiguidades: List<Ambiguidade>,
+    val ambiguidades: List<Ambiguidade>
 )
 
 /**
  * Produto da conferência. Só a escolha ou edição manual ([manual]) prevalece. Sem ela, vale o que o
  * [pedido] atual diz, nunca um produto inferido de um pedido anterior.
  */
-fun produtoDaConferencia(manual: String, pedido: String): String =
-    manual.ifBlank { interpretarDitado(pedido).produto.orEmpty() }
+fun produtoDaConferencia(manual: String, pedido: String): String = manual.ifBlank { interpretarDitado(pedido).produto.orEmpty() }
 
 /**
  * Ambiguidades de produto. Escolha manual resolve a pergunta do texto; sobra a divergência com ela.
@@ -136,13 +135,17 @@ fun ambiguidadesDeProduto(manual: String, pedido: String): List<Ambiguidade> {
     val d = interpretarDitado(pedido)
     val doTexto = if (manual.isBlank()) d.ambiguidades.filter { it.campo == CampoDitado.PRODUTO } else emptyList()
     val ditado = d.produto
-    val divergencia = if (manual.isNotBlank() && ditado != null && ditado != manual) listOf(
-        Ambiguidade(
-            CampoDitado.PRODUTO,
-            ditado,
-            "Produto escolhido: $manual. O pedido traz $ditado. Qual é o produto? Nada foi trocado.",
+    val divergencia = if (manual.isNotBlank() && ditado != null && ditado != manual) {
+        listOf(
+            Ambiguidade(
+                CampoDitado.PRODUTO,
+                ditado,
+                "Produto escolhido: $manual. O pedido traz $ditado. Qual é o produto? Nada foi trocado."
+            )
         )
-    ) else emptyList()
+    } else {
+        emptyList()
+    }
     return doTexto + divergencia
 }
 
@@ -158,7 +161,7 @@ fun completarComDitado(
     prazo: String,
     taxa: String,
     reserva: String,
-    pedido: String,
+    pedido: String
 ): PainelDitado {
     val d = interpretarDitado(pedido)
     return PainelDitado(
@@ -169,7 +172,7 @@ fun completarComDitado(
         reserva = reserva.ifBlank { d.reserva?.let(::decimalPt).orEmpty() },
         correcoes = d.correcoes,
         ambiguidades = ambiguidadesNaTela(d).filter { it.campo != CampoDitado.PRODUTO } +
-            ambiguidadesDeProduto(produto, pedido),
+            ambiguidadesDeProduto(produto, pedido)
     )
 }
 
@@ -180,21 +183,20 @@ fun ambiguidadesNaTela(d: PedidoDitado): List<Ambiguidade> {
         extra += Ambiguidade(
             CampoDitado.PRAZO,
             decimalPt(d.prazo) + " anos",
-            "Prazo dito em anos. Confirme o prazo em meses. Nada foi convertido.",
+            "Prazo dito em anos. Confirme o prazo em meses. Nada foi convertido."
         )
     }
     if (d.taxas.size > 1 && d.ambiguidades.none { it.campo == CampoDitado.TAXA }) {
         extra += Ambiguidade(
             CampoDitado.TAXA,
             d.taxas.joinToString(" / ") { decimalPt(it.percentual) + "%" },
-            "Qual é a taxa?",
+            "Qual é a taxa?"
         )
     }
     return d.ambiguidades + extra
 }
 
-private fun decimalPt(v: BigDecimal): String =
-    (if (v.signum() == 0) "0" else v.stripTrailingZeros().toPlainString()).replace('.', ',')
+private fun decimalPt(v: BigDecimal): String = (if (v.signum() == 0) "0" else v.stripTrailingZeros().toPlainString()).replace('.', ',')
 
 /** Taxa mensal e anual não podem sair iguais: o período vai junto. Sem período dito, fica só o percentual. */
 private fun taxaPt(t: TaxaDitada): String = decimalPt(t.percentual) + "%" + when (t.periodo) {
@@ -208,7 +210,12 @@ fun leituraDaConferencia(manual: String, pedido: String): PainelDitado {
     val lidos = camposDe(pedido)
     val reservaTexto = Regex("""reserva\D{0,15}([\d.,]+)""").find(pedido.busca())?.groupValues?.get(1)
     return completarComDitado(
-        manual, lidos.valor.orEmpty(), lidos.prazo.orEmpty(), lidos.taxa.orEmpty(), reservaTexto.orEmpty(), pedido,
+        manual,
+        lidos.valor.orEmpty(),
+        lidos.prazo.orEmpty(),
+        lidos.taxa.orEmpty(),
+        reservaTexto.orEmpty(),
+        pedido
     )
 }
 
@@ -218,7 +225,7 @@ data class CamposInferidos(
     val valor: String = "",
     val prazo: String = "",
     val taxa: String = "",
-    val reserva: String = "",
+    val reserva: String = ""
 )
 
 fun camposInferidos(painel: PainelDitado, cliente: String) = CamposInferidos(
@@ -226,7 +233,7 @@ fun camposInferidos(painel: PainelDitado, cliente: String) = CamposInferidos(
     valor = painel.valor,
     prazo = painel.prazo,
     taxa = painel.taxa,
-    reserva = painel.reserva.ifBlank { "2" },
+    reserva = painel.reserva.ifBlank { "2" }
 )
 
 /** Campos da conferência que o ditado preenche e que a pessoa pode editar à mão. */
@@ -236,8 +243,7 @@ enum class CampoConferido { CLIENTE, VALOR, PRAZO, TAXA, RESERVA }
  * Marca campo editado à mão, inclusive limpo ou igual ao que o ditado inferiu. A marca não compara valores.
  * Fica até a próxima leitura do pedido: [conferir] zera a lista.
  */
-fun marcarEditado(manuais: List<CampoConferido>, campo: CampoConferido): List<CampoConferido> =
-    if (campo in manuais) manuais else manuais + campo
+fun marcarEditado(manuais: List<CampoConferido>, campo: CampoConferido): List<CampoConferido> = if (campo in manuais) manuais else manuais + campo
 
 /**
  * Edição da transcrição. Campo marcado em [manuais] fica com o valor [mostrado], mesmo vazio ou igual ao
@@ -247,7 +253,7 @@ fun marcarEditado(manuais: List<CampoConferido>, campo: CampoConferido): List<Ca
 fun trocarInferidos(
     mostrado: CamposInferidos,
     manuais: List<CampoConferido>,
-    depois: CamposInferidos,
+    depois: CamposInferidos
 ): CamposInferidos {
     fun campo(c: CampoConferido, m: String, d: String) = if (c in manuais) m else d
     return CamposInferidos(
@@ -255,6 +261,6 @@ fun trocarInferidos(
         valor = campo(CampoConferido.VALOR, mostrado.valor, depois.valor),
         prazo = campo(CampoConferido.PRAZO, mostrado.prazo, depois.prazo),
         taxa = campo(CampoConferido.TAXA, mostrado.taxa, depois.taxa),
-        reserva = campo(CampoConferido.RESERVA, mostrado.reserva, depois.reserva),
+        reserva = campo(CampoConferido.RESERVA, mostrado.reserva, depois.reserva)
     )
 }

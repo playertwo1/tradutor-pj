@@ -15,7 +15,7 @@ class ExplicadorExportacaoTest {
         prazo: Int = 80,
         taxa: Any = 18,
         reserva: Double = 2.0,
-        lance: Double = 10.0,
+        lance: Double = 10.0
     ) = JSONObject()
         .put("valor", valor)
         .put("prazo", prazo)
@@ -32,14 +32,14 @@ class ExplicadorExportacaoTest {
     private fun ficha(
         o: JSONObject = dadosBase(),
         produto: String = "Consórcio",
-        aprovada: Boolean = true,
+        aprovada: Boolean = true
     ) = Ficha(
         grupo = "g1",
         produto = produto,
         cliente = "Padaria Exemplo",
         versao = 2,
         dados = o.toString(),
-        aprovada = aprovada,
+        aprovada = aprovada
     )
 
     @Test
@@ -48,7 +48,7 @@ class ExplicadorExportacaoTest {
             Triple("Consórcio", "Parcela estimada", "Administração total"),
             Triple("SAC × Price", "Parcela Price", "Taxa mensal"),
             Triple("Capital de giro", "Parcela estimada", "Taxa mensal"),
-            Triple("Antecipação", "Valor líquido", "Taxa mensal"),
+            Triple("Antecipação", "Valor líquido", "Taxa mensal")
         )
         for ((produto, rotuloPrincipalEsperado, rotuloTaxaEsperado) in casos) {
             val dados = dadosBase(valor = 10000.0, prazo = 10, taxa = 2, reserva = 1.0, lance = 0.0)
@@ -57,7 +57,7 @@ class ExplicadorExportacaoTest {
                 cenario = null,
                 cenarioPadrao = "valores aprovados",
                 incluirTaxaVazia = true,
-                erroValorPrazo = "Faltam valor e prazo no explicador.",
+                erroValorPrazo = "Faltam valor e prazo no explicador."
             )
             val esperado = resultadoEsperado(produto, 10000.0, 10, 2.0, 1.0)!!
             assertTrue(produto, expl.base)
@@ -79,7 +79,7 @@ class ExplicadorExportacaoTest {
             cenario = null,
             cenarioPadrao = "valores aprovados",
             incluirTaxaVazia = true,
-            erroValorPrazo = "Faltam valor e prazo no explicador.",
+            erroValorPrazo = "Faltam valor e prazo no explicador."
         )
         assertEquals("valores aprovados", paraCards.nomeCenario)
         assertEquals(
@@ -88,9 +88,9 @@ class ExplicadorExportacaoTest {
                 "Prazo: 80 meses",
                 "Administração total: %",
                 "Fundo de reserva: 2%",
-                "Lance: 10% (${reais(10000.0)})",
+                "Lance: 10% (${reais(10000.0)})"
             ),
-            paraCards.premissas,
+            paraCards.premissas
         )
 
         val paraVideo = extrairExplicador(
@@ -98,7 +98,7 @@ class ExplicadorExportacaoTest {
             cenario = null,
             cenarioPadrao = "Valores aprovados",
             incluirTaxaVazia = false,
-            erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+            erroValorPrazo = "Faltam valor e prazo válidos no explicador."
         )
         assertEquals("Valores aprovados", paraVideo.nomeCenario)
         assertEquals(
@@ -106,9 +106,9 @@ class ExplicadorExportacaoTest {
                 "Valor: " + reais(100000.0),
                 "Prazo: 80 meses",
                 "Fundo de reserva: 2%",
-                "Lance: 10% (${reais(10000.0)})",
+                "Lance: 10% (${reais(10000.0)})"
             ),
-            paraVideo.premissas,
+            paraVideo.premissas
         )
     }
 
@@ -143,7 +143,7 @@ class ExplicadorExportacaoTest {
             cenario = 1,
             cenarioPadrao = "Valores aprovados",
             incluirTaxaVazia = false,
-            erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+            erroValorPrazo = "Faltam valor e prazo válidos no explicador."
         )
 
         assertFalse(explSelecionado.base)
@@ -159,9 +159,9 @@ class ExplicadorExportacaoTest {
             listOf(
                 "Valor: " + reais(80000.0),
                 "Prazo: 48 meses",
-                "Taxa: 1.8%",
+                "Taxa: 1.8%"
             ),
-            explSelecionado.premissas,
+            explSelecionado.premissas
         )
         assertEquals(listOf("Curto", "Longo"), explSelecionado.barras.map { it.legenda })
 
@@ -170,7 +170,7 @@ class ExplicadorExportacaoTest {
             cenario = null,
             cenarioPadrao = "Valores aprovados",
             incluirTaxaVazia = false,
-            erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+            erroValorPrazo = "Faltam valor e prazo válidos no explicador."
         )
         assertEquals("Curto", explPadrao.nomeCenario)
         assertEquals(61200.0, explPadrao.valorPrincipal, 1e-6)
@@ -206,7 +206,7 @@ class ExplicadorExportacaoTest {
             cenario = 0,
             cenarioPadrao = "valores aprovados",
             incluirTaxaVazia = true,
-            erroValorPrazo = "Faltam valor e prazo no explicador.",
+            erroValorPrazo = "Faltam valor e prazo no explicador."
         )
 
         assertEquals("valores aprovados", expl.nomeCenario)
@@ -221,14 +221,14 @@ class ExplicadorExportacaoTest {
                 cenario = null,
                 cenarioPadrao = "valores aprovados",
                 incluirTaxaVazia = true,
-                erroValorPrazo = "Faltam valor e prazo no explicador.",
+                erroValorPrazo = "Faltam valor e prazo no explicador."
             )
         }
 
         val campos = listOf(
             "explicacao" to "Falta a explicação no explicador.",
             "risco" to "Falta o risco no explicador.",
-            "fonte" to "Falta a fonte no explicador.",
+            "fonte" to "Falta a fonte no explicador."
         )
         for ((campo, mensagemEsperada) in campos) {
             val ex = assertThrows(campo, IllegalArgumentException::class.java) {
@@ -237,7 +237,7 @@ class ExplicadorExportacaoTest {
                     cenario = null,
                     cenarioPadrao = "valores aprovados",
                     incluirTaxaVazia = true,
-                    erroValorPrazo = "Faltam valor e prazo no explicador.",
+                    erroValorPrazo = "Faltam valor e prazo no explicador."
                 )
             }
             assertEquals(mensagemEsperada, ex.message)
@@ -249,7 +249,7 @@ class ExplicadorExportacaoTest {
                 cenario = null,
                 cenarioPadrao = "valores aprovados",
                 incluirTaxaVazia = true,
-                erroValorPrazo = "Faltam valor e prazo no explicador.",
+                erroValorPrazo = "Faltam valor e prazo no explicador."
             )
         }
         assertEquals("Faltam valor e prazo no explicador.", erroCards.message)
@@ -260,7 +260,7 @@ class ExplicadorExportacaoTest {
                 cenario = null,
                 cenarioPadrao = "Valores aprovados",
                 incluirTaxaVazia = false,
-                erroValorPrazo = "Faltam valor e prazo válidos no explicador.",
+                erroValorPrazo = "Faltam valor e prazo válidos no explicador."
             )
         }
         assertEquals("Faltam valor e prazo válidos no explicador.", erroVideo.message)

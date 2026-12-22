@@ -40,13 +40,19 @@ class PrivacidadePontaAPontaTest {
     @get:Rule val pasta = TemporaryFolder()
     private var bib: Biblioteca? = null
 
-    @After fun fechar() { bib?.db?.close() }
+    @After fun fechar() {
+        bib?.db?.close()
+    }
 
     // O Room recusa acesso na thread principal.
     private fun <T> noFundo(acao: (Biblioteca) -> T): T {
         val b = bib ?: Biblioteca(RuntimeEnvironment.getApplication()).also { bib = it }
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        try { return executor.submit(java.util.concurrent.Callable { acao(b) }).get() } finally { executor.shutdown() }
+        try {
+            return executor.submit(java.util.concurrent.Callable { acao(b) }).get()
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private fun semProibido(onde: String, texto: String, extras: List<String> = emptyList()) {
@@ -60,12 +66,15 @@ class PrivacidadePontaAPontaTest {
         .put("fonte", "Exemplo fictício").put("formula", "v/n").put("calculo", "1000/10")
 
     private fun ficha(
-        id: String = "a", grupo: String = "g-$id", cliente: String = CLIENTE, aprovada: Boolean = true,
-        dados: JSONObject = registro(), produto: String = "Consórcio",
+        id: String = "a",
+        grupo: String = "g-$id",
+        cliente: String = CLIENTE,
+        aprovada: Boolean = true,
+        dados: JSONObject = registro(),
+        produto: String = "Consórcio"
     ) = Ficha(id, grupo, produto, cliente, 1, dados.toString(), 1_700_000_000_000, 2, 3, aprovada)
 
-    private fun visual(html: String = "<p>ok</p>", css: String = "p{}", js: String = "var a=1;", recursos: JSONObject = JSONObject()) =
-        registro().put("visual", JSONObject().put("html", html).put("css", css).put("js", js).put("recursos", recursos))
+    private fun visual(html: String = "<p>ok</p>", css: String = "p{}", js: String = "var a=1;", recursos: JSONObject = JSONObject()) = registro().put("visual", JSONObject().put("html", html).put("css", css).put("js", js).put("recursos", recursos))
 
     private fun textoDoExcel(bytes: ByteArray): String {
         val saida = StringBuilder()
@@ -84,7 +93,7 @@ class PrivacidadePontaAPontaTest {
             "excel" to textoDoExcel(gerarExcel(f)),
             "central" to material.html,
             "mensagem" to mensagemDeEnvio(material, TomMensagem.PROFISSIONAL),
-            "nome" to (nomeArquivo(f.produto, f.cliente, f.versao, true) + " " + nomeExcel(f)),
+            "nome" to (nomeArquivo(f.produto, f.cliente, f.versao, true) + " " + nomeExcel(f))
         )
     }
 
@@ -92,7 +101,10 @@ class PrivacidadePontaAPontaTest {
 
     private class EspiaoDeRede : ProxySelector() {
         val pedidos = mutableListOf<URI>()
-        override fun select(uri: URI): List<Proxy> { pedidos += uri; return listOf(Proxy.NO_PROXY) }
+        override fun select(uri: URI): List<Proxy> {
+            pedidos += uri
+            return listOf(Proxy.NO_PROXY)
+        }
         override fun connectFailed(uri: URI, sa: SocketAddress, e: java.io.IOException) = Unit
     }
 
@@ -110,7 +122,9 @@ class PrivacidadePontaAPontaTest {
             assertTrue(html.contains("default-src 'none'"))
             assertFalse(Regex("""(?i)(?:src|href|action)\s*=\s*["']?(?:https?:)?//|url\(|@import""").containsMatchIn(html))
             assertTrue(espiao.pedidos.isEmpty())
-        } finally { ProxySelector.setDefault(anterior) }
+        } finally {
+            ProxySelector.setDefault(anterior)
+        }
     }
 
     @Test fun m571_pacoteVisualTemCspSemConexao() {
@@ -138,7 +152,9 @@ class PrivacidadePontaAPontaTest {
             val cliente = leitor.webViewClient
             assertTrue(cliente.shouldOverrideUrlLoading(leitor, pedido))
             assertEquals(0, cliente.shouldInterceptRequest(leitor, pedido)!!.data.readBytes().size)
-        } finally { leitor.destroy() }
+        } finally {
+            leitor.destroy()
+        }
     }
 
     // ---- M57.2 · o que sairia: geração, reparo, índices, ajuste, troca de conta ----
@@ -150,7 +166,15 @@ class PrivacidadePontaAPontaTest {
         val enviados = mutableListOf<String>()
         val suja = JSONObject(respostaValida).put("explicacao", "Documento $CPF do $OUTRO").put("resultado", 1).toString()
         assertThrows(RascunhoBloqueado::class.java) {
-            solicitar("Consórcio fictício", "Consórcio", "t", Ia { texto, _ -> enviados += texto; suja }) { "BCB SGS 432" }
+            solicitar(
+                "Consórcio fictício",
+                "Consórcio",
+                "t",
+                Ia { texto, _ ->
+                    enviados += texto
+                    suja
+                }
+            ) { "BCB SGS 432" }
         }
         assertTrue(enviados.size > 1)
         enviados.forEach { semProibido("reparo", it, listOf(OUTRO)) }
@@ -158,7 +182,16 @@ class PrivacidadePontaAPontaTest {
 
     @Test fun m572_consultaDeIndicesSoLevaSerieEData() {
         val urls = mutableListOf<String>()
-        indicesOficiais("Consórcio", "Selic e IPCA para $CLIENTE $CPF", ClienteSgs(TransporteSgs { url -> urls += url; "[]" }))
+        indicesOficiais(
+            "Consórcio",
+            "Selic e IPCA para $CLIENTE $CPF",
+            ClienteSgs(
+                TransporteSgs { url ->
+                    urls += url
+                    "[]"
+                }
+            )
+        )
         assertTrue(urls.isNotEmpty())
         urls.forEach {
             assertTrue(it.startsWith("https://api.bcb.gov.br/"))
@@ -179,9 +212,13 @@ class PrivacidadePontaAPontaTest {
     @Test fun m572_trocaDeContaNaoCruzaSessoes() {
         val guardado = mutableMapOf<String, String>()
         val sessoes = Sessoes(object : ArmazenamentoSessao {
-            override fun guardar(nome: String, token: String) { guardado[nome] = token }
+            override fun guardar(nome: String, token: String) {
+                guardado[nome] = token
+            }
             override fun ler(nome: String) = guardado[nome]
-            override fun sair(nome: String) { guardado.remove(nome) }
+            override fun sair(nome: String) {
+                guardado.remove(nome)
+            }
         }) { 0L }
         for ((s, token) in listOf(Servico.CHATGPT to "token-gpt-1", Servico.GEMINI to "token-gemini")) {
             sessoes.concluir(s, sessoes.iniciar(s), token, 10_000L)
@@ -212,14 +249,16 @@ class PrivacidadePontaAPontaTest {
         assertFalse(acervoParaJson(listOf(r)).contains(CLIENTE))
         assertFalse(entraEmApresentacao(r.aprovada))
         assertFalse(podeExportarOuApresentar(false, "Exportar"))
-        val exportado = noFundo { b -> b.dao.gravar(r); b.exportar() }
+        val exportado = noFundo { b ->
+            b.dao.gravar(r)
+            b.exportar()
+        }
         assertFalse(exportado.contains(CLIENTE))
     }
 
     // ---- M57.4 · isolamento, temporário, revogação, restrito ----
 
-    private fun BaseConhecimento.com(sessao: SessaoConhecimento, id: String, texto: String) =
-        (cadastrar(sessao, MaterialNovo("Nota $id", "Geral", "Cadastro", texto, ), id = id) as ResultadoCadastro.Aceito).base
+    private fun BaseConhecimento.com(sessao: SessaoConhecimento, id: String, texto: String) = (cadastrar(sessao, MaterialNovo("Nota $id", "Geral", "Cadastro", texto), id = id) as ResultadoCadastro.Aceito).base
 
     @Test fun m574_conhecimentoSeparadoTemporarioERevogado() {
         val g1 = SessaoConhecimento("g1")
@@ -249,9 +288,11 @@ class PrivacidadePontaAPontaTest {
     @Test fun m574_pacotePortavelDeixaTemporarioERascunhoDeFora() {
         val local = AcervoLocal(
             listOf(
-                ficha("a", "ga"), ficha("t", "gt", OUTRO), ficha("d", "gd", INTERNO, aprovada = false),
+                ficha("a", "ga"),
+                ficha("t", "gt", OUTRO),
+                ficha("d", "gd", INTERNO, aprovada = false)
             ),
-            favoritos = setOf("ga", "gt"),
+            favoritos = setOf("ga", "gt")
         )
         val pacote = exportarPortavel(local, gruposTemporarios = setOf("gt"))
         semProibido("backup portátil", pacote.texto, listOf(OUTRO, INTERNO))

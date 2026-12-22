@@ -1,20 +1,24 @@
 package br.com.notefael.tradutorpj
 
+import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
-import javax.crypto.spec.SecretKeySpec
+import org.robolectric.RuntimeEnvironment
 
 /** Tokens e hora fictícios; renovação usa transporte simulado e Cofre com chave AES descartável. */
 @RunWith(RobolectricTestRunner::class)
 class SessoesTest {
     private class ArmazenamentoFalso : ArmazenamentoSessao {
         val valores = HashMap<String, String>()
-        override fun guardar(nome: String, token: String) { valores[nome] = token }
+        override fun guardar(nome: String, token: String) {
+            valores[nome] = token
+        }
         override fun ler(nome: String): String? = valores[nome]
-        override fun sair(nome: String) { valores.remove(nome) }
+        override fun sair(nome: String) {
+            valores.remove(nome)
+        }
     }
 
     private val armazenamento = ArmazenamentoFalso()

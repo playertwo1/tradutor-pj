@@ -12,34 +12,34 @@ class ValidacaoEHierarquiaTest {
     @Test fun chipDeProdutoPreencheQuandoVazioOuModeloInicial() {
         assertEquals(
             "Explique Consórcio para ",
-            pedidoAposEscolherProduto("", "Consórcio", ouvindo = false),
+            pedidoAposEscolherProduto("", "Consórcio", ouvindo = false)
         )
         assertEquals(
             "Explique Capital de giro para ",
-            pedidoAposEscolherProduto("   ", "Capital de giro", ouvindo = false),
+            pedidoAposEscolherProduto("   ", "Capital de giro", ouvindo = false)
         )
         assertEquals(
             "Explique SAC × Price para ",
-            pedidoAposEscolherProduto("Explique Consórcio para ", "SAC × Price", ouvindo = false),
+            pedidoAposEscolherProduto("Explique Consórcio para ", "SAC × Price", ouvindo = false)
         )
         assertEquals(
             "Explique Antecipação para ",
-            pedidoAposEscolherProduto("Explique Consórcio para", "Antecipação", ouvindo = false),
+            pedidoAposEscolherProduto("Explique Consórcio para", "Antecipação", ouvindo = false)
         )
     }
 
     @Test fun chipDeProdutoPreservaTextoDoUsuarioEDitadoAtivo() {
         assertNull(
-            pedidoAposEscolherProduto("Explique Consórcio para Padaria Central", "Capital de giro", ouvindo = false),
+            pedidoAposEscolherProduto("Explique Consórcio para Padaria Central", "Capital de giro", ouvindo = false)
         )
         assertNull(
-            pedidoAposEscolherProduto("Cliente quer comparar parcelas", "Consórcio", ouvindo = false),
+            pedidoAposEscolherProduto("Cliente quer comparar parcelas", "Consórcio", ouvindo = false)
         )
         assertNull(
-            pedidoAposEscolherProduto("", "Consórcio", ouvindo = true),
+            pedidoAposEscolherProduto("", "Consórcio", ouvindo = true)
         )
         assertNull(
-            pedidoAposEscolherProduto("Explique Consórcio para ", "Capital de giro", ouvindo = true),
+            pedidoAposEscolherProduto("Explique Consórcio para ", "Capital de giro", ouvindo = true)
         )
     }
 
@@ -48,7 +48,7 @@ class ValidacaoEHierarquiaTest {
             produto = "Consórcio",
             pedido = "Explique Consórcio de R$ 250.000 em 60 meses para Padaria Central.",
             reserva = "2,5",
-            tamanhoTotal = 240,
+            tamanhoTotal = 240
         )
         assertTrue(v.valido)
         assertNull(v.erroPedido)
@@ -62,7 +62,7 @@ class ValidacaoEHierarquiaTest {
             produto = "",
             pedido = "   ",
             reserva = "25",
-            tamanhoTotal = 100,
+            tamanhoTotal = 100
         )
         assertFalse(v.valido)
         assertNotNull(v.erroPedido)

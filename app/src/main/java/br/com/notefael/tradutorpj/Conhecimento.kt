@@ -163,15 +163,21 @@ data class BaseConhecimento(
 ) {
     fun persistencia(sessao: SessaoConhecimento): Persistencia = when {
         sessao.temporaria -> Persistencia(
-            usaMemorias = false, gravaMemorias = false, gravaMateriais = false,
+            usaMemorias = false,
+            gravaMemorias = false,
+            gravaMateriais = false,
             descricao = "Conversa temporária: não usa nem grava memórias, e materiais cadastrados aqui não são salvos."
         )
         !memoriaLigada -> Persistencia(
-            usaMemorias = false, gravaMemorias = false, gravaMateriais = true,
+            usaMemorias = false,
+            gravaMemorias = false,
+            gravaMateriais = true,
             descricao = "Memória desligada: não usa nem grava memórias. Materiais cadastrados continuam salvos."
         )
         else -> Persistencia(
-            usaMemorias = true, gravaMemorias = true, gravaMateriais = true,
+            usaMemorias = true,
+            gravaMemorias = true,
+            gravaMateriais = true,
             descricao = "Usa memórias gerais e desta conversa. Grava somente o que você confirmar."
         )
     }
@@ -185,8 +191,7 @@ data class BaseConhecimento(
     fun colecoes(sessao: SessaoConhecimento): List<String> = materiais(sessao).map { it.colecao }.distinct().sorted()
 
     /** Memórias que a conversa pode administrar, mesmo com o uso desligado. */
-    fun memorias(sessao: SessaoConhecimento): List<MemoriaLocal> =
-        memoriasGerais + memoriasPorAtendimento[sessao.atendimentoId].orEmpty()
+    fun memorias(sessao: SessaoConhecimento): List<MemoriaLocal> = memoriasGerais + memoriasPorAtendimento[sessao.atendimentoId].orEmpty()
 
     fun cadastrar(
         sessao: SessaoConhecimento,
@@ -274,10 +279,14 @@ data class BaseConhecimento(
         if (!disponiveis.containsAll(fontes)) return ResultadoMemoria.Recusada(RecusaMemoria.FONTE_INDISPONIVEL)
 
         val memoria = MemoriaLocal(id, if (geral) null else sessao.atendimentoId, texto.trim(), fontes.distinct())
-        val base = if (geral) copy(memoriasGerais = memoriasGerais + memoria) else copy(
-            memoriasPorAtendimento = memoriasPorAtendimento +
-                (sessao.atendimentoId to memoriasPorAtendimento[sessao.atendimentoId].orEmpty() + memoria)
-        )
+        val base = if (geral) {
+            copy(memoriasGerais = memoriasGerais + memoria)
+        } else {
+            copy(
+                memoriasPorAtendimento = memoriasPorAtendimento +
+                    (sessao.atendimentoId to memoriasPorAtendimento[sessao.atendimentoId].orEmpty() + memoria)
+            )
+        }
         return ResultadoMemoria.Gravada(base, memoria)
     }
 
@@ -313,7 +322,9 @@ data class BaseConhecimento(
                 }
             }
 
-        val usadas = if (!persistencia(sessao).usaMemorias) emptyList() else {
+        val usadas = if (!persistencia(sessao).usaMemorias) {
+            emptyList()
+        } else {
             // Fonte removida derruba a memória; fonte de outra conversa continua valendo.
             val ids = (global + porAtendimento.values.flatten()).map { it.id }.toSet()
             memorias(sessao).filter { ids.containsAll(it.fontes) && acertos(termos, it.texto) > 0 }
@@ -359,8 +370,12 @@ data class BaseConhecimento(
 
             fun materiais(a: JSONArray, atendimento: String?) = objetos(a).map { o ->
                 Material(
-                    o.getString("id"), atendimento, o.getString("titulo"), o.getString("colecao"),
-                    o.getString("origem"), o.getString("texto"),
+                    o.getString("id"),
+                    atendimento,
+                    o.getString("titulo"),
+                    o.getString("colecao"),
+                    o.getString("origem"),
+                    o.getString("texto"),
                     if (o.has("validade")) LocalDate.parse(o.getString("validade")) else null,
                     o.getBoolean("somenteReferencia")
                 )
@@ -369,7 +384,9 @@ data class BaseConhecimento(
             fun memorias(a: JSONArray, atendimento: String?) = objetos(a).map { o ->
                 val fontes = o.getJSONArray("fontes")
                 MemoriaLocal(
-                    o.getString("id"), atendimento, o.getString("texto"),
+                    o.getString("id"),
+                    atendimento,
+                    o.getString("texto"),
                     (0 until fontes.length()).map { fontes.getString(it) }
                 )
             }

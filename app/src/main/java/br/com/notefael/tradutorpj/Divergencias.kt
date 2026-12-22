@@ -14,7 +14,7 @@ enum class Gravidade(val tratamento: Tratamento) {
     ALTO(Tratamento.CONFIRMAR_PREMISSA),
     MEDIO(Tratamento.OFERECER_RISCO),
     BAIXO(Tratamento.SUGESTAO),
-    INFORMATIVO(Tratamento.NOTA),
+    INFORMATIVO(Tratamento.NOTA)
 }
 
 /** `diferenca.campo` é uma chave dos dados do explicador; nula quando o achado não propõe mudança. */
@@ -24,7 +24,7 @@ data class AchadoAuditoria(
     val achado: String,
     val justificativa: String,
     val referencia: String,
-    val diferenca: Mudanca? = null,
+    val diferenca: Mudanca? = null
 )
 
 private val CAMPOS_NUMERICOS = setOf("valor", "prazo", "taxa", "reserva", "lance", "resultado")
@@ -41,7 +41,7 @@ class Auditoria(
     parecer: Parecer,
     revisao: Revisao,
     private val produto: String,
-    val dadosIniciais: String,
+    val dadosIniciais: String
 ) {
     val achados: List<AchadoAuditoria> = parecer.achados.toList()
     private val situacoes = achados.associate { it.id to Situacao.PENDENTE }.toMutableMap()
@@ -99,7 +99,9 @@ class Auditoria(
     /** Em lote só sugestões (baixo e informativo). Os demais são ignorados. Devolve os ids aplicados. */
     fun aceitarEmLote(ids: Collection<String> = achados.map { it.id }): List<String> {
         val alvos = achados.filter {
-            it.id in ids && it.diferenca != null && situacoes[it.id] == Situacao.PENDENTE &&
+            it.id in ids &&
+                it.diferenca != null &&
+                situacoes[it.id] == Situacao.PENDENTE &&
                 (it.gravidade == Gravidade.BAIXO || it.gravidade == Gravidade.INFORMATIVO)
         }
         // Valida tudo antes de gravar: um item recusado não deixa o lote pela metade.
@@ -147,13 +149,13 @@ class Auditoria(
     }
 
     /** Divergências ainda sem decisão: continuam visíveis, inclusive depois de debate inconclusivo. */
-    fun divergencias(): List<AchadoAuditoria> =
-        (achados.filter { situacoes[it.id] == Situacao.PENDENTE } + bloqueios()).distinct()
+    fun divergencias(): List<AchadoAuditoria> = (achados.filter { situacoes[it.id] == Situacao.PENDENTE } + bloqueios()).distinct()
 
     /** Só informa se a cópia pode ir para a tela de aprovação. Quem aprova é o gerente. */
     fun podeSeguirParaAprovacao(conferenciaExplicita: Boolean = false): Boolean {
         val v = validacao()
-        return v.passou && bloqueios().isEmpty() &&
+        return v.passou &&
+            bloqueios().isEmpty() &&
             (v.laudo == null || podeAprovar(v.laudo.classificacao, conferenciaExplicita))
     }
 }
@@ -164,7 +166,7 @@ const val MAXIMO_RODADAS_DEBATE = 3
 fun proporDebate(
     revisaoEnviada: PropostaRevisao,
     achado: AchadoAuditoria,
-    rodadas: Int = MAXIMO_RODADAS_DEBATE,
+    rodadas: Int = MAXIMO_RODADAS_DEBATE
 ): PropostaRevisao {
     require(rodadas in 1..MAXIMO_RODADAS_DEBATE) { "Limite de rodadas inválido" }
     val dados = listOfNotNull(
@@ -172,7 +174,7 @@ fun proporDebate(
         "Achado em debate: ${achado.achado}",
         "Justificativa: ${achado.justificativa}",
         "Referência: ${achado.referencia}",
-        achado.diferenca?.let { "Diferença proposta em ${it.campo}: de ${it.antes} para ${it.depois}" },
+        achado.diferenca?.let { "Diferença proposta em ${it.campo}: de ${it.antes} para ${it.depois}" }
     ).joinToString("\n")
     return PropostaRevisao(revisaoEnviada.atendimentoId, revisaoEnviada.revisaoId, revisaoEnviada.provedor, dados, rodadas)
 }
@@ -187,7 +189,7 @@ fun debater(
     autorizacao: Autorizacao,
     revisor: Revisor,
     controle: ControleRevisao = ControleRevisao(),
-    tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS,
+    tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS
 ): Debate {
     autorizacao.consumir()
     val p = autorizacao.proposta

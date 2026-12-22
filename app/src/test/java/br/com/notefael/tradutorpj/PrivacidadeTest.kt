@@ -9,12 +9,17 @@ class PrivacidadeTest {
 
     private class Transporte(private val resposta: String) {
         var chamadas = 0
-        val ia = Ia { _, _ -> chamadas++; resposta }
-        val indices: () -> String = { chamadas++; "BCB SGS 432" }
+        val ia = Ia { _, _ ->
+            chamadas++
+            resposta
+        }
+        val indices: () -> String = {
+            chamadas++
+            "BCB SGS 432"
+        }
     }
 
-    private fun tentar(pedido: String, t: Transporte): Throwable? =
-        runCatching { solicitar(pedido, "Consórcio", "teste", t.ia, t.indices) }.exceptionOrNull()
+    private fun tentar(pedido: String, t: Transporte): Throwable? = runCatching { solicitar(pedido, "Consórcio", "teste", t.ia, t.indices) }.exceptionOrNull()
 
     private val permitidos = listOf(
         "R$ 200 mil em 120 meses",
@@ -33,7 +38,15 @@ class PrivacidadeTest {
     @Test fun documentoContaESenhaPassamSemBloqueioEChegamAoTransporte() {
         val pedido = "Consórcio R$ 200 mil em 120 meses. CPF 000.000.000-00, conta 12345-6, senha abc"
         var enviado = ""
-        solicitar(pedido, "Consórcio", "teste", Ia { texto, _ -> enviado = texto; resposta }) { "BCB SGS 432" }
+        solicitar(
+            pedido,
+            "Consórcio",
+            "teste",
+            Ia { texto, _ ->
+                enviado = texto
+                resposta
+            }
+        ) { "BCB SGS 432" }
         assertTrue(enviado.contains("CPF 000.000.000-00, conta 12345-6, senha abc"))
     }
 

@@ -7,8 +7,7 @@ class RegrasPessoaisTest {
     private val lance = "sempre avise que lance não garante contemplação"
     private val consorcio = Destino.assunto("Consórcio")
 
-    private fun comCorrecoes(vezes: Int, texto: String = lance, produto: String = "Consórcio") =
-        (1..vezes).fold(EstadoRegras()) { e, _ -> e.registrarCorrecao(texto, produto) }
+    private fun comCorrecoes(vezes: Int, texto: String = lance, produto: String = "Consórcio") = (1..vezes).fold(EstadoRegras()) { e, _ -> e.registrarCorrecao(texto, produto) }
 
     @Test fun m514_regraDeConsorcioNaoVaiParaCapitalDeGiro() {
         val estado = EstadoRegras().memorizar(lance, consorcio)
@@ -109,7 +108,9 @@ class RegrasPessoaisTest {
             "avise que a simulação não garante aprovação",
             "cite sempre a fonte e a data",
             "use frases curtas"
-        )) assertNull(texto, impedimentoDaRegra(texto))
+        )) {
+            assertNull(texto, impedimentoDaRegra(texto))
+        }
     }
 
     @Test fun limitesDeTextoEDestino() {

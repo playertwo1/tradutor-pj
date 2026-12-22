@@ -25,7 +25,7 @@ data class LinhaHistorico(
     val data: String,
     val motivo: String,
     val aprovada: Boolean,
-    val atual: Boolean,
+    val atual: Boolean
 )
 
 data class ValorAlterado(val campo: String, val antes: String, val depois: String)
@@ -35,7 +35,7 @@ data class RevisaoVista(
     val texto: String,
     val valores: List<String>,
     val atualNumero: Int,
-    val aprovada: Boolean,
+    val aprovada: Boolean
 )
 
 private val fuso = ZoneId.of("America/Sao_Paulo")
@@ -69,8 +69,7 @@ fun linhasDoHistorico(revisoes: List<Revisao>, datas: Map<String, Long>, aprovad
 }
 
 /** Só os controles e taxas. Texto e premissas ficam de fora desta comparação. */
-fun valoresAlterados(mudancas: List<Mudanca>): List<ValorAlterado> =
-    mudancas.filter { it.campo.startsWith("valor:") }.map { ValorAlterado(it.campo.removePrefix("valor:"), it.antes, it.depois) }
+fun valoresAlterados(mudancas: List<Mudanca>): List<ValorAlterado> = mudancas.filter { it.campo.startsWith("valor:") }.map { ValorAlterado(it.campo.removePrefix("valor:"), it.antes, it.depois) }
 
 /** Lê a revisão pedida e confere que a última válida do repositório não mudou. */
 fun vistaReaberta(historico: Historico, id: String): RevisaoVista {
@@ -82,7 +81,7 @@ fun vistaReaberta(historico: Historico, id: String): RevisaoVista {
         vista.conteudo.texto,
         vista.conteudo.valores.toSortedMap().map { "${it.key}: ${it.value}" },
         atual.numero,
-        historico.aprovada()?.id == vista.id,
+        historico.aprovada()?.id == vista.id
     )
 }
 
@@ -96,7 +95,7 @@ fun HistoricoPainel(
     aoFechar: () -> Unit,
     aoEscolher: (String) -> Unit,
     aoReabrir: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TituloSecao("Histórico de revisões")
@@ -112,7 +111,7 @@ fun HistoricoPainel(
                         Text(linha.motivo)
                         Text(
                             (if (linha.aprovada) "Aprovada" else "Rascunho") + if (linha.atual) " · Atual" else "",
-                            color = if (linha.aprovada) MaterialTheme.colorScheme.primary else corRascunho,
+                            color = if (linha.aprovada) MaterialTheme.colorScheme.primary else corRascunho
                         )
                         TextButton({ aoEscolher(linha.id) }, Modifier.heightIn(min = 48.dp)) {
                             Text(if (linha.id in escolhas) "Na comparação" else "Comparar")
@@ -129,7 +128,9 @@ fun HistoricoPainel(
                 diferencas.isEmpty() -> Text("Nenhum valor mudou.")
                 else -> diferencas.forEach { Text("${it.campo}: ${it.antes} → ${it.depois}") }
             }
-        } else if ((linhas?.size ?: 0) > 1) Text("Escolha duas revisões para comparar os valores.")
+        } else if ((linhas?.size ?: 0) > 1) {
+            Text("Escolha duas revisões para comparar os valores.")
+        }
         vista?.let {
             Text("Revisão ${it.numero} reaberta", fontWeight = FontWeight.Bold)
             Text(if (it.aprovada) "Aprovada" else "Rascunho", color = if (it.aprovada) MaterialTheme.colorScheme.primary else corRascunho)

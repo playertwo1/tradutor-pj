@@ -30,8 +30,7 @@ fun geracaoDoBuild(pedido: String, provedor: String, cofre: Cofre, produto: Stri
             pacote.toString()
         } else {
             // No ajuste, devolve os valores da revisão de origem que vieram no pedido.
-            fun valor(nome: String, padrao: Double) =
-                Regex("(?m)^$nome = ([0-9.E]+)$").find(pedido)?.groupValues?.get(1)?.toDouble() ?: padrao
+            fun valor(nome: String, padrao: Double) = Regex("(?m)^$nome = ([0-9.E]+)$").find(pedido)?.groupValues?.get(1)?.toDouble() ?: padrao
             val v = valor("valor", 200000.0)
             val n = valor("prazo", 120.0).toInt()
             val t = valor("taxa", 16.0)

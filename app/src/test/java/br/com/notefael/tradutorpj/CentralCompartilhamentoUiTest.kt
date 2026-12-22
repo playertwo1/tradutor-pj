@@ -93,7 +93,7 @@ class CentralCompartilhamentoUiTest {
         cliente = "Padaria Silva Exemplo",
         versao = 1,
         dados = dados().toString(),
-        aprovada = true,
+        aprovada = true
     )
 
     @Before
@@ -118,13 +118,13 @@ class CentralCompartilhamentoUiTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             Modifier
                                 .height(ALTURA_PREVIA_COMPARTILHAMENTO)
                                 .fillMaxWidth()
-                                .testTag("previa_webview"),
+                                .testTag("previa_webview")
                         ) {
                             Text("Prévia do explicador")
                         }
@@ -135,7 +135,7 @@ class CentralCompartilhamentoUiTest {
                             formatoAtual = "Cards",
                             aoPdf = {},
                             aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> },
+                            painelMp4 = { _, _ -> }
                         )
                     }
                 }
@@ -188,7 +188,7 @@ class CentralCompartilhamentoUiTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (erroCompartilhar.isNotEmpty()) {
                             Text(erroCompartilhar)
@@ -210,7 +210,7 @@ class CentralCompartilhamentoUiTest {
                                         trocarFormato("HTML")
                                     }) { Text("Compartilhar em HTML") }
                                 }
-                            },
+                            }
                         )
                     }
                 }
@@ -245,7 +245,7 @@ class CentralCompartilhamentoUiTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CentralCompartilhamento(
                             ctx = localCtx,
@@ -264,7 +264,7 @@ class CentralCompartilhamentoUiTest {
                                 }
                                 listOf(arquivoSimulado)
                             },
-                            gravarHistorico = ::acrescentarPreparacao,
+                            gravarHistorico = ::acrescentarPreparacao
                         )
                     }
                 }

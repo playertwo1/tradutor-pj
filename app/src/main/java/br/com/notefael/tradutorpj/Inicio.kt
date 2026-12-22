@@ -25,6 +25,7 @@ const val TELA_BOAS_VINDAS = "Boas-vindas"
 const val TELA_INICIO = "Início"
 const val TELA_BIBLIOTECA = "Biblioteca"
 const val TELA_COLECOES = "Coleções"
+
 /** O rótulo da navegação é Ajustes; a tela já se chama Configurações. */
 const val TELA_AJUSTES = "Configurações"
 const val CHAVE_MODO = "modo"
@@ -60,39 +61,37 @@ data class CartaoInicio(
     val versao: Int,
     val data: Long,
     val aprovada: Boolean,
-    val favorito: Boolean,
+    val favorito: Boolean
 )
 
 @Immutable
 data class SecoesInicio(
     val rascunhos: List<CartaoInicio>,
     val favoritos: List<CartaoInicio>,
-    val aprovados: List<CartaoInicio>,
+    val aprovados: List<CartaoInicio>
 ) {
     val temAlguma get() = rascunhos.isNotEmpty() || favoritos.isNotEmpty() || aprovados.isNotEmpty()
 }
 
 fun cartaoDe(f: Ficha) = CartaoInicio(f.id, f.grupo, f.produto, f.cliente, f.versao, f.data, f.aprovada, false)
 
-private fun secoesInicioDeFichas(lista: List<Ficha>, favoritos: Set<String>): SecoesInicio =
-    secoesInicio(lista.map { cartaoDe(it) }, favoritos)
+private fun secoesInicioDeFichas(lista: List<Ficha>, favoritos: Set<String>): SecoesInicio = secoesInicio(lista.map { cartaoDe(it) }, favoritos)
 
 @Composable
 internal fun lembrarSecoesInicio(
     lista: List<Ficha>,
     favoritos: Set<String>,
-    derivar: (List<Ficha>, Set<String>) -> SecoesInicio = ::secoesInicioDeFichas,
+    derivar: (List<Ficha>, Set<String>) -> SecoesInicio = ::secoesInicioDeFichas
 ): SecoesInicio = remember(lista, favoritos) { derivar(lista, favoritos) }
 
 /** Um grupo pode ter rascunho novo e aprovado antigo ao mesmo tempo. Os dois aparecem, cada um com o próprio selo. */
 fun secoesInicio(itens: List<CartaoInicio>, favoritos: Set<String>): SecoesInicio {
-    fun ultimas(filtro: (CartaoInicio) -> Boolean) =
-        itens.filter(filtro)
-            .groupBy { it.grupo }
-            .values
-            .map { grupo -> grupo.maxWith(compareBy<CartaoInicio> { it.versao }.thenBy { it.data }) }
-            .map { it.copy(favorito = it.grupo in favoritos) }
-            .sortedByDescending { it.data }
+    fun ultimas(filtro: (CartaoInicio) -> Boolean) = itens.filter(filtro)
+        .groupBy { it.grupo }
+        .values
+        .map { grupo -> grupo.maxWith(compareBy<CartaoInicio> { it.versao }.thenBy { it.data }) }
+        .map { it.copy(favorito = it.grupo in favoritos) }
+        .sortedByDescending { it.data }
     val aprovados = ultimas { it.aprovada }
     val versaoAprovada = aprovados.associate { it.grupo to it.versao }
     val rascunhos = ultimas { !it.aprovada }.filter { rascunho ->
@@ -109,8 +108,7 @@ fun secoesInicio(itens: List<CartaoInicio>, favoritos: Set<String>): SecoesInici
 }
 
 /** D7: rascunho não oferece apresentar nem compartilhar. Favorito não muda essa regra. */
-fun atalhosDeApresentacao(aprovada: Boolean): List<String> =
-    if (aprovada) listOf("Apresentar", "Compartilhar") else emptyList()
+fun atalhosDeApresentacao(aprovada: Boolean): List<String> = if (aprovada) listOf("Apresentar", "Compartilhar") else emptyList()
 
 fun destinoDoCartao(aprovada: Boolean, pedido: String): String {
     if (!aprovada) return "Revisar"
@@ -121,8 +119,7 @@ fun destinoDoCartao(aprovada: Boolean, pedido: String): String {
     }
 }
 
-fun lerFavoritos(valor: String?) =
-    valor?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+fun lerFavoritos(valor: String?) = valor?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
 
 fun gravarFavoritos(ids: Set<String>) = ids.filter { it.isNotBlank() }.sorted().joinToString("\n")
 
@@ -131,7 +128,7 @@ data class Retomada(
     val fichaId: String,
     val revisaoId: String,
     val busca: String,
-    val origem: String,
+    val origem: String
 )
 
 /**
@@ -159,13 +156,12 @@ fun voltarSemCopia(atual: Retomada, retomarErro: Boolean, temAjuste: Boolean): R
     }
     return atual.copy(
         tela = destino,
-        revisaoId = if (destino in TELAS_DE_FICHA) atual.revisaoId else "",
+        revisaoId = if (destino in TELAS_DE_FICHA) atual.revisaoId else ""
     )
 }
 
 /** Edição de um aprovado, fora da saída, vira outro rascunho. Sair não copia. */
-fun criaCopiaAoReceberSnapshot(saindo: Boolean, aprovada: Boolean, conteudoMudou: Boolean) =
-    !saindo && aprovada && conteudoMudou
+fun criaCopiaAoReceberSnapshot(saindo: Boolean, aprovada: Boolean, conteudoMudou: Boolean) = !saindo && aprovada && conteudoMudou
 
 /** A WebView pode disparar o snapshot depois do toque em voltar. Fora da ficha, isso não grava. */
 fun ignorarSnapshotDaFicha(saindo: Boolean, tela: String) = saindo || tela !in TELAS_DE_FICHA
@@ -175,7 +171,7 @@ fun PainelDoModo(
     efeito: EfeitoModo,
     pendente: String,
     aoPropor: (String) -> Unit,
-    aoConfirmar: () -> Unit,
+    aoConfirmar: () -> Unit
 ) {
     val origem = when (efeito.origem) {
         ORIGEM_AUTOMATICA -> "escolha automática"
@@ -224,7 +220,7 @@ fun BarraPrincipal(tela: String, aoEscolher: (String) -> Unit) {
                 selected = selecionada,
                 onClick = { aoEscolher(id) },
                 icon = { Icon(iconeDaAba(id, selecionada), contentDescription = null) },
-                label = { Text(rotulo) },
+                label = { Text(rotulo) }
             )
         }
     }
@@ -236,7 +232,7 @@ fun ListaInicio(
     corRascunho: Color,
     aoAbrir: (CartaoInicio) -> Unit,
     aoAtalho: (CartaoInicio, String) -> Unit,
-    aoFavorito: (CartaoInicio) -> Unit,
+    aoFavorito: (CartaoInicio) -> Unit
 ) {
     for ((titulo, itens) in listOf("Rascunhos" to secoes.rascunhos, "Favoritos" to secoes.favoritos, "Aprovados" to secoes.aprovados)) {
         if (itens.isNotEmpty()) {
@@ -253,7 +249,7 @@ fun ListaInicio(
                             Text(
                                 if (item.favorito) "Favorito · $selo" else selo,
                                 color = if (item.aprovada) MaterialTheme.colorScheme.primary else corRascunho,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Bold
                             )
                             TextButton(onClick = { aoFavorito(item) }) {
                                 Text(if (item.favorito) "Remover dos favoritos" else "Favoritar")

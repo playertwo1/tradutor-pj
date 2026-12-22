@@ -1,5 +1,8 @@
 package br.com.notefael.tradutorpj
 
+import java.net.URI
+import java.net.URLDecoder
+import java.security.SecureRandom
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,9 +15,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.URI
-import java.net.URLDecoder
-import java.security.SecureRandom
 
 class OAuthPkceTest {
 
@@ -47,10 +47,8 @@ class OAuthPkceTest {
         try {
             val servico = object : ServicoOAuth {
                 override val clientId: String = "cliente-teste"
-                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) =
-                    RespostaTokenOAuth(accessToken = "tok")
-                override suspend fun renovarToken(refreshToken: String) =
-                    RespostaTokenOAuth(accessToken = "tok2")
+                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) = RespostaTokenOAuth(accessToken = "tok")
+                override suspend fun renovarToken(refreshToken: String) = RespostaTokenOAuth(accessToken = "tok2")
             }
 
             val fluxo = FluxoPkceOAuth(
@@ -189,10 +187,8 @@ class OAuthPkceTest {
         try {
             val servico = object : ServicoOAuth {
                 override val clientId: String = "app-teste"
-                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
-                override suspend fun renovarToken(refreshToken: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun renovarToken(refreshToken: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
             }
 
             val fluxo = FluxoPkceOAuth(
@@ -230,10 +226,8 @@ class OAuthPkceTest {
         try {
             val servico = object : ServicoOAuth {
                 override val clientId: String = "app-teste"
-                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
-                override suspend fun renovarToken(refreshToken: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun renovarToken(refreshToken: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
             }
 
             var urlLogin: String? = null
@@ -327,10 +321,8 @@ class OAuthPkceTest {
         try {
             val servico = object : ServicoOAuth {
                 override val clientId: String = "app-teste"
-                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
-                override suspend fun renovarToken(refreshToken: String) =
-                    RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun trocarCodigo(codigo: String, verificador: String, redirectUri: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
+                override suspend fun renovarToken(refreshToken: String) = RespostaTokenOAuth(accessToken = "nao-deve-chamar")
             }
 
             var urlLogin: String? = null

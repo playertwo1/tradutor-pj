@@ -15,6 +15,7 @@ object PacoteHibrido {
 
     sealed class Leitura {
         data class Novo(val pacote: JSONObject) : Leitura()
+
         /** A referência é a mesma instância e mantém todos os campos legados sem reserializar. */
         data class Legado(val dados: JSONObject) : Leitura()
     }
@@ -86,13 +87,15 @@ object PacoteHibrido {
             val campo = campos.next()
             require(campo.isNotBlank() && campo.length <= 128)
             val valor = dados.get(campo)
-            require(when (valor) {
-                is Number -> valor.toDouble().isFinite()
-                is String -> valor.length <= 10000
-                is Boolean -> true
-                is JSONArray -> campo == "cenarios" && valor.length() in 1..64
-                else -> false
-            }) { "Dado inicial inválido" }
+            require(
+                when (valor) {
+                    is Number -> valor.toDouble().isFinite()
+                    is String -> valor.length <= 10000
+                    is Boolean -> true
+                    is JSONArray -> campo == "cenarios" && valor.length() in 1..64
+                    else -> false
+                }
+            ) { "Dado inicial inválido" }
         }
         val controles = array(o, "controles")
         val ids = mutableSetOf<String>()
@@ -104,7 +107,9 @@ object PacoteHibrido {
             require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]*")) && ids.add(id)) { "ID de controle duplicado ou inválido" }
             require(textoObrigatorio(c, "tipo", 32) in setOf("numero", "selecao", "booleano"))
             textoObrigatorio(c, "unidade", 32)
-            val min = numero(c, "minimo"); val max = numero(c, "maximo"); val inicial = numero(c, "valorInicial")
+            val min = numero(c, "minimo")
+            val max = numero(c, "maximo")
+            val inicial = numero(c, "valorInicial")
             require(min <= inicial && inicial <= max && max - min <= 1e12) { "Intervalo do controle inválido" }
             val refs = array(c, "resultadoIds")
             require(refs.length() in 1..32)
@@ -119,7 +124,9 @@ object PacoteHibrido {
             exigirChaves(r, setOf("id", "unidade", "valorInicial", "formula"))
             val id = textoObrigatorio(r, "id", 64)
             require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]*")) && id !in ids && idsResultado.add(id)) { "ID de resultado duplicado ou inválido" }
-            textoObrigatorio(r, "unidade", 32); numero(r, "valorInicial"); textoObrigatorio(r, "formula", 500)
+            textoObrigatorio(r, "unidade", 32)
+            numero(r, "valorInicial")
+            textoObrigatorio(r, "formula", 500)
         }
         for (i in 0 until controles.length()) {
             val refs = controles.getJSONObject(i).getJSONArray("resultadoIds")
@@ -130,7 +137,9 @@ object PacoteHibrido {
         for (i in 0 until fontes.length()) {
             val f = fontes.getJSONObject(i)
             exigirChaves(f, setOf("orgao", "referencia", "data"))
-            textoObrigatorio(f, "orgao", 160); textoObrigatorio(f, "referencia", 500); textoObrigatorio(f, "data", 32)
+            textoObrigatorio(f, "orgao", 160)
+            textoObrigatorio(f, "referencia", 500)
+            textoObrigatorio(f, "data", 32)
         }
         val limites = objeto(o, "limites")
         exigirChaves(limites, setOf("maximoExecucoes", "timeoutMs"))
@@ -143,8 +152,10 @@ object PacoteHibrido {
         require(!refsExternas.containsMatchIn(html)) { "HTML referencia recurso externo" }
         require(!refsExternas.containsMatchIn(css)) { "CSS referencia recurso externo" }
         val refsLocais = Regex("resource://([A-Za-z][A-Za-z0-9._-]{0,63})")
-        for (texto in listOf(html, css)) for (ref in refsLocais.findAll(texto)) {
-            require(ref.groupValues[1] in idsRecursos) { "Recurso local referenciado não existe" }
+        for (texto in listOf(html, css)) {
+            for (ref in refsLocais.findAll(texto)) {
+                require(ref.groupValues[1] in idsRecursos) { "Recurso local referenciado não existe" }
+            }
         }
     }
 
@@ -156,19 +167,30 @@ object PacoteHibrido {
     }
 
     private fun exigirChaves(o: JSONObject, esperadas: Set<String>) {
-        val atuais = mutableSetOf<String>(); val it = o.keys(); while (it.hasNext()) atuais.add(it.next())
+        val atuais = mutableSetOf<String>()
+        val it = o.keys()
+        while (it.hasNext()) atuais.add(it.next())
         require(atuais == esperadas) { "Campos ausentes ou desconhecidos" }
     }
-    private fun objeto(o: JSONObject, k: String) = o.get(k).let { require(it is JSONObject); it }
-    private fun array(o: JSONObject, k: String) = o.get(k).let { require(it is JSONArray); it }
+    private fun objeto(o: JSONObject, k: String) = o.get(k).let {
+        require(it is JSONObject)
+        it
+    }
+    private fun array(o: JSONObject, k: String) = o.get(k).let {
+        require(it is JSONArray)
+        it
+    }
     private fun textoObrigatorio(o: JSONObject, k: String, max: Int = 512): String = o.get(k).let {
-        require(it is String && it.isNotBlank() && it.length <= max) { "Campo textual inválido: $k" }; it
+        require(it is String && it.isNotBlank() && it.length <= max) { "Campo textual inválido: $k" }
+        it
     }
     private fun numero(o: JSONObject, k: String): Double = o.get(k).let {
-        require(it is Number && it.toDouble().isFinite()) { "Campo numérico inválido: $k" }; it.toDouble()
+        require(it is Number && it.toDouble().isFinite()) { "Campo numérico inválido: $k" }
+        it.toDouble()
     }
     private fun inteiro(o: JSONObject, k: String): Int = o.get(k).let {
-        require(it is Number && it.toDouble().isFinite() && it.toDouble() % 1.0 == 0.0) { "Campo inteiro inválido: $k" }; it.toInt()
+        require(it is Number && it.toDouble().isFinite() && it.toDouble() % 1.0 == 0.0) { "Campo inteiro inválido: $k" }
+        it.toInt()
     }
     private fun exigirTamanho(s: String, max: Int, nome: String) = require(s.length <= max) { "$nome excede o limite" }
 }

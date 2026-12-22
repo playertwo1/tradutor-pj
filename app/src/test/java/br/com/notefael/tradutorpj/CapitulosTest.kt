@@ -116,9 +116,9 @@ class CapitulosTest {
             listOf(controle),
             listOf(
                 Derivado.deFormula("a", "A", UnidadeCapitulo.REAL, "1 / v", "fictício"),
-                Derivado.deFormula("b", "B", UnidadeCapitulo.REAL, "a + 1", "fictício"),
+                Derivado.deFormula("b", "B", UnidadeCapitulo.REAL, "a + 1", "fictício")
             ),
-            listOf(Capitulo("c", "C", "Total {{b}}")),
+            listOf(Capitulo("c", "C", "Total {{b}}"))
         )
         val leitura = m.inicial().leitura
         assertNull(leitura.valores.getValue("b").valor)

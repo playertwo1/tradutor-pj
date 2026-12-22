@@ -35,7 +35,7 @@ fun ModelosTela(
     criarCopia: suspend (EscolhaReuso, Ficha, String) -> ResultadoReuso,
     aoCriarDoZero: () -> Unit,
     aoCriarRascunho: (Ficha) -> Unit,
-    aoAbrirRascunho: (Ficha) -> Unit,
+    aoAbrirRascunho: (Ficha) -> Unit
 ) {
     var aberto by remember { mutableStateOf(false) }
     var memoria by remember { mutableStateOf<Boolean?>(null) }
@@ -48,12 +48,14 @@ fun ModelosTela(
 
     // Falha ao ler a preferência conta como memória desligada: na dúvida, nada de outro atendimento.
     LaunchedEffect(aberto) {
-        if (aberto) memoria = try {
-            carregarMemoriaLigada()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
+        if (aberto) {
+            memoria = try {
+                carregarMemoriaLigada()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
         }
     }
 
@@ -63,7 +65,7 @@ fun ModelosTela(
             if (!aberto) {
                 Text(
                     "Reaproveite a estrutura de um explicador aprovado sem levar valores, cliente nem notas. A cópia nasce rascunho.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall
                 )
                 TextButton({ aberto = true }) { Text("Ver modelos") }
                 return@Column
@@ -75,9 +77,18 @@ fun ModelosTela(
             } else if (produtos.isEmpty()) {
                 Text("Ainda não há explicador aprovado para servir de base.", style = MaterialTheme.typography.bodySmall)
             } else {
-                Escolha(produtos, produto) { produto = it; resumo = null }
-                Campo("Campos que o novo precisa (opcional, separe por vírgula)", campos) { campos = it; resumo = null }
-                Campo("Cliente do novo explicador (opcional)", cliente) { cliente = it; resumo = null }
+                Escolha(produtos, produto) {
+                    produto = it
+                    resumo = null
+                }
+                Campo("Campos que o novo precisa (opcional, separe por vírgula)", campos) {
+                    campos = it
+                    resumo = null
+                }
+                Campo("Cliente do novo explicador (opcional)", cliente) {
+                    cliente = it
+                    resumo = null
+                }
                 val painel = painelDeModelos(fichas, produto, campos, lerMemoria)
                 painel.aviso?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 painel.sugestoes.forEach { s ->
@@ -90,26 +101,28 @@ fun ModelosTela(
                             }
                             Text(
                                 rotuloOrigem,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Bold
                             )
                             Text("Por que esta estrutura", style = MaterialTheme.typography.labelMedium)
                             s.porques.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                             listOf(EscolhaReuso.REUTILIZAR, EscolhaReuso.ADAPTAR).forEach { e ->
                                 Text(e.explicacao, style = MaterialTheme.typography.bodySmall)
                                 TextButton({
-                                    if (!ocupado) scope.launch {
-                                        ocupado = true
-                                        val r = try {
-                                            criarCopia(e, s.origem, cliente)
-                                        } catch (x: CancellationException) {
-                                            throw x
-                                        } catch (x: Exception) {
-                                            ResultadoReuso.Recusado("Não foi possível gravar a cópia. Nada foi alterado.")
-                                        } finally {
-                                            ocupado = false
+                                    if (!ocupado) {
+                                        scope.launch {
+                                            ocupado = true
+                                            val r = try {
+                                                criarCopia(e, s.origem, cliente)
+                                            } catch (x: CancellationException) {
+                                                throw x
+                                            } catch (x: Exception) {
+                                                ResultadoReuso.Recusado("Não foi possível gravar a cópia. Nada foi alterado.")
+                                            } finally {
+                                                ocupado = false
+                                            }
+                                            if (r is ResultadoReuso.Criado) aoCriarRascunho(r.ficha)
+                                            resumo = resumoDoReuso(r)
                                         }
-                                        if (r is ResultadoReuso.Criado) aoCriarRascunho(r.ficha)
-                                        resumo = resumoDoReuso(r)
                                     }
                                 }) { Text(e.rotulo) }
                             }
@@ -129,7 +142,7 @@ fun ModelosTela(
                                 r.rascunho != null -> corRascunho
                                 else -> MaterialTheme.colorScheme.primary
                             },
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Bold
                         )
                         if (r.rascunho != null) Text(r.titulo, fontWeight = FontWeight.Bold)
                         r.linhas.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
@@ -137,7 +150,10 @@ fun ModelosTela(
                     }
                 }
             }
-            TextButton({ aberto = false; resumo = null }) { Text("Fechar modelos") }
+            TextButton({
+                aberto = false
+                resumo = null
+            }) { Text("Fechar modelos") }
         }
     }
 }

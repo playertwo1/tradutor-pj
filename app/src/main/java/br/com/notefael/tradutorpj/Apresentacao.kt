@@ -18,7 +18,7 @@ data class ChromeApresentacao(
     val notas: Boolean,
     val laudo: Boolean,
     val historico: Boolean,
-    val edicao: Boolean,
+    val edicao: Boolean
 )
 
 data class LimiteControle(val min: Double, val max: Double)
@@ -28,26 +28,24 @@ data class QuadroAoVivo(val grafico: String, val totais: String, val memoria: St
 data class TransicaoSnapshot(
     val atualizarSessao: Boolean,
     val sessaoControles: String?,
-    val modoExportacao: ModoExportacao,
+    val modoExportacao: ModoExportacao
 )
 
 private val CHAVES_SLIDER = listOf("valor", "prazo", "taxa", "reserva", "lance")
 private val CHAVES_CENARIO = listOf("valor", "prazo", "taxa", "formula", "calculo")
 
 /** Tela cheia só na rota Apresentar com versão aprovada (D7). */
-fun barrasDaTela(tela: String, aprovada: Boolean): BarrasSistema =
-    if (tela == "Apresentar" && aprovada) BarrasSistema.IMERSIVA else BarrasSistema.VISIVEL
+fun barrasDaTela(tela: String, aprovada: Boolean): BarrasSistema = if (tela == "Apresentar" && aprovada) BarrasSistema.IMERSIVA else BarrasSistema.VISIVEL
 
 /** Voltar devolve as barras do sistema. */
 fun barrasAposVoltar(): BarrasSistema = BarrasSistema.VISIVEL
 
 /** Na apresentação, fechar fica e o resto interno sai. Compartilhar só se estiver aprovado. */
-fun chromeDaApresentacao(tela: String, aprovada: Boolean): ChromeApresentacao =
-    if (tela == "Apresentar") {
-        ChromeApresentacao(fechar = true, compartilhar = aprovada, notas = false, laudo = false, historico = false, edicao = false)
-    } else {
-        ChromeApresentacao(fechar = false, compartilhar = aprovada, notas = true, laudo = true, historico = true, edicao = true)
-    }
+fun chromeDaApresentacao(tela: String, aprovada: Boolean): ChromeApresentacao = if (tela == "Apresentar") {
+    ChromeApresentacao(fechar = true, compartilhar = aprovada, notas = false, laudo = false, historico = false, edicao = false)
+} else {
+    ChromeApresentacao(fechar = false, compartilhar = aprovada, notas = true, laudo = true, historico = true, edicao = true)
+}
 
 /** Rascunho não entra em apresentação (D7). */
 fun entraEmApresentacao(aprovada: Boolean): Boolean = aprovada
@@ -162,14 +160,14 @@ fun avaliarSnapshotAoVivo(
     aprovada: Boolean,
     modoExportacao: ModoExportacao,
     capturado: String,
-    aprovado: String,
+    aprovado: String
 ): TransicaoSnapshot {
     val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && aprovada
     if (!aoVivo) {
         return TransicaoSnapshot(
             atualizarSessao = false,
             sessaoControles = null,
-            modoExportacao = modoExportacao,
+            modoExportacao = modoExportacao
         )
     }
     val gravada = versaoGravada(aprovado)
@@ -177,7 +175,7 @@ fun avaliarSnapshotAoVivo(
         ?: return TransicaoSnapshot(
             atualizarSessao = false,
             sessaoControles = null,
-            modoExportacao = modoExportacao,
+            modoExportacao = modoExportacao
         )
     val igualAoAprovado = webViewJsonEquivalente(explorado, gravada)
     if (tela == "Compartilhar com o cliente" && modoExportacao == ModoExportacao.APROVADO) {
@@ -185,13 +183,13 @@ fun avaliarSnapshotAoVivo(
             return TransicaoSnapshot(
                 atualizarSessao = false,
                 sessaoControles = null,
-                modoExportacao = ModoExportacao.APROVADO,
+                modoExportacao = ModoExportacao.APROVADO
             )
         }
         return TransicaoSnapshot(
             atualizarSessao = true,
             sessaoControles = conservarControles(explorado, PassoApresentacao.ABRIR_PREVIA),
-            modoExportacao = ModoExportacao.EXPLORACAO,
+            modoExportacao = ModoExportacao.EXPLORACAO
         )
     }
     val passo = if (tela == "Apresentar") PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA
@@ -199,7 +197,7 @@ fun avaliarSnapshotAoVivo(
     return TransicaoSnapshot(
         atualizarSessao = true,
         sessaoControles = conservarControles(explorado, passo),
-        modoExportacao = proximoModo,
+        modoExportacao = proximoModo
     )
 }
 

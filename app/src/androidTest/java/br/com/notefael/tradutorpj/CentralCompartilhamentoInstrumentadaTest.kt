@@ -72,7 +72,7 @@ class CentralCompartilhamentoInstrumentadaTest {
         cliente = "Padaria Silva Exemplo",
         versao = 1,
         dados = dados().toString(),
-        aprovada = true,
+        aprovada = true
     )
 
     @Before
@@ -97,13 +97,13 @@ class CentralCompartilhamentoInstrumentadaTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             Modifier
                                 .height(ALTURA_PREVIA_COMPARTILHAMENTO)
                                 .fillMaxWidth()
-                                .testTag("previa_webview_inst"),
+                                .testTag("previa_webview_inst")
                         ) {
                             Text("Prévia do explicador")
                         }
@@ -113,7 +113,7 @@ class CentralCompartilhamentoInstrumentadaTest {
                             formatoAtual = "Cards",
                             aoPdf = {},
                             aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> },
+                            painelMp4 = { _, _ -> }
                         )
                     }
                 }
@@ -152,7 +152,7 @@ class CentralCompartilhamentoInstrumentadaTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CentralCompartilhamento(
                             ctx = localCtx,
@@ -165,7 +165,7 @@ class CentralCompartilhamentoInstrumentadaTest {
                                     TextButton(onClick = { trocarFormato("PDF") }) { Text("Compartilhar em PDF") }
                                     TextButton(onClick = { trocarFormato("HTML") }) { Text("Compartilhar em HTML") }
                                 }
-                            },
+                            }
                         )
                     }
                 }
@@ -197,7 +197,7 @@ class CentralCompartilhamentoInstrumentadaTest {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CentralCompartilhamento(
                             ctx = localCtx,
@@ -212,7 +212,7 @@ class CentralCompartilhamentoInstrumentadaTest {
                                 if (n == 1) liberar.await()
                                 listOf(arquivo)
                             },
-                            gravarHistorico = ::acrescentarPreparacao,
+                            gravarHistorico = ::acrescentarPreparacao
                         )
                     }
                 }

@@ -16,7 +16,7 @@ class RevisarEstadoTest {
             taxaPercentual = BigDecimal("16"),
             reservaPercentual = BigDecimal("2"),
             resultado = BigDecimal("1966.67"),
-            temProvaIndependente = true,
+            temProvaIndependente = true
         )
         ClassificacaoConferencia.RevisaoNecessaria -> laudoDosNumeros(
             produto = "Consórcio",
@@ -25,7 +25,7 @@ class RevisarEstadoTest {
             taxaPercentual = BigDecimal("16"),
             reservaPercentual = BigDecimal("2"),
             resultado = BigDecimal("1966.67"),
-            temProvaIndependente = false,
+            temProvaIndependente = false
         )
         ClassificacaoConferencia.Inconsistencia -> laudoDosNumeros(
             produto = "Consórcio",
@@ -34,7 +34,7 @@ class RevisarEstadoTest {
             taxaPercentual = BigDecimal("16"),
             reservaPercentual = BigDecimal("2"),
             resultado = BigDecimal("1.00"),
-            temProvaIndependente = true,
+            temProvaIndependente = true
         )
     }.also { assertEquals(classificacao, it.classificacao) }
 
@@ -52,41 +52,41 @@ class RevisarEstadoTest {
         // Rascunho verificado ou sem laudo -> Aprovar e salvar
         assertEquals(
             GrupoAcaoRevisar.AprovarRascunho,
-            grupoAcaoRevisar(aprovada = false, laudo = null, conferenciaExplicita = false, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = null, conferenciaExplicita = false, podeCompartilhar = false)
         )
         assertEquals(
             GrupoAcaoRevisar.AprovarRascunho,
-            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Verificado), conferenciaExplicita = false, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Verificado), conferenciaExplicita = false, podeCompartilhar = false)
         )
 
         // Rascunho com Revisão necessária exige Conferi esta revisão antes de Aprovar e salvar
         assertEquals(
             GrupoAcaoRevisar.ConferirAntesDeAprovar,
-            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.RevisaoNecessaria), conferenciaExplicita = false, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.RevisaoNecessaria), conferenciaExplicita = false, podeCompartilhar = false)
         )
         assertEquals(
             GrupoAcaoRevisar.AprovarRascunho,
-            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.RevisaoNecessaria), conferenciaExplicita = true, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.RevisaoNecessaria), conferenciaExplicita = true, podeCompartilhar = false)
         )
 
         // H2: Inconsistência bloqueia aprovação mesmo se conferenciaExplicita for true
         assertEquals(
             GrupoAcaoRevisar.BloqueadoPorInconsistencia,
-            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = false, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = false, podeCompartilhar = false)
         )
         assertEquals(
             GrupoAcaoRevisar.BloqueadoPorInconsistencia,
-            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = true, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = false, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = true, podeCompartilhar = false)
         )
 
         // Aprovado exibe Apresentar e Compartilhar conforme permissão (D7)
         assertEquals(
             GrupoAcaoRevisar.Aprovado(podeCompartilhar = true),
-            grupoAcaoRevisar(aprovada = true, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = false, podeCompartilhar = true),
+            grupoAcaoRevisar(aprovada = true, laudo = laudo(ClassificacaoConferencia.Inconsistencia), conferenciaExplicita = false, podeCompartilhar = true)
         )
         assertEquals(
             GrupoAcaoRevisar.Aprovado(podeCompartilhar = false),
-            grupoAcaoRevisar(aprovada = true, laudo = null, conferenciaExplicita = false, podeCompartilhar = false),
+            grupoAcaoRevisar(aprovada = true, laudo = null, conferenciaExplicita = false, podeCompartilhar = false)
         )
     }
 

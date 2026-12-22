@@ -10,14 +10,16 @@ class RespostasTest {
 
     @Test fun chatExigeEncerramentoMesmoComJsonValido() {
         assertEquals("{}", lerChat(parcial + "\n" + fim + "\ndata: [DONE]"))
-        for (fimInvalido in listOf("", "data: [DONE]", """data: {"type":"response.failed"}""", fim + "\n" + parcial))
+        for (fimInvalido in listOf("", "data: [DONE]", """data: {"type":"response.failed"}""", fim + "\n" + parcial)) {
             assertThrows(IllegalArgumentException::class.java) { lerChat(parcial + "\n" + fimInvalido) }
+        }
     }
 
     @Test fun geminiJuntaPartesVisiveisERecusaInterrupcao() {
         assertEquals("{}", lerGemini(gemini))
-        for (motivo in listOf("MAX_TOKENS", "SAFETY", "OTHER"))
+        for (motivo in listOf("MAX_TOKENS", "SAFETY", "OTHER")) {
             assertThrows(IllegalArgumentException::class.java) { lerGemini(gemini.replace("STOP", motivo)) }
+        }
     }
 
     // M06.2/M06.3: resposta parcial, recusada ou terminada sem sucesso nunca vira texto liberado.
@@ -27,8 +29,9 @@ class RespostasTest {
         val incompleto = parcial + "\n" + """data: {"type":"response.completed","response":{"status":"incomplete"}}"""
         val recusa = parcial + "\n" + """data: {"type":"response.refusal.delta","delta":"nao"}"""
         val erro = parcial + "\n" + """data: {"type":"error"}"""
-        for (caso in listOf(semFim, doneAntesDoFim, incompleto, recusa, erro, ""))
+        for (caso in listOf(semFim, doneAntesDoFim, incompleto, recusa, erro, "")) {
             assertThrows(RespostaIncompleta::class.java) { lerChat(caso) }
+        }
     }
 
     @Test fun chatSemTextoNaoEhRespostaValida() {
@@ -73,8 +76,9 @@ class RespostasTest {
         assertEquals(Acao.DESATIVAR_PROVEDOR, acaoPara(MotivoFalha.RECUSADA))
         assertEquals(Acao.CONFIGURAR, acaoPara(MotivoFalha.CONFIGURACAO))
         assertEquals(Acao.LOGIN_NOVAMENTE, acaoPara(MotivoFalha.CREDENCIAL))
-        for (m in listOf(MotivoFalha.CONEXAO, MotivoFalha.INCOMPLETA, MotivoFalha.OUTRO))
+        for (m in listOf(MotivoFalha.CONEXAO, MotivoFalha.INCOMPLETA, MotivoFalha.OUTRO)) {
             assertEquals(Acao.MOSTRAR_ERRO, acaoPara(m))
+        }
         // Toda ação é decidida pelo usuário: o enum não tem envio automático a outro provedor.
         assertFalse(Acao.entries.any { it.name.contains("ENVIAR") || it.name.contains("AUTO") })
     }
@@ -83,8 +87,9 @@ class RespostasTest {
     @Test fun repeticaoAutomaticaSoSemRespostaRecebida() {
         assertTrue(podeRepetir(MotivoFalha.CONEXAO, recebeuResposta = false))
         assertFalse(podeRepetir(MotivoFalha.CONEXAO, recebeuResposta = true))
-        for (m in MotivoFalha.entries.filter { it != MotivoFalha.CONEXAO })
+        for (m in MotivoFalha.entries.filter { it != MotivoFalha.CONEXAO }) {
             assertFalse("$m", podeRepetir(m, recebeuResposta = false))
+        }
     }
 
     @Test fun retornoDoLoginDistingueRecusaDeFalta() {

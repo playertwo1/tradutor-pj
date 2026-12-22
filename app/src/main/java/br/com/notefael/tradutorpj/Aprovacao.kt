@@ -64,7 +64,7 @@ fun rascunhoDaAlteracao(origem: Ficha, dadosCapturados: String, agora: Long, nov
         versao = origem.versao + 1,
         dados = comVisualPreservado(origem.dados, dadosCapturados),
         data = agora,
-        aprovada = false,
+        aprovada = false
     )
 }
 
@@ -101,7 +101,7 @@ fun executarAprovacao(
     gravarRoom: (Ficha) -> Unit,
     promover: () -> Unit,
     apagarTemp: () -> Unit,
-    reverterRoom: () -> Unit,
+    reverterRoom: () -> Unit
 ): ResultadoAprovacao {
     if (!ficha.aprovada || html.isBlank()) return ResultadoAprovacao.Falhou("rascunho")
     if (!validarEstudoCasoParaAprovacao(ficha).aprovado) return ResultadoAprovacao.Falhou("estudo-caso")
@@ -151,15 +151,18 @@ data class PainelRevisao(
     val comparacao: String,
     val memoria: String,
     val fontes: String,
-    val riscos: String,
+    val riscos: String
 )
 
 /** Textos da tela Revisar. A linha ativa e a comparação vêm do histórico; memória, fontes e riscos vêm do registro. */
 fun painelDaRevisao(dados: String, linhas: List<LinhaHistorico>, diferencas: List<ValorAlterado>): PainelRevisao {
     val o = registroVisivel(dados)
     val ativaLinha = linhas.lastOrNull { it.atual } ?: linhas.maxByOrNull { it.numero }
-    val ativa = if (ativaLinha == null) "Sem revisão registrada."
-    else "Revisão ${ativaLinha.numero} · ${ativaLinha.data} · ${ativaLinha.motivo}" + if (ativaLinha.aprovada) " · Aprovada" else " · Rascunho"
+    val ativa = if (ativaLinha == null) {
+        "Sem revisão registrada."
+    } else {
+        "Revisão ${ativaLinha.numero} · ${ativaLinha.data} · ${ativaLinha.motivo}" + if (ativaLinha.aprovada) " · Aprovada" else " · Rascunho"
+    }
     val comparacao = when {
         linhas.size < 2 -> "Sem revisão anterior."
         diferencas.isEmpty() -> "Nenhum valor mudou em relação à anterior."
@@ -171,7 +174,7 @@ fun painelDaRevisao(dados: String, linhas: List<LinhaHistorico>, diferencas: Lis
         comparacao = comparacao,
         memoria = campo("formula", "calculo").ifBlank { "Sem memória de cálculo." },
         fontes = campo("fonte", "indices").ifBlank { "Sem fonte registrada." },
-        riscos = o.optString("risco").ifBlank { "Sem risco registrado." },
+        riscos = o.optString("risco").ifBlank { "Sem risco registrado." }
     )
 }
 

@@ -43,7 +43,7 @@ private fun dadosIniciaisJson(
     formula: String,
     calculo: String,
     reserva: Double? = null,
-    lance: Double? = null,
+    lance: Double? = null
 ): String {
     val esperado = requireNotNull(resultadoEsperado(produto, valor, prazo, taxa, reserva ?: 0.0)) {
         "Produto sem fórmula no catálogo: $produto"
@@ -72,7 +72,7 @@ private fun dadosIniciaisJson(
 private fun fichaInicial(
     slug: String,
     produto: String,
-    dados: String,
+    dados: String
 ): Ficha = Ficha(
     id = "$PREFIXO_MODELO_INICIAL$slug",
     grupo = "$PREFIXO_MODELO_INICIAL$slug",
@@ -83,7 +83,7 @@ private fun fichaInicial(
     data = DATA_MODELOS_INICIAIS,
     prompt = promptVersao,
     modelo = modeloVersao,
-    aprovada = true,
+    aprovada = true
 )
 
 /** Quatro modelos iniciais prontos para apresentar offline e duplicar como rascunho. */
@@ -101,8 +101,8 @@ val MODELOS_INICIAIS: List<Ficha> = listOf(
             explicacao = "Exemplo ilustrativo de carta de crédito empresarial com taxa de administração total, fundo de reserva e simulação de lance.",
             risco = "Sem garantia de contemplação por sorteio ou lance; parcelas podem sofrer reajuste conforme o bem de referência.",
             formula = "Parcela = Crédito × (1 + administração + reserva) ÷ prazo",
-            calculo = "200000 × (1 + 0,16 + 0,02) ÷ 120 = 1966,67 por mês; lance de 20% = 40000,00.",
-        ),
+            calculo = "200000 × (1 + 0,16 + 0,02) ÷ 120 = 1966,67 por mês; lance de 20% = 40000,00."
+        )
     ),
     fichaInicial(
         slug = "sac-price",
@@ -115,8 +115,8 @@ val MODELOS_INICIAIS: List<Ficha> = listOf(
             explicacao = "Exemplo ilustrativo comparando financiamento empresarial em parcelas decrescentes (SAC) e parcelas fixas (Price).",
             risco = "A parcela inicial do SAC pesa mais no caixa no começo; a Price acumula mais juros totais ao longo do prazo.",
             formula = "Price = Valor × i ÷ (1 − (1 + i)⁻ⁿ); SAC inicial = Valor ÷ n + Valor × i",
-            calculo = "300000 em 120 meses a 1,0% a.m.: Price constante 4304,13; SAC começa em 5500,00 e termina em 2525,00.",
-        ),
+            calculo = "300000 em 120 meses a 1,0% a.m.: Price constante 4304,13; SAC começa em 5500,00 e termina em 2525,00."
+        )
     ),
     fichaInicial(
         slug = "capital-giro",
@@ -129,8 +129,8 @@ val MODELOS_INICIAIS: List<Ficha> = listOf(
             explicacao = "Exemplo ilustrativo de linha de capital de giro parcelada para reforço de fluxo de caixa empresarial.",
             risco = "Compromete o caixa mensal em parcelas fixas mesmo em meses de faturamento menor; incidem encargos e IOF na contratação real.",
             formula = "Parcela = Valor × i ÷ (1 − (1 + i)⁻ⁿ)",
-            calculo = "100000 em 24 meses a 1,8% a.m.: parcela estimada de 5167,90 e total de 124029,49.",
-        ),
+            calculo = "100000 em 24 meses a 1,8% a.m.: parcela estimada de 5167,90 e total de 124029,49."
+        )
     ),
     fichaInicial(
         slug = "antecipacao",
@@ -143,9 +143,9 @@ val MODELOS_INICIAIS: List<Ficha> = listOf(
             explicacao = "Exemplo ilustrativo de antecipação de recebíveis empresariais mostrando o valor líquido liberado e o desconto aplicado.",
             risco = "Reduz a margem da venda antecipada e pode exigir recomposição caso o sacado atrase ou não pague o título.",
             formula = "Líquido = Valor × (1 − taxa mensal × meses)",
-            calculo = "50000 antecipados em 3 meses a 1,5% a.m.: desconto de 2250,00 e valor líquido de 47750,00.",
-        ),
-    ),
+            calculo = "50000 antecipados em 3 meses a 1,5% a.m.: desconto de 2250,00 e valor líquido de 47750,00."
+        )
+    )
 )
 
 private val IDS_MODELOS_INICIAIS: Set<String> = MODELOS_INICIAIS.mapTo(mutableSetOf()) { it.id }
@@ -179,21 +179,20 @@ fun resumoDoModeloInicial(f: Ficha): String {
     return "${reais(valor)} · $prazo meses · $taxaTexto"
 }
 
-private fun formatarTaxaInicial(valor: Double): String =
-    if (valor % 1.0 == 0.0) valor.toInt().toString() else valor.toString().replace('.', ',')
+private fun formatarTaxaInicial(valor: Double): String = if (valor % 1.0 == 0.0) valor.toInt().toString() else valor.toString().replace('.', ',')
 
 @Composable
 fun GaleriaModelosIniciais(
     ocupado: Boolean = false,
     aoApresentar: (Ficha) -> Unit,
-    aoDuplicar: (Ficha) -> Unit,
+    aoDuplicar: (Ficha) -> Unit
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Modelos iniciais", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
             "Teste controles ao vivo, gráficos, Como calculei e compartilhamento offline com um toque. $ROTULO_DADOS_ILUSTRATIVOS.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         MODELOS_INICIAIS.forEach { modelo ->
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -202,7 +201,7 @@ fun GaleriaModelosIniciais(
                         "$ROTULO_EXEMPLO_ILUSTRATIVO · $ROTULO_DADOS_ILUSTRATIVOS",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(modelo.produto, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(resumoDoModeloInicial(modelo), style = MaterialTheme.typography.bodyMedium)
@@ -213,7 +212,7 @@ fun GaleriaModelosIniciais(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .semantics { contentDescription = "Apresentar ${modelo.produto}, $ROTULO_EXEMPLO_ILUSTRATIVO" },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text("Apresentar")
                         }
@@ -224,7 +223,7 @@ fun GaleriaModelosIniciais(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .semantics { contentDescription = "Duplicar modelo de ${modelo.produto}, $ROTULO_EXEMPLO_ILUSTRATIVO" },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text("Duplicar")
                         }

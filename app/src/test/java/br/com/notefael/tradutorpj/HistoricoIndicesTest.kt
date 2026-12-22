@@ -15,23 +15,26 @@ class HistoricoIndicesTest {
     private val hoje = LocalDate.of(2026, 12, 12)
     private fun ponto(data: String, valor: String) = """[{"data":"$data","valor":"$valor"}]"""
 
-    private fun leitura(serie: SerieOficial, valor: String, referencia: LocalDate, consulta: LocalDate = referencia) =
-        LeituraOficial(BigDecimal(valor), serie.orgao, serie, referencia, consulta)
+    private fun leitura(serie: SerieOficial, valor: String, referencia: LocalDate, consulta: LocalDate = referencia) = LeituraOficial(BigDecimal(valor), serie.orgao, serie, referencia, consulta)
 
     private val ipcaOutubro = leitura(SerieOficial.IPCA, "0.30", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 11, 12))
 
     /** Último ponto e consulta por data são URLs diferentes. */
-    private fun sgs(ultimo: String, porData: String = "[]") =
-        TransporteSgs { url -> if ("ultimos" in url) ultimo else porData }
+    private fun sgs(ultimo: String, porData: String = "[]") = TransporteSgs { url -> if ("ultimos" in url) ultimo else porData }
 
     private val semRede = TransporteSgs { throw IOException("sem rede") }
 
     private fun aprovada(vararg indices: LeituraOficial) = Ficha(
-        id = "ficha-ficticia", grupo = "g", produto = "Capital de giro", cliente = "Padaria Fictícia", versao = 3,
+        id = "ficha-ficticia",
+        grupo = "g",
+        produto = "Capital de giro",
+        cliente = "Padaria Fictícia",
+        versao = 3,
         dados = JSONObject().put("valor", 10000).put("prazo", 12).put("taxa", 2).put("resultado", 945.6)
             .put("calculo", "original")
             .put("indices", textoDosIndices(indices.map { ResultadoIndice.Confirmado(it) })).toString(),
-        data = 1000L, aprovada = true,
+        data = 1000L,
+        aprovada = true
     )
 
     @Test fun textoDoExplicadorVoltaComoObservacao() {
@@ -67,7 +70,9 @@ class HistoricoIndicesTest {
     @Test fun revisaoDaSerieNaMesmaDataECorrecaoNaoAtualizacao() {
         val ficha = aprovada(ipcaOutubro)
         val r = reabrirExplicador(
-            DecisaoReabertura.COMPARAR, ficha, HistoricoIndices(sgs(ponto("01/10/2026", "0.33")), { hoje }),
+            DecisaoReabertura.COMPARAR,
+            ficha,
+            HistoricoIndices(sgs(ponto("01/10/2026", "0.33")), { hoje })
         )
         val v = r.variacoes.single()
         assertTrue(v.corrigida)
@@ -109,8 +114,12 @@ class HistoricoIndicesTest {
         val copia = ficha.copy()
         val transporte = sgs(ponto("01/11/2026", "0.36"), ponto("01/10/2026", "0.30"))
         val r = reabrirExplicador(
-            DecisaoReabertura.ATUALIZAR, ficha, HistoricoIndices(transporte, { hoje }),
-            taxaNova = BigDecimal("3"), novoId = "rascunho-novo", agora = 2000L,
+            DecisaoReabertura.ATUALIZAR,
+            ficha,
+            HistoricoIndices(transporte, { hoje }),
+            taxaNova = BigDecimal("3"),
+            novoId = "rascunho-novo",
+            agora = 2000L
         )
         assertEquals(copia, ficha)
         assertEquals(1000L, ficha.data)

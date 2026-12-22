@@ -136,8 +136,7 @@ private val padroesDeInstrucao = listOf(
 private val fimDeTrecho = Regex("""(?<=[.!?])\s+(?=\p{Lu})|(?<=;)\s*""")
 
 /** Minúsculas sem acento. Mantém o comprimento de texto já normalizado. */
-private fun simples(s: String) =
-    Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
+private fun simples(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
 
 /**
  * Separa frases que dão ordens do restante. A separação é por frase, para não perder o dado da mesma linha.
@@ -279,7 +278,9 @@ private fun rotulosDe(plano: String): List<Posto> {
     val todos = rotulos.flatMap { (c, rx) -> rx.findAll(plano).map { Posto(c, it.range) } }
     return todos.filter { p ->
         todos.none { o ->
-            o !== p && o.faixa.first <= p.faixa.first && o.faixa.last >= p.faixa.last &&
+            o !== p &&
+                o.faixa.first <= p.faixa.first &&
+                o.faixa.last >= p.faixa.last &&
                 o.faixa.last - o.faixa.first > p.faixa.last - p.faixa.first
         }
     }.sortedBy { it.faixa.first }
@@ -301,15 +302,23 @@ private fun valoresDe(c: Citacao): List<Pair<Criterio, ValorLido>> {
     val plano = simples(c.texto)
     val postos = rotulosDe(plano)
     fun original(f: IntRange) = if (plano.length == c.texto.length) c.texto.substring(f) else plano.substring(f)
+
     /** O rótulo anterior mais próximo que aceita o valor; sem nenhum antes, o primeiro depois. */
-    fun dono(pos: Int, aceita: Set<Criterio>): Criterio? =
-        (postos.lastOrNull { it.faixa.first < pos && it.criterio in aceita }
-            ?: postos.firstOrNull { it.faixa.first >= pos && it.criterio in aceita })?.criterio
+    fun dono(pos: Int, aceita: Set<Criterio>): Criterio? = (
+        postos.lastOrNull { it.faixa.first < pos && it.criterio in aceita }
+            ?: postos.firstOrNull { it.faixa.first >= pos && it.criterio in aceita }
+        )?.criterio
 
     val lidos = mutableListOf<Pair<Criterio, ValorLido>>()
     val taxas = setOf(
-        Criterio.JUROS, Criterio.CET, Criterio.TAXA_ADMINISTRACAO, Criterio.FUNDO_RESERVA,
-        Criterio.TARIFA, Criterio.SEGURO, Criterio.MULTA, Criterio.VALOR_TOTAL
+        Criterio.JUROS,
+        Criterio.CET,
+        Criterio.TAXA_ADMINISTRACAO,
+        Criterio.FUNDO_RESERVA,
+        Criterio.TARIFA,
+        Criterio.SEGURO,
+        Criterio.MULTA,
+        Criterio.VALOR_TOTAL
     )
     percentual.findAll(plano).forEach { m ->
         val n = decimal(m.groupValues[1]) ?: return@forEach
@@ -322,7 +331,11 @@ private fun valoresDe(c: Citacao): List<Pair<Criterio, ValorLido>> {
         val criterio = dono(m.range.first, taxas)
             ?: Criterio.JUROS.takeIf { unidade != Unidade.PERCENTUAL } ?: return@forEach
         lidos += criterio to ValorLido(
-            c, original(m.range), n, unidade, if (unidade == Unidade.AO_MES) anualizar(n) else null
+            c,
+            original(m.range),
+            n,
+            unidade,
+            if (unidade == Unidade.AO_MES) anualizar(n) else null
         )
     }
     dinheiro.findAll(plano).forEach { m ->
@@ -384,12 +397,16 @@ fun comparar(pedido: PedidoComparacao, materiais: List<MaterialComparado>): Comp
     val conteudos = lidos.map { it to isolar(it.id, it.nome, it.texto) }
     val valores = conteudos.map { (m, c) -> m.id to c.dados.flatMap { valoresDe(it) } }
 
-    val linhas = if (lidos.size < 2) emptyList() else Criterio.entries.mapNotNull { criterio ->
-        val celulas = valores.map { (id, lista) ->
-            val achados = lista.filter { it.first == criterio }.map { it.second }
-            if (achados.isEmpty()) CelulaComparada.Ausente(id) else CelulaComparada.Informada(id, achados)
+    val linhas = if (lidos.size < 2) {
+        emptyList()
+    } else {
+        Criterio.entries.mapNotNull { criterio ->
+            val celulas = valores.map { (id, lista) ->
+                val achados = lista.filter { it.first == criterio }.map { it.second }
+                if (achados.isEmpty()) CelulaComparada.Ausente(id) else CelulaComparada.Informada(id, achados)
+            }
+            if (!criterio.sempre && celulas.all { it is CelulaComparada.Ausente }) null else linha(criterio, celulas)
         }
-        if (!criterio.sempre && celulas.all { it is CelulaComparada.Ausente }) null else linha(criterio, celulas)
     }
     val instrucoes = conteudos.flatMap { it.second.instrucoes }
     val avisos = buildList {

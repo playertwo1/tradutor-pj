@@ -17,7 +17,7 @@ class Opcoes(
     val maximoPedido: Int = ComposicaoPedido.MAXIMO_PEDIDO,
     val cancelado: () -> Boolean = { false },
     val conferir: (JSONObject) -> Diagnostico? = { null },
-    val aoCorrigir: (Desfecho.AguardandoRevisao) -> Unit = {},
+    val aoCorrigir: (Desfecho.AguardandoRevisao) -> Unit = {}
 )
 
 /** Rascunho bloqueado após o limite de correção: nada é salvo nem apresentado. */
@@ -110,7 +110,7 @@ private fun construirPainelDeJs(js: String): Painel? {
                 c.getString("unidade"),
                 c.getDouble("minimo"),
                 c.getDouble("maximo"),
-                c.getDouble("inicial"),
+                c.getDouble("inicial")
             )
         }
         val constantes = mutableMapOf<String, Double>()
@@ -127,7 +127,7 @@ private fun construirPainelDeJs(js: String): Painel? {
                 r.getString("id"),
                 r.getString("unidade"),
                 r.getString("formula"),
-                r.optString("fonte").ifBlank { "Estudo de caso" },
+                r.optString("fonte").ifBlank { "Estudo de caso" }
             )
         }
         Painel(controles, constantes, resultados)
@@ -203,8 +203,14 @@ internal fun conferirFormulas(visual: JSONObject): Diagnostico? {
 internal fun painelDoPacote(visual: JSONObject): Painel {
     fun JSONArray.objetos() = (0 until length()).map { getJSONObject(it) }
     val controles = visual.getJSONArray("controles").objetos().map {
-        Controle(it.getString("id"), TipoControle.valueOf(it.getString("tipo").uppercase(java.util.Locale.ROOT)), it.getString("unidade"),
-            it.getDouble("minimo"), it.getDouble("maximo"), it.getDouble("valorInicial"))
+        Controle(
+            it.getString("id"),
+            TipoControle.valueOf(it.getString("tipo").uppercase(java.util.Locale.ROOT)),
+            it.getString("unidade"),
+            it.getDouble("minimo"),
+            it.getDouble("maximo"),
+            it.getDouble("valorInicial")
+        )
     }
     val fonte = visual.getJSONArray("fontes").getJSONObject(0)
     val referencia = listOf("orgao", "referencia", "data").joinToString(" · ") { fonte.getString(it) }.take(500)
@@ -230,7 +236,7 @@ internal fun conteudoDe(o: JSONObject): Conteudo {
         texto = o.getString("explicacao") + "\nRisco: " + o.getString("risco"),
         premissas = cenarios.map { c -> "${c.nome}: " + c.valores.entries.joinToString(", ") { "${it.key} ${it.value}" } },
         valores = listOf("valor", "prazo", "taxa", "reserva", "lance").associateWith { o.optDouble(it, 0.0) },
-        cenarios = cenarios,
+        cenarios = cenarios
     )
 }
 
@@ -260,7 +266,7 @@ internal fun registrarRevisao(repo: RepositorioRevisoes, grupo: String, id: Stri
         grupo,
         anteriores.last().numero + 1,
         if (repetido) id else anteriores.last().id,
-        conteudo,
+        conteudo
     ).also(repo::gravar)
 }
 
@@ -292,6 +298,9 @@ internal fun conteudoDeJson(texto: String): Conteudo {
         o.getString("texto"),
         (0 until premissas.length()).map { premissas.getString(it) },
         mapa(o.getJSONObject("valores")),
-        (0 until cenarios.length()).map { val c = cenarios.getJSONObject(it); Cenario(c.getString("nome"), mapa(c.getJSONObject("valores"))) },
+        (0 until cenarios.length()).map {
+            val c = cenarios.getJSONObject(it)
+            Cenario(c.getString("nome"), mapa(c.getJSONObject("valores")))
+        }
     )
 }

@@ -12,8 +12,12 @@ class LinhaDoTempoTest {
     private fun n(t: String) = BigDecimal(t)
 
     private fun operacao(mesReceita: Int?) = OperacaoTemporal(
-        prazoMeses = 12, parcela = n("1000.10"), receitaMensal = n("1500.25"),
-        mesEntradaReceita = mesReceita, horizonteMeses = 24, desembolsoInicial = n("2000"),
+        prazoMeses = 12,
+        parcela = n("1000.10"),
+        receitaMensal = n("1500.25"),
+        mesEntradaReceita = mesReceita,
+        horizonteMeses = 24,
+        desembolsoInicial = n("2000")
     )
 
     /** Tabela por fórmula fechada, sem usar o acumulado da implementação. */
@@ -44,7 +48,7 @@ class LinhaDoTempoTest {
     fun retornoQueNuncaOcorreEMostradoSemPromessa() {
         for (linha in listOf(
             linhaDoTempo(operacao(null)),
-            linhaDoTempo(operacao(1).copy(receitaMensal = n("1000.10"), horizonteMeses = 12)),
+            linhaDoTempo(operacao(1).copy(receitaMensal = n("1000.10"), horizonteMeses = 12))
         )) {
             assertNull(linha.mesRetorno)
             assertTrue(linha.etapas.all { it.saldo.signum() < 0 })
@@ -89,7 +93,10 @@ class LinhaDoTempoTest {
         assertFalse(parado.tocando || parado.tocar().tocando || parado.repetir().tocando || parado.quadro.animar)
         var passo = parado.repetir()
         val vistos = mutableListOf(passo.quadro.etapa)
-        repeat(24) { passo = passo.avancar(); vistos += passo.quadro.etapa }
+        repeat(24) {
+            passo = passo.avancar()
+            vistos += passo.quadro.etapa
+        }
         assertEquals(linha.etapas, vistos)
     }
 

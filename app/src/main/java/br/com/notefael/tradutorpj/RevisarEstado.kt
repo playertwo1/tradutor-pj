@@ -32,7 +32,7 @@ fun grupoAcaoRevisar(
     aprovada: Boolean,
     laudo: LaudoConferencia?,
     conferenciaExplicita: Boolean,
-    podeCompartilhar: Boolean,
+    podeCompartilhar: Boolean
 ): GrupoAcaoRevisar {
     if (aprovada) return GrupoAcaoRevisar.Aprovado(podeCompartilhar = podeCompartilhar)
     if (laudo?.classificacao == ClassificacaoConferencia.Inconsistencia) {
@@ -48,5 +48,4 @@ fun grupoAcaoRevisar(
 fun rotuloAprovar(aprovando: Boolean): String = if (aprovando) "Aprovando e salvando…" else "Aprovar e salvar"
 
 /** Selo compacto de estado exibido no cabeçalho da tela Revisar. */
-fun rotuloSeloRevisar(aprovada: Boolean, versao: Int): String =
-    if (aprovada) "✓ Aprovado v$versao" else "Rascunho · Revisar"
+fun rotuloSeloRevisar(aprovada: Boolean, versao: Int): String = if (aprovada) "✓ Aprovado v$versao" else "Rascunho · Revisar"
