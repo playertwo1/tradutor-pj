@@ -75,6 +75,12 @@ internal fun atualizarListaComFicha(lista:List<Ficha>,item:Ficha):List<Ficha> =
 /** Remove todas as fichas do grupo preservando a ordem relativa restante. */
 internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
  lista.filterNot{it.grupo==grupo}
+internal val ALTURA_PREVIA_COMPARTILHAMENTO = 300.dp
+/** Revisar e Apresentar mantêm o leitor fixo ocupando a tela; Compartilhar rola verticalmente. */
+internal fun telaComLeitorFixo(tela:String,temFicha:Boolean):Boolean =
+ temFicha&&tela in listOf("Revisar","Apresentar")
+internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
+ temFicha&&tela=="Compartilhar com o cliente"
 @Composable fun MainActivity.Aplicativo(){
  val ctx=this
  val bib=remember{Biblioteca.doProcesso(ctx)}
@@ -570,12 +576,14 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
   Surface(Modifier.fillMaxSize(),color=cores.background,contentColor=cores.onSurface){
    val f=ficha
    val ver=tela in listOf("Revisar","Apresentar","Compartilhar com o cliente")&&f!=null
+   val leitorFixo=telaComLeitorFixo(tela,f!=null)
+   val compartilharRolavel=telaCompartilharRolavel(tela,f!=null)
    val abas=tela in ABAS_PRINCIPAIS
    val corRascunho=corDeRascunho(escuro)
    Column(Modifier.fillMaxSize()){
    Box(Modifier.weight(1f)){
    key(tela){
-    Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(leitorFixo)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
      if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
      if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
      if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
@@ -842,6 +850,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
         }
        }
       }
+      val previaModifier=if(compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
       key(f.id,f.aprovada){
         if(historicoAberto){
          HistoricoPainel(linhasHistorico,escolhasHistorico,diferencasHistorico,vistaHistorico,corRascunho,{historicoAberto=false;revisaoId="";vistaHistorico=null},{id->
@@ -856,7 +865,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
            }}.getOrElse{emptyList()}
            if(escolhasHistorico==proxima)diferencasHistorico=diff
           }
-         },{id->revisaoId=id;tela=telaDeAcesso(OrigemAcesso.HISTORICO,f.aprovada,"Apresentar")},modifier=Modifier.weight(1f))
+         },{id->revisaoId=id;tela=telaDeAcesso(OrigemAcesso.HISTORICO,f.aprovada,"Apresentar")},modifier=if(compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO) else Modifier.weight(1f))
         }else if(falhaLeitor.isNotEmpty()){
          Text(falhaLeitor)
          Botao(if(f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável"){falhaLeitor="";web=null;reabertura++}
@@ -874,7 +883,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
           else htmlAberto=html
          }
          val html=htmlAberto
-         if(html==null)Text("Abrindo explicador…",Modifier.weight(1f))
+         if(html==null)Text("Abrindo explicador…",previaModifier)
          else AndroidView(factory={c->WebViewIsolada(c).also{leitor->
           web=leitor
           leitor.abrir(html,aoReceberSnapshot={raw->
@@ -922,7 +931,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
           if(aplicarAoAbrir&&sessaoFicha==f.id&&estado.isNotBlank()&&!webViewJsonEquivalente(estado,f.dadosDoLeitor())){
            leitor.aplicarEstado(conservarControles(estado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
           }
-         }},modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),onReset=null,onRelease={leitor->
+         }},modifier=previaModifier.clipToBounds(),onReset=null,onRelease={leitor->
           leitor.encerrar();if(web===leitor)web=null
          })
         }
@@ -1020,9 +1029,12 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        CentralCompartilhamento(ctx,f,formato,
         aoPdf={i->erroCompartilhar="";web?.let{compartilhar(ctx,f,it,true,i,modoExportacao){motivo->erroCompartilhar=motivo}}},
         aoHtmlExplicador={i->erroCompartilhar="";web?.let{compartilhar(ctx,f,it,false,i,modoExportacao){motivo->erroCompartilhar=motivo}}},
-        painelMp4={i->
+        painelMp4={i,trocarFormato->
          var capitulosVideo by remember(f.id){mutableStateOf(CapituloVideo.entries.toSet())}
-         PainelVideoExport(ctx,f,web,i,capitulosVideo,{capitulosVideo=it},{})
+         PainelVideoExport(ctx,f,web,i,capitulosVideo,{capitulosVideo=it}){rotulo->
+          erroCompartilhar=""
+          trocarFormato(rotulo)
+         }
         })
        }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
        if(chrome.edicao&&fila.isEmpty())TextButton({
