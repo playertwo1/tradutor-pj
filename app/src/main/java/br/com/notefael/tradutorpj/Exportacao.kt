@@ -166,7 +166,7 @@ data class Tela(val rotulo: String = "", val resultado: String = "", val extra: 
 data class Barra(val legenda: String, val valor: Double)
 data class Bloco(val rotulo: String, val valor: String = "", val barras: List<Barra> = emptyList())
 
-fun reais(n: Double): String = NumberFormat.getCurrencyInstance(Locale("pt", "BR")).format(n)
+fun reais(n: Double): String = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).format(n)
 
 fun barrasDoGrafico(o: JSONObject): List<Barra> {
     val v = o.optDouble("valor", 0.0)

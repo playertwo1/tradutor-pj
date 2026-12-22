@@ -705,7 +705,7 @@ private fun escHtml(s: String): String =
 
 private fun formatarValorCaso(valor: Double?, formato: String, unidade: String): String {
     if (valor == null || !valor.isFinite()) return "indefinido"
-    val ptBr = Locale("pt", "BR")
+    val ptBr = Locale.forLanguageTag("pt-BR")
     return when (formato) {
         "moeda" -> java.text.NumberFormat.getCurrencyInstance(ptBr).format(valor)
         "percentual" -> String.format(ptBr, "%.2f%%", valor)

@@ -963,7 +963,7 @@ private fun decimal(texto: String): BigDecimal? {
 }
 
 private fun exibirNumero(n: BigDecimal): String {
-    val simbolos = DecimalFormatSymbols(Locale("pt", "BR")).apply {
+    val simbolos = DecimalFormatSymbols(Locale.forLanguageTag("pt-BR")).apply {
         decimalSeparator = ','
         groupingSeparator = '.'
     }

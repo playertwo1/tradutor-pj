@@ -20,7 +20,7 @@ const val VERSAO_ESTADO_CAPITULOS = 1
 
 private val ID_CAPITULO = Regex("[A-Za-z][A-Za-z0-9_]{0,63}")
 private val MARCADOR = Regex("\\{\\{\\s*([^{}]*?)\\s*\\}\\}")
-private val PT_BR = Locale("pt", "BR")
+private val PT_BR = Locale.forLanguageTag("pt-BR")
 
 /** UnidadeCapitulo explícita. Só unidades da mesma [grandeza] são comparáveis (M39.3). */
 enum class UnidadeCapitulo(val simbolo: String, val grandeza: String, val periodo: BaseTaxa? = null) {
