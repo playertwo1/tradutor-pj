@@ -1,14 +1,17 @@
 package br.com.notefael.tradutorpj
 
+import android.app.Application
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Tokens e hora fictícios; renovação usa transporte simulado e Cofre com chave AES descartável. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class SessoesTest {
     private class ArmazenamentoFalso : ArmazenamentoSessao {
         val valores = HashMap<String, String>()
