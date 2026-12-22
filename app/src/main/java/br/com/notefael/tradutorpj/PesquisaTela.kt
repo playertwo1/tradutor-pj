@@ -4,12 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,9 +47,17 @@ private enum class Janela { NENHUMA, PESQUISA, AUDITORIA }
 fun AcessoPesquisaAuditoria(ficha: Ficha, repositorio: RepositorioRevisoes, cofre: Cofre, aoCriarRascunho: (Ficha) -> Unit) {
     val coordenador = remember(repositorio, cofre) { CoordenadorPesquisa.nesteAparelho(repositorio, cofre) }
     var janela by remember { mutableStateOf(Janela.NENHUMA) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { janela = Janela.PESQUISA }) { Text("Pesquisar fontes") }
-        TextButton(onClick = { janela = Janela.AUDITORIA }) { Text("Segunda opinião e auditoria") }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TextButton(onClick = { janela = Janela.PESQUISA }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Pesquisar fontes")
+        }
+        TextButton(onClick = { janela = Janela.AUDITORIA }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Segunda opinião e auditoria")
+        }
     }
     when (janela) {
         Janela.NENHUMA -> Unit

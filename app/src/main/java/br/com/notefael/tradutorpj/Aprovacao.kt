@@ -69,10 +69,16 @@ fun rascunhoDaAlteracao(origem: Ficha, dadosCapturados: String, agora: Long, nov
 }
 
 /** Um toque entra. O segundo, enquanto o primeiro não liberar, não entra. */
-class GuardaReentrada {
+class GuardaReentrada(private val aoMudar: ((Boolean) -> Unit)? = null) {
     private val dentro = AtomicBoolean(false)
-    fun entrar(): Boolean = dentro.compareAndSet(false, true)
-    fun liberar() { dentro.set(false) }
+    fun entrar(): Boolean {
+        val entrou = dentro.compareAndSet(false, true)
+        if (entrou) aoMudar?.invoke(true)
+        return entrou
+    }
+    fun liberar() {
+        if (dentro.getAndSet(false)) aoMudar?.invoke(false)
+    }
     fun ocupada(): Boolean = dentro.get()
 }
 
