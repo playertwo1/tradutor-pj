@@ -59,7 +59,7 @@ private fun camposDaEstrutura(f: Ficha): Set<String> {
  * Com a memória desligada, apenas o próprio atendimento (`grupoAtual`); sem ele, nada.
  */
 fun sugerirEstruturas(fichas: List<Ficha>, pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null): List<EstruturaSugerida> =
-    fichas.filter { it.aprovada && it.produto == pedido.produto && (memoriaLigada || it.grupo == grupoAtual) }
+    fichas.filter { it.aprovada && it.produto == pedido.produto && (memoriaLigada || it.grupo == grupoAtual || ehModeloInicial(it)) }
         .groupBy { it.grupo }.values.map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
         .mapNotNull { f ->
             runCatching {

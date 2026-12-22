@@ -340,6 +340,9 @@ fun BibliotecaConteudo(
     aoAlternarFavorito: (String) -> Unit,
     aoAlternarColecao: (colecaoId: String, grupo: String, dentro: Boolean) -> Unit,
     corRascunho: Color,
+    ocupadoModeloInicial: Boolean = false,
+    aoApresentarModeloInicial: ((Ficha) -> Unit)? = null,
+    aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null,
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
@@ -477,7 +480,12 @@ fun BibliotecaConteudo(
         ) {
             Text(
                 when {
-                    lista.isEmpty() -> "Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
+                    lista.isEmpty() ->
+                        if (aoApresentarModeloInicial != null && aoDuplicarModeloInicial != null) {
+                            "Sua biblioteca está vazia. Peça seu primeiro explicador ou teste um modelo inicial offline."
+                        } else {
+                            "Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
+                        }
                     ativos > 0 -> "Nenhum explicador encontrado com esses filtros."
                     abaAtual == AbaBiblioteca.APROVADOS && lista.none { it.aprovada } ->
                         "Nenhum aprovado ainda. Rascunhos ficam na aba Rascunhos ou no Início."
@@ -485,6 +493,13 @@ fun BibliotecaConteudo(
                 },
                 color = cores.onSurfaceVariant,
             )
+            if (lista.isEmpty() && aoApresentarModeloInicial != null && aoDuplicarModeloInicial != null) {
+                GaleriaModelosIniciais(
+                    ocupado = ocupadoModeloInicial,
+                    aoApresentar = aoApresentarModeloInicial,
+                    aoDuplicar = aoDuplicarModeloInicial,
+                )
+            }
             if (ativos > 0) {
                 OutlinedButton(
                     onClick = aoLimparFiltros,

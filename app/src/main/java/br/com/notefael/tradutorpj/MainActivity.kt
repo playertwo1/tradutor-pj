@@ -169,6 +169,37 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
   val entrada=if(de==TELA_INICIO)OrigemAcesso.INICIO else OrigemAcesso.BIBLIOTECA
   tela=telaDeAcesso(entrada,item.aprovada,destino)
  }
+ var duplicandoModelo by remember{mutableStateOf(false)}
+ fun abrirModeloInicial(modelo:Ficha,de:String){
+  if(!entraEmApresentacao(modelo.aprovada))return
+  if(modelo.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
+  origem=de;saindo.value=false;navegou=true
+  ficha=modelo;fichaId=modelo.id;cliente=modelo.cliente
+  tela="Apresentar"
+ }
+ fun duplicarModeloInicial(modelo:Ficha,de:String){
+  if(duplicandoModelo)return
+  duplicandoModelo=true
+  scope.launch{
+   val r=try{
+    withContext(Dispatchers.IO){Biblioteca.emOrdem{bib.reusarNoAcervo(CaminhoReuso.REUTILIZAR_ESTRUTURA,modelo)}}
+   }catch(e:CancellationException){
+    throw e
+   }catch(e:Exception){
+    ResultadoReuso.Recusado("Não foi possível duplicar o modelo. Nada foi alterado.")
+   }finally{
+    duplicandoModelo=false
+   }
+   when(r){
+    is ResultadoReuso.Criado->{
+     lista=atualizarListaComFicha(lista,r.ficha)
+     abrirFicha(r.ficha,"Revisar",de)
+    }
+    is ResultadoReuso.Recusado->avisoCurto(r.motivo)
+    ResultadoReuso.DoZero->Unit
+   }
+  }
+ }
  /** Fora da ficha aberta, o snapshot da WebView não grava nem cria outra versão (D7, H9). */
  fun deixouFicha()=ignorarSnapshotDaFicha(saindo.value,tela)
  fun definirFila(passo:PassoFila,importadas:List<Ficha> = emptyList()){
@@ -221,9 +252,10 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
    }
    jaRestaurou=true
   }else{
-   val aplicada=retomar(Retomada(tela,fichaId,revisaoId,busca,origem),lista.associate{it.id to it.aprovada})
+   val disponiveis=combinarComModelosIniciais(lista)
+   val aplicada=retomar(Retomada(tela,fichaId,revisaoId,busca,origem),disponiveis.associate{it.id to it.aprovada})
    tela=aplicada.tela;fichaId=aplicada.fichaId;revisaoId=aplicada.revisaoId;busca=aplicada.busca;origem=aplicada.origem
-   ficha=if(tela in TELAS_DE_FICHA)lista.find{it.id==fichaId} else ficha
+   ficha=if(tela in TELAS_DE_FICHA)disponiveis.find{it.id==fichaId} else ficha
    if(revisaoId.isNotBlank())historicoAberto=true
   }
  }
@@ -547,7 +579,14 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
   cancelarAcesso()
   trabalho?.cancel();pedidos.cancelar()
   val abandono=tela=="Revisar"||tela=="Detalhe"
-  val proxima=voltarSemCopia(Retomada(tela,ficha?.id?:fichaId,revisaoId,busca,origem),retomar,ficha!=null&&ajuste.isNotBlank())
+  val atualFicha=ficha
+  if(atualFicha!=null&&ehModeloInicial(atualFicha)){
+   tela=voltarDeModeloInicial(tela,origem)
+   revisaoId=""
+   if(tela !in TELAS_DE_FICHA){ficha=null;ajuste=""}
+   return
+  }
+  val proxima=voltarSemCopia(Retomada(tela,atualFicha?.id?:fichaId,revisaoId,busca,origem),retomar,atualFicha!=null&&ajuste.isNotBlank())
   tela=proxima.tela;revisaoId=proxima.revisaoId
   if(tela !in TELAS_DE_FICHA&&tela!="Confira antes de gerar"&&tela!="Novo explicador"&&tela!="Gerando"&&tela!="Erro"&&tela!="Conectando"){
    ficha=null;ajuste=""
@@ -625,7 +664,14 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
         favoritos=atualizados
         preferir(CHAVE_FAVORITOS,gravarFavoritos(atualizados))
        }}
-       if(!secoes.temAlguma)Text("Nenhum rascunho ainda. Peça o primeiro explicador por voz ou texto.")
+       if(!secoes.temAlguma){
+        Text("Nenhum explicador salvo ainda. Peça por voz ou texto ou teste um modelo inicial offline.")
+        GaleriaModelosIniciais(
+         ocupado=duplicandoModelo,
+         aoApresentar={modelo->abrirModeloInicial(modelo,TELA_INICIO)},
+         aoDuplicar={modelo->duplicarModeloInicial(modelo,TELA_INICIO)},
+        )
+       }
        ListaInicio(secoes,corRascunho,aoAbrirInicio,aoAtalhoInicio,aoFavoritoInicio)
       }
       TELA_BIBLIOTECA->{
@@ -667,6 +713,9 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
          guardarColecoes(if(dentro)removerDaColecao(colecoes,colId,grupo) else incluirNaColecao(colecoes,colId,grupo))
         },
         corRascunho=corRascunho,
+        ocupadoModeloInicial=duplicandoModelo,
+        aoApresentarModeloInicial={modelo->abrirModeloInicial(modelo,TELA_BIBLIOTECA)},
+        aoDuplicarModeloInicial={modelo->duplicarModeloInicial(modelo,TELA_BIBLIOTECA)},
        )
        if(folhaFiltrosAberta){
         FolhaFiltrosBiblioteca(
@@ -677,6 +726,25 @@ internal fun telaCompartilharRolavel(tela:String,temFicha:Boolean):Boolean =
          aoFechar={folhaFiltrosAberta=false},
         )
        }
+       val fichasParaModelos=remember(lista){combinarComModelosIniciais(lista)}
+       ModelosTela(
+        fichas=fichasParaModelos,
+        corRascunho=corRascunho,
+        carregarMemoriaLigada={
+         withContext(Dispatchers.IO){
+          val repo=repositorioDeMateriais(ctx)
+          repo.carregar(repo.rascunhoAtual()).base.memoriaLigada
+         }
+        },
+        criarCopia={escolha,origemModelo,nomeCliente->
+         withContext(Dispatchers.IO){Biblioteca.emOrdem{bib.copiarComoRascunho(escolha,origemModelo,nomeCliente)}}
+        },
+        aoCriarDoZero={
+         origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";produtoManual="";manuais=emptyList();tela="Novo explicador"
+        },
+        aoCriarRascunho={novo->lista=atualizarListaComFicha(lista,novo)},
+        aoAbrirRascunho={novo->abrirFicha(novo,"Revisar",TELA_BIBLIOTECA)},
+       )
       }
       TELA_COLECOES->{
        ColecoesConteudo(
