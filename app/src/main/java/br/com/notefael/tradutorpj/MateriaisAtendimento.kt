@@ -610,7 +610,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     val proposta = montarInclusao(e.itens, e.linhas.toMap(), e.trechos.toMap())
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Materiais deste atendimento", style = MaterialTheme.typography.titleLarge)
+        TituloSecao("Materiais deste atendimento")
         Text(
             "Ficam neste aparelho e voltam ao reabrir. Só o que você incluir no pedido segue para a geração.",
             style = MaterialTheme.typography.bodyMedium
@@ -651,7 +651,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             aoRemoverFonte = { id -> e.removerFonte(id) }
         )
 
-        Text("Comparar materiais", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Comparar materiais")
         Text(
             "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
             style = MaterialTheme.typography.bodyMedium
@@ -667,7 +667,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         Botao("Comparar selecionados") { compararSelecionados() }
         comparacao?.let { TabelaComparacao(it) }
 
-        Text("Incluir no pedido", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Incluir no pedido")
         Text(
             "Escolha linhas de arquivos ou trechos da base. Ao tocar em Incluir no pedido, entra só o texto abaixo, com a origem, uma vez. " +
                 "Ele aparece na conferência antes de gerar.",

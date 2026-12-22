@@ -99,7 +99,7 @@ fun HistoricoPainel(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Histórico de revisões", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        TituloSecao("Histórico de revisões")
         Text("Reabrir mostra a revisão e mantém a atual. Só a aprovada pode ser apresentada.")
         TextButton(aoFechar, Modifier.heightIn(min = 48.dp)) { Text("Fechar histórico") }
         when {
