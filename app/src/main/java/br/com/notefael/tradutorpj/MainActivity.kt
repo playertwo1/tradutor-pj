@@ -938,7 +938,7 @@ internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
        if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada&&(apresentar||tela=="Compartilhar com o cliente")){
         val visivel=if(temExploracao&&(apresentar||modoExportacao==ModoExportacao.EXPLORACAO))sessaoControles else f.dadosDoLeitor()
         val textoCenario=cenarioAtual(visivel,f.dadosDoLeitor())
-        val emExploracao=textoCenario=="Cenário: exploração"
+        val emExploracao=textoCenario=="Cenário: exploração"||(temExploracao&&textoCenario.contains(" × "))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
          Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
           if(emExploracao)Box(Modifier.size(8.dp).background(corRascunho,RoundedCornerShape(50)))

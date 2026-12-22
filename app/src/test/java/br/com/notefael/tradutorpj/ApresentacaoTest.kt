@@ -267,4 +267,107 @@ class ApresentacaoTest {
         assertEquals(ModoExportacao.EXPLORACAO, emApresentar.modoExportacao)
         assertTrue(webViewJsonEquivalente(explorado, emApresentar.sessaoControles!!))
     }
+
+    @Test fun htmlMantemBaseImutavelPainelLadoALadoEntradasNumericasELimite512KiB() {
+        val fichas = listOf(
+            Ficha(grupo = "g1", produto = "Consórcio", cliente = "Padaria Aurora Ltda", versao = 1, dados = consorcio().toString(), aprovada = true),
+            Ficha(
+                grupo = "g2", produto = "SAC × Price", cliente = "Oficina Sol Ltda", versao = 1,
+                dados = JSONObject().put("valor", 150000).put("prazo", 48).put("taxa", 1.65)
+                    .put("explicacao", "Comparativo").put("risco", "Juros compostos").put("fonte", "BCB")
+                    .put("formula", "Price e SAC").put("calculo", "150000 em 48x").toString(),
+                aprovada = true,
+            ),
+            Ficha(
+                grupo = "g3", produto = "Capital de giro", cliente = "Mercado Sul Ltda", versao = 1,
+                dados = JSONObject().put("valor", 80000).put("prazo", 24).put("taxa", 2.1)
+                    .put("explicacao", "Fluxo de caixa").put("risco", "Parcela fixa").put("fonte", "BCB")
+                    .put("formula", "Price").put("calculo", "80000 em 24x").toString(),
+                aprovada = true,
+            ),
+            Ficha(
+                grupo = "g4", produto = "Antecipação", cliente = "Têxtil Norte Ltda", versao = 1,
+                dados = JSONObject().put("valor", 50000).put("prazo", 3).put("taxa", 1.8)
+                    .put("explicacao", "Recebíveis").put("risco", "Desconto linear").put("fonte", "BCB")
+                    .put("formula", "v*(1-i*n)").put("calculo", "50000 em 3 meses").toString(),
+                aprovada = true,
+            ),
+        )
+        for (f in fichas) {
+            for (escuro in listOf(false, true)) {
+                val doc = html(f, escuro)
+                assertTrue("${f.produto} deve caber em 512 KiB", webViewDocumentoCabe(doc))
+                assertTrue("${f.produto} deve manter CSP estrita", doc.contains("default-src 'none'"))
+                assertTrue("${f.produto} deve congelar base", doc.contains("const base=Object.freeze("))
+                assertTrue("${f.produto} deve conter painel de comparação", doc.contains("id=\"comparacao\""))
+                assertTrue("${f.produto} deve conter botão de comparação", doc.contains("id=\"btnComparar\""))
+                assertTrue("${f.produto} deve parear entrada numérica", doc.contains("num.type='number'"))
+                assertTrue("${f.produto} deve expor aria-label na entrada numérica", doc.contains("num.setAttribute('aria-label'"))
+                assertTrue("${f.produto} deve renderizar colunas Aprovado e Simulação", doc.contains("'Aprovado'") && doc.contains("'Simulação'"))
+            }
+            val d = JSONObject(f.dados)
+            val baseRes = resultadoEsperado(f.produto, d.getDouble("valor"), d.getInt("prazo"), d.getDouble("taxa"), d.optDouble("reserva", 0.0))!!
+            val simRes = resultadoEsperado(f.produto, d.getDouble("valor") * 1.1, d.getInt("prazo") + 6, d.getDouble("taxa"), d.optDouble("reserva", 0.0))!!
+            assertTrue(baseRes > 0.0 && simRes > 0.0 && baseRes != simRes)
+        }
+    }
+
+    @Test fun cenariosPersonalizadosPermitemComparacaoPareadaSemPerderFormula() {
+        val c1 = JSONObject().put("nome", "36 meses").put("valor", 100000).put("prazo", 36).put("taxa", 1.5)
+            .put("formula", "f36").put("calculo", "parcela menor prazo")
+        val c2 = JSONObject().put("nome", "60 meses").put("valor", 100000).put("prazo", 60).put("taxa", 1.7)
+            .put("formula", "f60").put("calculo", "parcela estendida")
+        val aprovado = JSONObject().put("produto", "Máquina CNC").put("cliente", "Metalúrgica Fictícia")
+            .put("valor", 100000).put("prazo", 36).put("taxa", 1.5)
+            .put("explicacao", "Comparativo CNC").put("risco", "Taxa variável").put("fonte", "Fictício")
+            .put("formula", "f36").put("calculo", "parcela menor prazo").put("selecionado", 0)
+            .put("cenarios", JSONArray().put(c1).put(c2)).toString()
+
+        val f = Ficha(grupo = "g-cnc", produto = "Máquina CNC", cliente = "Metalúrgica Fictícia", versao = 1, dados = aprovado, aprovada = true)
+        val doc = html(f)
+        assertTrue(webViewDocumentoCabe(doc))
+        assertTrue(doc.contains("data-sel','ref'"))
+        assertTrue(doc.contains("data-sel','comp'"))
+        assertTrue(doc.contains("Comparar com cenário"))
+
+        // Captura com segundo cenário selecionado (fora do limite é clamped para 1)
+        val capturado = JSONObject(aprovado).put("comparado", 9).put("comparar", true).toString()
+        val estado = estadoDeExploracao(aprovado, capturado)!!
+        assertEquals(1, JSONObject(estado).getInt("comparado"))
+        assertTrue(JSONObject(estado).getBoolean("comparar"))
+        assertEquals("Cenário: 36 meses × 60 meses", cenarioAtual(estado, aprovado))
+        assertEquals("f36", JSONObject(estado).getString("formula"))
+
+        // Fórmula adulterada continua bloqueada mesmo com comparado/comparar ativos
+        val adulterado = JSONObject(capturado).put("formula", "f adulterada").toString()
+        assertNull(estadoDeExploracao(aprovado, adulterado))
+
+        // Round-trip em avaliarSnapshotAoVivo preserva estado de comparação entre Apresentar e Compartilhar
+        val tApresentar = avaliarSnapshotAoVivo("Apresentar", true, ModoExportacao.APROVADO, capturado, aprovado)
+        assertTrue(tApresentar.atualizarSessao)
+        assertEquals(ModoExportacao.EXPLORACAO, tApresentar.modoExportacao)
+        assertEquals(1, JSONObject(tApresentar.sessaoControles!!).getInt("comparado"))
+        assertTrue(JSONObject(tApresentar.sessaoControles).getBoolean("comparar"))
+
+        // Restaurar limpa comparado/comparar e volta ao cenário aprovado
+        val restaurado = restaurarValores(aprovado)
+        assertFalse(JSONObject(restaurado).has("comparado"))
+        assertFalse(JSONObject(restaurado).has("comparar"))
+        assertEquals("Cenário: 36 meses", cenarioAtual(restaurado, aprovado))
+    }
+
+    @Test fun scriptAplicarEstadoSincronizaInputsNumericosEComparacao() {
+        val script = scriptAplicarEstado("""{"valor":220000,"prazo":144,"comparar":true,"selecionado":0,"comparado":1}""")
+        assertTrue(script.contains("input[type=\"range\"]"))
+        assertTrue(script.contains("input[type=\"number\"]"))
+        assertTrue(script.contains("select[data-sel=\"ref\"]"))
+        assertTrue(script.contains("select[data-sel=\"comp\"]"))
+        assertTrue(script.contains("d.comparar=true"))
+        assertTrue(script.contains("delete d.comparar"))
+        assertTrue(script.contains("d.comparado=+n.comparado"))
+        assertTrue(script.contains("delete d.comparado"))
+        assertTrue(script.contains("atualizar(false)"))
+        assertFalse(script.contains("http://"))
+        assertFalse(script.contains("https://"))
+    }
 }
