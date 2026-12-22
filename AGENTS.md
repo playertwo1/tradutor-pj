@@ -18,7 +18,7 @@ Contrato curto para qualquer agente (Claude, Codex, Gemini). O que não serve à
 - Distribuição: APK assinado, instalado direto (D15). Chave de assinatura fora do repositório.
 
 ## Comandos
-- Com JDK 17+ e SDK Android 36 (`ANDROID_HOME` apontando para a raiz do SDK), rode a verificação completa (igual ao CI):
+- Com JDK 21 (usado no CI e exigido pelo Robolectric para o SDK 36; o bytecode segue em Java 17 e os testes fixados em SDK 34 rodam em JDK 17+) e SDK Android 36 (`ANDROID_HOME` apontando para a raiz do SDK), rode a verificação completa (igual ao CI):
   - **Linux/macOS**: `./gradlew ktlintCheck :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease`
   - **Windows**: `.\gradlew.bat ktlintCheck :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease`
 - Formatação Kotlin automática: `./gradlew ktlintFormat` (Linux/macOS) ou `.\gradlew.bat ktlintFormat` (Windows).
