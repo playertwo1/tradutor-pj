@@ -35,6 +35,21 @@ class PreparacaoTest {
         assertTrue(parametrosAutorizados("Investimento").isEmpty())
     }
 
+    @Test fun previaForaDoCatalogoNaoInventaTaxaNemResultado() {
+        val cnc = dados().put("valor", 180000).put("prazo", 24).put("taxa", 0).put("resultado", 12000)
+        val previa = cenariosDePreparacao(ficha(cnc, produto = "Equipamento CNC")).single().previa
+        assertEquals(listOf("valor", "prazo"), previa.map { it.chave })
+        // Taxa informada fora do catálogo continua aparecendo.
+        val comTaxa = cenariosDePreparacao(ficha(cnc.put("taxa", 2), produto = "Equipamento CNC")).single().previa
+        assertEquals("2", comTaxa.first { it.chave == "taxa" }.texto)
+    }
+
+    @Test fun zeroDigitadoNoCatalogoContinuaAparecendo() {
+        val previa = cenariosDePreparacao(ficha(dados().put("taxa", 0), produto = "Capital de giro")).single().previa
+        assertEquals("0", previa.first { it.chave == "taxa" }.texto)
+        assertEquals(reais(100000.0 / 48), previa.first { it.chave == "resultado" }.texto)
+    }
+
     @Test fun rascunhoEConteudoNovoRecusados() {
         assertThrows(IllegalArgumentException::class.java) { cenariosDePreparacao(ficha(aprovada = false)) }
         for (novo in listOf(JSONObject().put("risco", "Outro risco"), JSONObject().put("formula", "outra"))) {

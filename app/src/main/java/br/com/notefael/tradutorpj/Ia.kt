@@ -267,7 +267,7 @@ fun solicitar(pedido: String, produto: String, token: String, ia: Ia, opcoes: Op
     """.trimMargin()
     val fontes = listOf(FonteDado("Banco Central e índices oficiais", indices, java.time.LocalDate.now().toString()))
     val composto = ComposicaoPedido.compor(pedido, fontes, opcoes.maximoPedido)
-    val completo = prompt + blocoDaAmostra(opcoes.amostra) + "\n" + composto
+    val completo = prompt + blocoDasRegras(opcoes.regras) + blocoDaAmostra(opcoes.amostra) + "\n" + composto
     val daAmostra = if (opcoes.amostra.isBlank()) null else conferirAmostra(opcoes.amostra, prompt + "\n" + composto, produto)
     val desfecho = Correcao.executar(
         ia.gerar(completo, token),

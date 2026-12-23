@@ -9,16 +9,16 @@ import org.json.JSONObject
  * Parte sempre do aprovado; cenário explorado só muda os controles do leitor (`estadoDeExploracao`).
  */
 
-/** Os oito formatos da central (M49.4). `disponivel` diz o que já tem gerador. */
-enum class FormatoCentral(val rotulo: String, val disponivel: Boolean) {
-    PDF("PDF", true), // Saida.kt: aceita um cenário do pacote, não os explorados.
-    HTML("HTML", true),
-    PNG("PNG", false),
-    CARDS("Cards", false),
-    PPTX("PPTX", false),
-    XLSX("XLSX", false),
-    MP4("MP4", false),
-    MENSAGEM("Mensagem", true)
+/** Os oito formatos da central (M49.4). */
+enum class FormatoCentral(val rotulo: String) {
+    PDF("PDF"), // Saida.kt: aceita um cenário do pacote, não os explorados.
+    HTML("HTML"),
+    PNG("PNG"),
+    CARDS("Cards"),
+    PPTX("PPTX"),
+    XLSX("XLSX"),
+    MP4("MP4"),
+    MENSAGEM("Mensagem")
 }
 
 /** Ordem e conteúdo das seções de cada versão do material. */
@@ -92,18 +92,22 @@ private fun numero(n: Double): String = if (n == Math.rint(n)) n.toLong().toStri
 
 private fun previaDe(dados: JSONObject): List<CampoPrevia> {
     val produto = dados.optString("produto")
-    val lista = parametrosAutorizados(produto).ifEmpty { listOf("valor", "prazo", "taxa") }
+    // Fora do catálogo, taxa 0 é só o preenchimento obrigatório do registro (ex.: caso CNC).
+    val lista = parametrosAutorizados(produto).ifEmpty {
+        listOf("valor", "prazo", "taxa").filterNot { it == "taxa" && dados.optDouble(it, 0.0) == 0.0 }
+    }
     val campos = lista.map { k ->
         val n = dados.optDouble(k, 0.0)
         CampoPrevia(k, ROTULOS_PARAMETRO.getValue(k), if (k == "valor") reais(n) else numero(n))
     }
+    // Sem cálculo conhecido não há resultado a mostrar: o valor não é o resultado.
     val resultado = resultadoEsperado(
         produto,
         dados.optDouble("valor", 0.0),
         dados.optInt("prazo"),
         dados.optDouble("taxa", 0.0),
         dados.optDouble("reserva", 0.0)
-    ) ?: dados.optDouble("valor", 0.0)
+    ) ?: return campos
     return campos + CampoPrevia("resultado", "Resultado", reais(resultado))
 }
 

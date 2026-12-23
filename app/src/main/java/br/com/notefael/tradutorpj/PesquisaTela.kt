@@ -165,7 +165,7 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
     // Leituras do texto gravado: só JSON, sem Room nem rede. Lidas uma vez por versão, não a cada recomposição.
     val historico = remember(ficha.id, ficha.versao) { coordenador.historicoDo(ficha) }
     val barras = remember(historico) { barrasDoHistorico(historico) }
-    val origens = remember(ficha.id, ficha.versao, ficha.dados) { origensDoExplicador(ficha) }
+    val origens = remember(ficha.id, ficha.versao, ficha.dados) { linhasDeOrigem(ficha, ficha) }
     val folha = remember(ficha.id, ficha.versao, ficha.dados) { folhaDeFormulas(ficha) }
     var pedido by remember { mutableStateOf("") }
     var pesquisa by remember { mutableStateOf<ResultadoPesquisa?>(null) }
@@ -267,7 +267,7 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
 
     TituloSecao("Origem de cada número")
     if (origens.isEmpty()) Text("Nenhum número registrado neste explicador.")
-    origens.forEach { Text("${it.campo}: ${it.valor} · ${it.origem.rotulo} · ${it.detalhe}") }
+    origens.forEach { Text(it.completa) }
 
     TituloSecao("Folha de fórmulas")
     folha.forEach { Text(it) }

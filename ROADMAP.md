@@ -20,6 +20,8 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 10. **Número trocado pela IA (23/12/2026).** Na primeira geração o app não comparava valor, prazo e taxa devolvidos com os confirmados pelo gerente. Agora pede correção e, se persistir, bloqueia ([M17](docs/reviews/M17.md)).
 11. **Índices do Banco Central (23/12/2026).** O SGS às vezes responde 304 sem corpo para Selic e TR, e a Selic vem com data futura. O app busca os últimos dias até hoje ([M16](docs/reviews/M16.md)).
 12. **Fontes e documentos (23/12/2026).** Origem dos números no HTML e no PDF, histórico do período na pesquisa e comparação de documentos com testes de tela ([M26](docs/reviews/M26.md), [M25](docs/reviews/M25.md), [M33](docs/reviews/M33.md)).
+13. **Queda ao rolar Compartilhar (23/12/2026).** Rolar a tela até o fim fechava o app. Corrigido e conferido no emulador; falta o celular ([M44](docs/reviews/M44.md)).
+14. **Arquivos e regras (23/12/2026).** Origem dos números também no PowerPoint, Excel, cards e vídeo, central ligada ao aprovado e regras pessoais no pedido à IA ([M26](docs/reviews/M26.md), [M49](docs/reviews/M49.md), [M51](docs/reviews/M51.md)). Aceites abertos.
 
 ## Entregas e fichas
 

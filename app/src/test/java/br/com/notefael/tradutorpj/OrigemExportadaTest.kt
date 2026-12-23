@@ -61,7 +61,7 @@ class OrigemExportadaTest {
         val resultado = linha(html, "Resultado:")
         assertTrue(resultado.contains("Calculada pelo app") && resultado.contains("Fórmula: Crédito"))
         val oficial = linha(html, "SGS 432")
-        for (parte in listOf("Oficial", "Banco Central", "14.25", "referência 10/12/2026", "consultado em 12/12/2026", "não é o valor de hoje")) {
+        for (parte in listOf("Oficial", "Banco Central", "14,25", "referência 10/12/2026", "consultado em 12/12/2026", "não é o valor de hoje")) {
             assertTrue(parte, oficial.contains(parte))
         }
         semRecursoExterno(html)
@@ -154,6 +154,24 @@ class OrigemExportadaTest {
         assertEquals(original, f.dados)
         assertFalse(htmlDoCliente(f).contains("Hipótese alterada (simulação)"))
         semRecursoExterno(html)
+    }
+
+    /** A central manda sempre o cenário marcado nela; na exploração vale o que estava na tela. */
+    @Test fun exploracaoDeOutroCenarioNaoEOCenarioMarcadoNaCentral() {
+        val base = generico()
+        val f = base.copy(dados = JSONObject(base.dados).put("resultado", 999.0).toString())
+        val captura = JSONObject(f.dadosDoLeitor()).put("selecionado", 1).toString()
+        val explorado = validarExportacao(f, captura, ModoExportacao.EXPLORACAO)
+        val saiu = JSONObject(fichaParaCliente(f, 0, explorado).dados)
+        assertEquals(24, saiu.getInt("prazo"))
+        assertEquals(1, saiu.getInt("selecionado"))
+        assertFalse("o resultado gravado é do outro cenário", saiu.has("resultado"))
+        assertTrue(blocosDoPdf(f, 0, exploracao = explorado).single { it.rotulo == "Condições" }.valor.contains("Meses: 24"))
+        val registro = registroDoExplicador("r", 1L, f, FormatoCentral.PDF, 0, explorado).cenarios.single()
+        assertEquals("Exploração ao vivo · Folga <b>", registro.nome)
+        assertEquals(24.0, registro.valores.getValue("prazo"), 0.0)
+        // Sem exploração, o cenário marcado continua valendo.
+        assertEquals(12, JSONObject(fichaParaCliente(f, 0).dados).getInt("prazo"))
     }
 
     /** Visto no emulador em 23/12/2026: a marca do pedido se perdia no arquivo do cliente. */

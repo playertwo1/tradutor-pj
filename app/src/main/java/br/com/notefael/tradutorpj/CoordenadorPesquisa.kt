@@ -72,7 +72,7 @@ sealed class Previa {
 
 fun textoHistorico(l: LeituraOficial): String {
     val fim = l.dataFim?.let { " até ${it.format(DATA_COORDENADOR)}" }.orEmpty()
-    return "${l.serie.rotulo} (SGS ${l.serie.codigo}): ${l.valor.toPlainString()} ${l.serie.unidade} · " +
+    return "${l.serie.rotulo} (SGS ${l.serie.codigo}): ${decimalLegivel(l.valor)} ${l.serie.unidade} · " +
         "referência ${l.dataReferencia.format(DATA_COORDENADOR)}$fim · consultado em ${l.dataObtencao.format(DATA_COORDENADOR)}. " +
         "Dado observado, não é o valor de hoje."
 }
@@ -80,7 +80,7 @@ fun textoHistorico(l: LeituraOficial): String {
 fun textoFonte(f: Fonte): String = "${f.classe.rotulo} · ${f.achado.titulo} · ${f.achado.url}"
 
 fun textoEfeito(e: EfeitoResultado): String {
-    fun valor(x: BigDecimal) = if (e.campo.monetario) "R$ ${x.toPlainString()}" else x.toPlainString()
+    fun valor(x: BigDecimal) = if (e.campo.monetario) reais(x.toDouble()) else decimalLegivel(x)
     return "${e.campo.rotulo}: ${valor(e.antes)} → ${valor(e.depois)}"
 }
 
@@ -435,8 +435,8 @@ private fun derivados(produto: String, registro: JSONObject): List<NumeroOrigem>
     val reserva = registro.optDouble("reserva", 0.0)
     val parcela = resultadoEsperado(produto, v, n, taxa, reserva) ?: return emptyList()
     val entradas = if (produto == "Consórcio") "Entradas: valor, taxa, prazo e reserva." else "Entradas: valor, taxa e prazo."
-    fun conta(campo: String, x: Double, formula: String) = if (x.isFinite()) {
-        NumeroOrigem(campo, BigDecimal(x).setScale(2, RoundingMode.HALF_UP).toPlainString(), OrigemNumero.CALCULADA, "Fórmula: $formula. $entradas")
+    fun conta(campo: String, x: Double, formula: String, usadas: String = entradas) = if (x.isFinite()) {
+        NumeroOrigem(campo, BigDecimal(x).setScale(2, RoundingMode.HALF_UP).toPlainString(), OrigemNumero.CALCULADA, "Fórmula: $formula. $usadas")
     } else {
         null
     }
@@ -450,7 +450,7 @@ private fun derivados(produto: String, registro: JSONObject): List<NumeroOrigem>
         },
         if (produto == "SAC × Price") conta("primeira parcela SAC", v / n + v * j, "valor ÷ prazo + valor × taxa") else null,
         if (produto == "SAC × Price") conta("última parcela SAC", v / n * (1 + j), "valor ÷ prazo × (1 + taxa)") else null,
-        registro.optDouble("lance", 0.0).takeIf { produto == "Consórcio" && it > 0 }?.let { conta("lance em reais", v * it / 100, "valor × lance") }
+        registro.optDouble("lance", 0.0).takeIf { produto == "Consórcio" && it > 0 }?.let { conta("lance em reais", v * it / 100, "valor × lance", "Entradas: valor e lance.") }
     )
 }
 
@@ -499,7 +499,7 @@ fun barrasDoHistorico(historico: List<LeituraOficial>): List<BarraGrafico> = his
     leituras.sortedBy { it.dataReferencia }.map { l ->
         val fracao = if (maior <= 0.0) 0f else (l.valor.abs().toDouble() / maior).toFloat()
         BarraGrafico(
-            "${serie.rotulo} · ref. ${l.dataReferencia.format(DATA_COORDENADOR)} · ${l.valor.toPlainString()} ${serie.unidade}",
+            "${serie.rotulo} · ref. ${l.dataReferencia.format(DATA_COORDENADOR)} · ${decimalLegivel(l.valor)} ${serie.unidade}",
             fracao
         )
     }

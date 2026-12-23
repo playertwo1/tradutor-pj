@@ -96,8 +96,9 @@ data class RegistroPreparacao(
     val formato: FormatoCentral,
     val cenarios: List<PremissaCenario>,
     val parametros: List<String>,
-    val versaoMaterial: VersaoMaterial,
-    val alcance: AlcanceHtml,
+    /** null em `versaoMaterial` e `alcance`: saiu o próprio explicador (PDF, HTML ou MP4), não o material. */
+    val versaoMaterial: VersaoMaterial?,
+    val alcance: AlcanceHtml?,
     val opcoes: Map<String, String> = emptyMap(),
     val estado: EstadoPreparacao = EstadoPreparacao.PREPARADO
 )
@@ -112,7 +113,6 @@ fun registrarPreparacao(
     formato: FormatoCentral,
     opcoes: Map<String, String> = emptyMap()
 ): RegistroPreparacao {
-    require(formato.disponivel) { "Formato ${formato.rotulo} ainda não disponível." }
     val premissas = material.cenarios.map { c ->
         val d = JSONObject(c.dados)
         PremissaCenario(
@@ -127,6 +127,37 @@ fun registrarPreparacao(
     return RegistroPreparacao(
         id, agora, material.fichaId, material.versao, formato, premissas, material.parametros,
         material.versaoMaterial, material.alcance, opcoes
+    )
+}
+
+/**
+ * M49.3 · PDF, HTML e MP4 do explicador, depois que a folha abriu. As premissas saem do mesmo recorte que
+ * gerou o arquivo ([cenario] do pacote e [exploracao] ao vivo), inclusive os controles próprios do pacote.
+ */
+fun registroDoExplicador(
+    id: String,
+    agora: Long,
+    f: Ficha,
+    formato: FormatoCentral,
+    cenario: Int? = null,
+    exploracao: String? = null
+): RegistroPreparacao {
+    val d = JSONObject(fichaParaCliente(f, cenario, exploracao).dados)
+    val controles = f.controlesDoPacote()
+    val chaves = CHAVES_PREMISSA + (0 until (controles?.length() ?: 0)).map { controles!!.getJSONObject(it).getString("id") }
+    val indice = if (exploracao == null) cenario else d.optInt("selecionado", 0).takeIf { f.produto !in produtos && (d.optJSONArray("cenarios")?.length() ?: 0) > it }
+    val doPacote = indice?.let { i -> d.getJSONArray("cenarios").getJSONObject(i).optString("nome").ifBlank { "Cenário ${i + 1}" } }
+    val premissa = PremissaCenario(
+        if (exploracao != null) "exploracao" else cenario?.let { "c${it + 1}" } ?: "original",
+        if (exploracao != null) listOfNotNull("Exploração ao vivo", doPacote).joinToString(" · ") else doPacote ?: "Original aprovado",
+        chaves.filterNot { d.optDouble(it).isNaN() }.associateWith { d.getDouble(it) },
+        d.optString("formula"),
+        d.optString("calculo"),
+        exploracao == null
+    )
+    return RegistroPreparacao(
+        id, agora, f.id, f.versao, formato, listOf(premissa), emptyList(), null, null,
+        estado = EstadoPreparacao.FOLHA_ABERTA
     )
 }
 
@@ -145,7 +176,7 @@ fun preparacoesParaJson(registros: List<RegistroPreparacao>): String = JSONArray
     registros.forEach { r ->
         put(
             JSONObject().put("id", r.id).put("data", r.data).put("fichaId", r.fichaId).put("versao", r.versao)
-                .put("formato", r.formato.name).put("versaoMaterial", r.versaoMaterial.name).put("alcance", r.alcance.name)
+                .put("formato", r.formato.name).put("versaoMaterial", r.versaoMaterial?.name).put("alcance", r.alcance?.name)
                 .put("parametros", JSONArray(r.parametros)).put("opcoes", JSONObject(r.opcoes)).put("estado", r.estado.name)
                 .put(
                     "cenarios",
@@ -187,7 +218,8 @@ fun preparacoesDeJson(json: String): List<RegistroPreparacao> {
                 )
             },
             parametros.mapear { parametros.getString(it) },
-            VersaoMaterial.valueOf(o.getString("versaoMaterial")), AlcanceHtml.valueOf(o.getString("alcance")),
+            o.optString("versaoMaterial").takeIf { it.isNotEmpty() }?.let(VersaoMaterial::valueOf),
+            o.optString("alcance").takeIf { it.isNotEmpty() }?.let(AlcanceHtml::valueOf),
             opcoes.keys().asSequence().associateWith { opcoes.getString(it) },
             EstadoPreparacao.valueOf(o.getString("estado"))
         )
@@ -197,10 +229,12 @@ fun preparacoesDeJson(json: String): List<RegistroPreparacao> {
 /** Refaz o material com as premissas gravadas, sobre o mesmo aprovado. */
 fun reproduzirPreparacao(registro: RegistroPreparacao, aprovada: Ficha): MaterialPreparado {
     require(aprovada.id == registro.fichaId && aprovada.versao == registro.versao) { "O registro é de outro aprovado." }
+    val versaoMaterial = requireNotNull(registro.versaoMaterial) { "O explicador não se reproduz como material." }
+    val alcance = requireNotNull(registro.alcance)
     val escolhidos = registro.cenarios.map {
         cenarioDePremissas(aprovada, it.id, it.nome, it.valores, it.formula, it.calculo, it.aprovado)
     }
-    return prepararHtml(aprovada, escolhidos, registro.versaoMaterial, registro.alcance, registro.parametros.toSet())
+    return prepararHtml(aprovada, escolhidos, versaoMaterial, alcance, registro.parametros.toSet())
 }
 
 /** Premissas gravadas contra o aprovado atual de mesmo id de cenário. */

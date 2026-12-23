@@ -37,6 +37,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -84,17 +85,19 @@ fun textoDaMensagem(material: MaterialPreparado, tom: TomMensagem, personalizado
 /** M49.2 · Pedido só com toque explícito, texto revisado e o mesmo arquivo. */
 fun pedidoDaMensagem(material: MaterialPreparado, textoExibido: String, gestoExplicito: Boolean): PedidoDeEnvio = pedirEnvio(vincular(textoExibido, material), material, textoExibido, gestoExplicito)
 
-/**
- * M49.3 · Registro local. `registrarPreparacao` só aceita formatos com `disponivel`; PNG, Cards, PPTX,
- * XLSX e MP4 ainda constam como indisponíveis em Preparacao.kt, então o formato real entra depois.
- */
-fun registroDaPreparacao(
-    id: String,
-    agora: Long,
-    material: MaterialPreparado,
-    formato: FormatoCentral,
-    opcoes: Map<String, String> = emptyMap()
-): RegistroPreparacao = registrarPreparacao(id, agora, material, FormatoCentral.HTML, opcoes).copy(formato = formato)
+/** M44.4 · null libera. [atual] é a ficha [exibida] lida de novo do acervo. */
+fun impedimentoDaReleitura(exibida: Ficha, atual: Ficha?): String? = when {
+    atual == null -> "O explicador não está mais na biblioteca."
+    !atual.aprovada -> "O explicador voltou a rascunho. Aprove antes de enviar."
+    atual.versao != exibida.versao ||
+        atual.dados != exibida.dados ||
+        atual.cliente != exibida.cliente ||
+        atual.produto != exibida.produto -> "O aprovado mudou. Abra de novo e prepare outra vez."
+    else -> null
+}
+
+/** O vídeo é gerado no painel próprio: ele confere antes e avisa quando a folha abre. */
+class EnvioMp4(val revalidar: suspend () -> String?, val folhaAberta: () -> Unit)
 
 /** Abrir a folha só marca "folha aberta". Entrega é declarada depois, pelo autor. */
 fun aoAbrirFolha(registro: RegistroPreparacao): RegistroPreparacao = if (registro.estado == EstadoPreparacao.PREPARADO) mudarEstado(registro, EstadoPreparacao.FOLHA_ABERTA) else registro
@@ -139,17 +142,21 @@ private fun Secao(titulo: String, conteudo: @Composable () -> Unit) {
 /**
  * Central do cliente. PDF, HTML do explicador e MP4 vêm por callback; HTML do material, PNG, Cards,
  * PPTX, XLSX e Mensagem são preparados aqui. [formatoAtual] é o formato padrão das preferências.
+ * [aoPdf] e [aoHtmlExplicador] só chamam o segundo parâmetro com a folha aberta, informando a exploração
+ * exportada (null = aprovado). Com [explorando], PDF e HTML levam o cenário da tela e não oferecem outro. [reler] confere a ficha gravada antes de preparar e de abrir a folha.
  */
 @Composable
 fun CentralCompartilhamento(
     ctx: Context,
     f: Ficha,
     formatoAtual: String,
-    aoPdf: (Int?) -> Unit,
-    aoHtmlExplicador: (Int?) -> Unit,
-    painelMp4: @Composable (Int?, (String) -> Unit) -> Unit,
+    aoPdf: (Int?, (String?) -> Unit) -> Unit,
+    aoHtmlExplicador: (Int?, (String?) -> Unit) -> Unit,
+    painelMp4: @Composable (Int?, (String) -> Unit, EnvioMp4) -> Unit,
     prepararArquivos: suspend (Context, Ficha, FormatoCentral, List<String>, MaterialPreparado) -> List<File> = ::gerarArquivosCentral,
-    gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao
+    gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao,
+    reler: suspend (String) -> Ficha? = { relerDoAcervo(ctx, it) },
+    explorando: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
@@ -165,6 +172,8 @@ fun CentralCompartilhamento(
     var preparandoFormato by remember(f.id) { mutableStateOf<FormatoCentral?>(null) }
     val preparando = preparandoFormato != null
     val guardaPreparar = remember(f.id) { GuardaReentrada() }
+    val guardaFolha = remember(f.id) { GuardaReentrada() }
+    var copiado by remember(f.id) { mutableStateOf(false) }
     var personalizado by remember(f.id) { mutableStateOf("") }
     var textoMensagem by remember(f.id) { mutableStateOf("") }
     var comparacao by remember(f.id) { mutableStateOf<Pair<String, List<String>>?>(null) }
@@ -179,16 +188,76 @@ fun CentralCompartilhamento(
         escolha = nova
         pronto = null
         erro = null
+        copiado = false
     }
 
     val material = remember(f, escolha, cenarios) { runCatching { materialDaEscolha(f, cenarios, escolha) } }
     val mensagemGerada = remember(material, escolha.tom, personalizado) {
         material.mapCatching { textoDaMensagem(it, escolha.tom, personalizado) }
     }
-    LaunchedEffect(mensagemGerada) { textoMensagem = mensagemGerada.getOrDefault("") }
+    LaunchedEffect(mensagemGerada) {
+        textoMensagem = mensagemGerada.getOrDefault("")
+        copiado = false
+    }
 
     fun historicoFalhou(e: Throwable) {
         erro = "Histórico local indisponível: ${e.message ?: "ilegível"}. Nada foi sobrescrito."
+    }
+
+    suspend fun conferir(): String? = try {
+        impedimentoDaReleitura(f, withContext(Dispatchers.IO) { reler(f.id) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        "Não foi possível conferir o explicador na biblioteca."
+    }
+
+    fun depoisDeConferir(acao: () -> Unit) {
+        if (!guardaFolha.entrar()) return
+        scope.launch {
+            try {
+                val motivo = conferir()
+                erro = motivo
+                if (motivo == null) acao() else pronto = null
+            } finally {
+                guardaFolha.liberar()
+            }
+        }
+    }
+
+    /* Escopo próprio: a folha do explicador pode abrir depois que a tela saiu, e o registro não pode se perder. */
+    fun guardar(registro: () -> RegistroPreparacao) {
+        MainScope().launch {
+            runCatching { withContext(Dispatchers.IO) { gravarHistorico(ctx, registro()) } }
+                .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
+        }
+    }
+
+    fun guardarExplicador(formato: FormatoCentral, cenario: Int?, exploracao: String?) = guardar {
+        registroDoExplicador(UUID.randomUUID().toString(), System.currentTimeMillis(), f, formato, cenario, exploracao)
+    }
+
+    fun comMensagemConferida(acao: (PedidoDeEnvio, RegistroPreparacao) -> Unit) {
+        val texto = textoMensagem
+        val tom = escolha.tom
+        val escolhaCapturada = escolha
+        val materialCapturado = material
+        copiado = false
+        depoisDeConferir {
+            runCatching {
+                val mat = materialCapturado.getOrThrow()
+                val impedimentos = impedimentosDaCentral(f, escolhaCapturada, mat)
+                require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
+                val registro = registrarPreparacao(
+                    UUID.randomUUID().toString(),
+                    System.currentTimeMillis(),
+                    mat,
+                    FormatoCentral.MENSAGEM,
+                    mapOf("tom" to tom.name)
+                )
+                acao(pedidoDaMensagem(mat, texto, gestoExplicito = true), registro)
+            }.onFailure { erro = it.message ?: "Não foi possível abrir a mensagem." }
+        }
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -221,7 +290,9 @@ fun CentralCompartilhamento(
 
         Secao("3. Formato") {
             Opcoes(FormatoCentral.entries, { it.rotulo }, { escolha.formato == it }) { mudou(escolha.copy(formato = it)) }
-            if (pacote.isNotEmpty() && escolha.formato in setOf(FormatoCentral.PDF, FormatoCentral.MP4)) {
+            if (explorando && escolha.formato == FormatoCentral.PDF) {
+                Text("PDF e HTML do explicador saem com os valores da exploração ao vivo.", style = MaterialTheme.typography.bodyMedium)
+            } else if (pacote.isNotEmpty() && escolha.formato in setOf(FormatoCentral.PDF, FormatoCentral.MP4)) {
                 Text("Cenário do pacote para PDF, HTML do explicador e MP4", style = MaterialTheme.typography.labelLarge)
                 Opcoes(pacote, { it }, { it == pacoteAtual }) { pacoteAtual = it }
             }
@@ -229,12 +300,18 @@ fun CentralCompartilhamento(
 
         when (escolha.formato) {
             FormatoCentral.PDF -> {
-                Botao("Compartilhar PDF") { aoPdf(indicePacote) }
-                Botao("Compartilhar HTML do explicador") { aoHtmlExplicador(indicePacote) }
+                Botao("Compartilhar PDF") {
+                    depoisDeConferir { aoPdf(indicePacote) { guardarExplicador(FormatoCentral.PDF, indicePacote, it) } }
+                }
+                Botao("Compartilhar HTML do explicador") {
+                    depoisDeConferir { aoHtmlExplicador(indicePacote) { guardarExplicador(FormatoCentral.HTML, indicePacote, it) } }
+                }
             }
-            FormatoCentral.MP4 -> painelMp4(indicePacote) { rotulo ->
-                mudou(escolha.copy(formato = formatoInicial(rotulo)))
-            }
+            FormatoCentral.MP4 -> painelMp4(
+                indicePacote,
+                { rotulo -> mudou(escolha.copy(formato = formatoInicial(rotulo))) },
+                EnvioMp4({ conferir() }) { guardarExplicador(FormatoCentral.MP4, indicePacote, null) }
+            )
             FormatoCentral.MENSAGEM -> Secao("4. Mensagem") {
                 Opcoes(TomMensagem.entries, { it.rotulo }, { escolha.tom == it }) { mudou(escolha.copy(tom = it)) }
                 if (escolha.tom == TomMensagem.PERSONALIZADO) {
@@ -246,27 +323,26 @@ fun CentralCompartilhamento(
                     {
                         textoMensagem = it
                         erro = null
+                        copiado = false
                     },
                     Modifier.fillMaxWidth(),
                     label = { Text("Texto que será compartilhado") },
                     minLines = 6
                 )
                 Botao("Abrir folha com a mensagem") {
-                    runCatching {
-                        val mat = material.getOrThrow()
-                        val impedimentos = impedimentosDaCentral(f, escolha, mat)
-                        require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
-                        val pedido = pedidoDaMensagem(mat, textoMensagem, gestoExplicito = true)
+                    comMensagemConferida { pedido, registro ->
                         abrirFolhaTexto(ctx, pedido)
-                        val registro = aoAbrirFolha(
-                            registroDaPreparacao(UUID.randomUUID().toString(), System.currentTimeMillis(), mat, FormatoCentral.MENSAGEM, mapOf("tom" to escolha.tom.name))
-                        )
-                        scope.launch {
-                            runCatching { withContext(Dispatchers.IO) { acrescentarPreparacao(ctx, registro) } }
-                                .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
-                        }
-                    }.onFailure { erro = it.message ?: "Não foi possível abrir a mensagem." }
+                        guardar { aoAbrirFolha(registro) }
+                    }
                 }
+                BotaoSecundario("Copiar texto") {
+                    comMensagemConferida { pedido, registro ->
+                        copiarTexto(ctx, pedido)
+                        copiado = true
+                        guardar { registro }
+                    }
+                }
+                if (copiado) Text("Texto copiado. Nada foi enviado.", style = MaterialTheme.typography.bodyMedium)
             }
             else -> Secao("4. Arquivo") {
                 if (escolha.formato == FormatoCentral.PNG || escolha.formato == FormatoCentral.CARDS) {
@@ -286,12 +362,13 @@ fun CentralCompartilhamento(
                             val job = scope.launch {
                                 try {
                                     val resultado = runCatching {
+                                        conferir()?.let { error(it) }
                                         val mat = material.getOrThrow()
                                         val impedimentos = impedimentosDaCentral(f, escolhaCapturada, mat)
                                         require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
                                         val arquivos = prepararArquivos(ctx, f, formato, ids, mat)
                                         withContext(Dispatchers.IO) {
-                                            gravarHistorico(ctx, registroDaPreparacao(registroId, System.currentTimeMillis(), mat, formato))
+                                            gravarHistorico(ctx, registrarPreparacao(registroId, System.currentTimeMillis(), mat, formato))
                                         }
                                         Preparado(registroId, arquivos, mimeDoFormato(formato))
                                     }
@@ -338,14 +415,16 @@ fun CentralCompartilhamento(
                 } else {
                     Text("Pronto: " + atual.arquivos.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodyMedium)
                     Botao("Abrir folha do Android") {
-                        runCatching { abrirFolhaArquivos(ctx, atual.arquivos, atual.mime) }
-                            .onSuccess {
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, atual.registroId, ::aoAbrirFolha) } }
-                                        .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
+                        depoisDeConferir {
+                            runCatching { abrirFolhaArquivos(ctx, atual.arquivos, atual.mime) }
+                                .onSuccess {
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, atual.registroId, ::aoAbrirFolha) } }
+                                            .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
+                                    }
                                 }
-                            }
-                            .onFailure { erro = it.message ?: "Não foi possível abrir a folha." }
+                                .onFailure { erro = it.message ?: "Não foi possível abrir a folha." }
+                        }
                     }
                 }
             }
@@ -359,7 +438,7 @@ fun CentralCompartilhamento(
                 historico.forEach { r ->
                     Column {
                         Text(
-                            "${data.format(Date(r.data))} · ${r.formato.rotulo} · v${r.versao} · ${r.versaoMaterial.rotulo} · ${rotuloDoEstado(r.estado)}",
+                            "${data.format(Date(r.data))} · ${r.formato.rotulo} · v${r.versao} · ${r.versaoMaterial?.rotulo ?: "Explicador"} · ${rotuloDoEstado(r.estado)}",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(r.cenarios.joinToString { it.nome }, style = MaterialTheme.typography.bodySmall)
@@ -367,11 +446,13 @@ fun CentralCompartilhamento(
                             TextButton({ comparacao = r.id to runCatching { compararComAtual(r, f) }.getOrElse { listOf(it.message ?: "Não foi possível comparar.") } }) {
                                 Text("Comparar com atual")
                             }
-                            TextButton({
-                                runCatching { reproduzirPreparacao(r, f) }
-                                    .onSuccess { comparacao = r.id to listOf("Reproduzido com as premissas originais: ${it.cenarios.size} cenário(s). Revise antes de enviar.") }
-                                    .onFailure { comparacao = r.id to listOf(it.message ?: "Não foi possível reproduzir.") }
-                            }) { Text("Reproduzir") }
+                            if (r.versaoMaterial != null) {
+                                TextButton({
+                                    runCatching { reproduzirPreparacao(r, f) }
+                                        .onSuccess { comparacao = r.id to listOf("Reproduzido com as premissas originais: ${it.cenarios.size} cenário(s). Revise antes de enviar.") }
+                                        .onFailure { comparacao = r.id to listOf(it.message ?: "Não foi possível reproduzir.") }
+                                }) { Text("Reproduzir") }
+                            }
                             if (r.estado == EstadoPreparacao.PREPARADO || r.estado == EstadoPreparacao.FOLHA_ABERTA) {
                                 TextButton({
                                     scope.launch {

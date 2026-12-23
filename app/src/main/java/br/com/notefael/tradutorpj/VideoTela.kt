@@ -51,6 +51,7 @@ fun PainelVideoExport(
     cenario: Int?,
     selecionados: Set<CapituloVideo>,
     aoAlterarSelecionados: (Set<CapituloVideo>) -> Unit,
+    envio: EnvioMp4? = null,
     aoTrocarFormato: (String) -> Unit
 ) {
     if (!ficha.aprovada) return
@@ -192,30 +193,35 @@ fun PainelVideoExport(
                 fun iniciarComTela(telaCapturada: Tela) {
                     jobAtivo = scope.launch {
                         try {
-                            val resultado = try {
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val roteiro = roteiroDoVideo(ficha, cenario, selecionados, telaCapturada)
-                                        val destino = File(diretorioEnvios(ctx), nomeVideo(ficha))
-                                        exportarVideoLocal(
-                                            roteiro = roteiro,
-                                            destinoFinal = destino,
-                                            cancelado = { flagCancelado.get() || !isActive },
-                                            onProgresso = { p ->
-                                                if (p.percentual < 100) {
-                                                    scope.launch(Dispatchers.Main) {
-                                                        if (emAndamento && !flagCancelado.get()) progresso = p
+                            val recusa = envio?.revalidar?.invoke()
+                            val resultado = if (recusa != null) {
+                                ResultadoVideo.Falha(recusa)
+                            } else {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val roteiro = roteiroDoVideo(ficha, cenario, selecionados, telaCapturada)
+                                            val destino = File(diretorioEnvios(ctx), nomeVideo(ficha))
+                                            exportarVideoLocal(
+                                                roteiro = roteiro,
+                                                destinoFinal = destino,
+                                                cancelado = { flagCancelado.get() || !isActive },
+                                                onProgresso = { p ->
+                                                    if (p.percentual < 100) {
+                                                        scope.launch(Dispatchers.Main) {
+                                                            if (emAndamento && !flagCancelado.get()) progresso = p
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        )
-                                    }.getOrElse { e ->
-                                        if (e is CancellationException) throw e
-                                        ResultadoVideo.Falha(e.message ?: "Não foi possível preparar o roteiro do vídeo.")
+                                            )
+                                        }.getOrElse { e ->
+                                            if (e is CancellationException) throw e
+                                            ResultadoVideo.Falha(e.message ?: "Não foi possível preparar o roteiro do vídeo.")
+                                        }
                                     }
+                                } catch (_: CancellationException) {
+                                    ResultadoVideo.Cancelado()
                                 }
-                            } catch (_: CancellationException) {
-                                ResultadoVideo.Cancelado()
                             }
 
                             when (resultado) {
@@ -227,8 +233,14 @@ fun PainelVideoExport(
                                         quadroAtual = resultado.roteiro.totalQuadros,
                                         totalQuadros = resultado.roteiro.totalQuadros
                                     )
-                                    runCatching { abrirFolhaCompartilhamento(ctx, resultado.arquivo, MIME_VIDEO_MP4) }
-                                        .onFailure { erro = "Vídeo pronto, mas não foi possível abrir o compartilhamento." }
+                                    val mudou = envio?.revalidar?.invoke()
+                                    if (mudou != null) {
+                                        erro = mudou
+                                    } else {
+                                        runCatching { abrirFolhaCompartilhamento(ctx, resultado.arquivo, MIME_VIDEO_MP4) }
+                                            .onSuccess { envio?.folhaAberta?.invoke() }
+                                            .onFailure { erro = "Vídeo pronto, mas não foi possível abrir o compartilhamento." }
+                                    }
                                 }
                                 is ResultadoVideo.Cancelado -> {
                                     erro = resultado.motivo

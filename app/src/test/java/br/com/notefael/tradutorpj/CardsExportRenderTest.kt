@@ -25,7 +25,7 @@ class CardsExportRenderTest {
         val dir = File("build/cards-m45").apply { mkdirs() }
         val serie = gravarPngs(dir, f, montarCards(f, medidaAndroid()))
         val unica = gravarPngs(dir, f, listOf(montarImagemUnica(f, medidaAndroid()))).single()
-        assertEquals(7, serie.size)
+        assertEquals(8, serie.size)
         assertEquals(serie.map { it.name }, serie.map { it.name }.sorted())
         for (arq in serie + unica) {
             val b = BitmapFactory.decodeFile(arq.path)

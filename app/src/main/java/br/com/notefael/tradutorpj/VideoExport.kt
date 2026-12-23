@@ -178,6 +178,32 @@ fun quebrarTextoVideo(texto: String, maximoCaracteresPorLinha: Int = 38): List<S
     return saida
 }
 
+private const val LINHAS_ORIGEM_POR_CENA = 12
+
+/** O que cabe no cartão abaixo do título e do destaque; além disso o desenho cortaria o fim do texto. */
+internal const val LINHAS_POR_CENA = 14
+
+/** Palavras que ainda cabem no tempo máximo de uma cena, já descontado o título (ver [calcularDuracaoLeituraMs]). */
+private const val PALAVRAS_ORIGEM_POR_CENA = 32
+
+/** Reparte as origens em cenas, sem passar da altura do cartão nem do tempo de leitura. */
+private fun cenasDeOrigem(textos: List<String>): List<List<String>> {
+    fun palavras(linhas: List<String>) = linhas.sumOf { l -> l.split(Regex("\\s+")).count { it.isNotEmpty() } }
+    val cenas = mutableListOf<List<String>>()
+    var atual = emptyList<String>()
+    for (parte in textos.flatMap { quebrarTextoVideo(it).chunked(LINHAS_ORIGEM_POR_CENA) }) {
+        val junto = atual + parte
+        if (atual.isNotEmpty() && (junto.size > LINHAS_ORIGEM_POR_CENA || palavras(junto) > PALAVRAS_ORIGEM_POR_CENA)) {
+            cenas += atual
+            atual = parte
+        } else {
+            atual = junto
+        }
+    }
+    if (atual.isNotEmpty()) cenas += atual
+    return cenas
+}
+
 /** Capítulos disponíveis para seleção na ficha aprovada. */
 fun capitulosDisponiveis(f: Ficha, cenario: Int? = null): List<CapituloVideo> {
     val o = JSONObject(fichaParaCliente(f, cenario).dados)
@@ -319,6 +345,20 @@ fun roteiroDoVideo(
             barras = emptyList(),
             transicao = TransicaoVideo.DESLIZAR
         )
+        // Só o formato curto: o vídeo é lido no tempo. A origem compara o aprovado original com o que vai no vídeo.
+        val origens = linhasDeOrigem(f, fichaParaCliente(f, cenario))
+        val nota = listOfNotNull(NOTA_DADO_OFICIAL.takeIf { origens.any { it.rotulo == OrigemNumero.OFICIAL.rotulo } })
+        rascunhos += cenasDeOrigem(origens.map { it.curta } + nota).map { linhas ->
+            RascunhoCena(
+                id = CapituloVideo.MEMORIA.id,
+                titulo = TITULO_ORIGENS,
+                subtitulo = expl.nomeCenario,
+                destaque = "",
+                linhas = linhas,
+                barras = emptyList(),
+                transicao = TransicaoVideo.DESLIZAR
+            )
+        }
     }
 
     // Caso o usuário tenha escolhido apenas GRAFICO num tema sem barras, garante falha explícita.
@@ -335,8 +375,18 @@ fun roteiroDoVideo(
         ehEncerramento = true
     )
 
-    val total = rascunhos.size
-    val cenas = rascunhos.mapIndexed { i, r ->
+    // Texto longo continua em outra cena, em vez de perder as últimas linhas (muitas vezes, a fonte).
+    val inteiras = rascunhos.flatMap { r ->
+        if (r.barras.isNotEmpty() || r.linhas.size <= LINHAS_POR_CENA) {
+            listOf(r)
+        } else {
+            r.linhas.chunked(LINHAS_POR_CENA).mapIndexed { i, linhas ->
+                if (i == 0) r.copy(linhas = linhas) else r.copy(titulo = "${r.titulo} (continuação)", destaque = "", linhas = linhas)
+            }
+        }
+    }
+    val total = inteiras.size
+    val cenas = inteiras.mapIndexed { i, r ->
         val textoLeitura = listOf(r.titulo, r.destaque).plus(r.linhas).joinToString(" ")
         CenaVideo(
             id = r.id,

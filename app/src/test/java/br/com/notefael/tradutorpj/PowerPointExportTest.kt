@@ -62,7 +62,7 @@ class PowerPointExportTest {
         val p = partes(bytes)
         val slides = slides(bytes)
         assertEquals(
-            listOf("Consórcio · Padaria Exemplo", "Premissas", "Cenários", "Gráfico", "Risco", "Memória de cálculo", "Fontes"),
+            listOf("Consórcio · Padaria Exemplo", "Premissas", "Cenários", "Gráfico", "Risco", "Memória de cálculo", TITULO_ORIGENS, "Fontes"),
             slides.map(::titulo)
         )
         slides.forEach { assertEquals(1, it.textos().count { t -> t == aviso }) }

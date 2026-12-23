@@ -86,7 +86,7 @@ class CentralCompartilhamentoInstrumentadaTest {
     fun rolagemVerticalAlcancaSecao4MensagemEHistoricoComPreviaLimitada() {
         val f = fichaAprovada()
         val material = materialDaEscolha(f, cenariosDePreparacao(f), EscolhaCentral(formato = FormatoCentral.CARDS))
-        acrescentarPreparacao(ctx, registroDaPreparacao("inst-hist-1", 1_700_000_000_000L, material, FormatoCentral.CARDS))
+        acrescentarPreparacao(ctx, registrarPreparacao("inst-hist-1", 1_700_000_000_000L, material, FormatoCentral.CARDS))
 
         compose.setContent {
             val localCtx = LocalContext.current
@@ -111,9 +111,10 @@ class CentralCompartilhamentoInstrumentadaTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "Cards",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> }
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, _, _ -> }
                         )
                     }
                 }
@@ -158,9 +159,10 @@ class CentralCompartilhamentoInstrumentadaTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "MP4",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, trocarFormato ->
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, trocarFormato, _ ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TextButton(onClick = { trocarFormato("PDF") }) { Text("Compartilhar em PDF") }
                                     TextButton(onClick = { trocarFormato("HTML") }) { Text("Compartilhar em HTML") }
@@ -203,9 +205,10 @@ class CentralCompartilhamentoInstrumentadaTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "Cards",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> },
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, _, _ -> },
                             prepararArquivos = { _, _, _, _, _ ->
                                 val n = execucoes.incrementAndGet()
                                 if (falhar.get()) throw IllegalStateException("Erro simulado")

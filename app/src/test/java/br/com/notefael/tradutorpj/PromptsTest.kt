@@ -12,7 +12,7 @@ class PromptsTest {
         """{"valor":150000,"prazo":36,"taxa":1.5,"reserva":0,"lance":0,"explicacao":"Exemplo","risco":"Risco","fonte":"BCB","formula":"pmt","calculo":"passo a passo","cenarios":[{"nome":"Base","valor":150000,"prazo":36,"taxa":1.5,"formula":"pmt","calculo":"c1"},{"nome":"Prazo maior","valor":150000,"prazo":48,"taxa":1.5,"formula":"pmt","calculo":"c2"},{"nome":"Conservador","valor":150000,"prazo":36,"taxa":1.9,"formula":"pmt","calculo":"c3"}]}"""
 
     @Test fun versoesDePromptForamAtualizadasEEnviadas() {
-        assertEquals(9, promptVersao)
+        assertEquals(10, promptVersao)
         assertEquals(5, VERSAO_PROMPT_INEDITO)
         var enviado = ""
         solicitar(

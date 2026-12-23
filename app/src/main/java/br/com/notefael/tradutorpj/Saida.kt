@@ -52,6 +52,7 @@ fun compartilhar(
     pdf: Boolean,
     cenario: Int? = null,
     modo: ModoExportacao = ModoExportacao.APROVADO,
+    aoAbrir: (exploracao: String?) -> Unit = {},
     aoFalhar: (String) -> Unit = {}
 ) {
     if (!f.aprovada) {
@@ -78,7 +79,8 @@ fun compartilhar(
                 }
                 val arq = prepararArquivo(ctx, f, pdf, cenario, tela, exploracao = exploracao)
                 abrirFolhaCompartilhamento(ctx, arq, tipoMime(pdf))
-            }.onFailure {
+                exploracao
+            }.onSuccess(aoAbrir).onFailure {
                 val motivo = (it as? IllegalArgumentException)?.message ?: "Não foi possível preparar o arquivo."
                 aoFalhar(motivo)
             }

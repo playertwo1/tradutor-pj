@@ -12,7 +12,7 @@ import org.json.*
 const val aviso = "Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
 
 @Suppress("ktlint:standard:property-naming")
-const val promptVersao = 9
+const val promptVersao = 10
 
 @Suppress("ktlint:standard:property-naming")
 const val modeloVersao = 9

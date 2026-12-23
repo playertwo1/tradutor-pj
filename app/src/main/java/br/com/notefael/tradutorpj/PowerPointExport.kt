@@ -96,7 +96,8 @@ private fun slidesDeTabela(titulo: String, larguras: List<Int>, linhas: List<Lis
 private fun percentual(n: Double) = BigDecimal.valueOf(n).stripTrailingZeros().toPlainString().replace('.', ',') + "%"
 
 private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx> {
-    val o = JSONObject(fichaParaCliente(f, cenario).dados)
+    val pronta = fichaParaCliente(f, cenario)
+    val o = JSONObject(pronta.dados)
     val produto = f.produto
     val base = produto in produtos
     val rotuloTaxa = when (produto) {
@@ -231,6 +232,8 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
         grafico +
         slidesDeTexto("Risco", listOf(o.optString("risco"))) +
         slidesDeTexto("Memória de cálculo", memoria) +
+        // A origem compara o aprovado original (f) com o que vai no arquivo (pronta).
+        slidesDeTexto(TITULO_ORIGENS, notasDeOrigem(f, pronta)) +
         slidesDeTexto("Fontes", fontes)
 }
 

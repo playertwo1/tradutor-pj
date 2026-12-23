@@ -19,6 +19,8 @@ class Opcoes(
     val conferir: (JSONObject) -> Diagnostico? = { null },
     /** "Meu jeito de escrever" ligado; vazio deixa o pedido como antes. */
     val amostra: String = "",
+    /** Regras pessoais que valem neste pedido (M51); vazio deixa o pedido como antes. */
+    val regras: String = "",
     val aoCorrigir: (Desfecho.AguardandoRevisao) -> Unit = {}
 )
 

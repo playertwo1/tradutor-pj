@@ -36,6 +36,9 @@ fun observacoesDoTexto(indices: String): List<LeituraOficial> = TRECHO_INDICE.fi
     }.getOrNull()
 }.toList()
 
+/** Número para ler na tela: vírgula decimal. O texto gravado (`textoDosIndices`) continua com ponto. */
+internal fun decimalLegivel(n: BigDecimal): String = n.toPlainString().replace('.', ',')
+
 enum class SituacaoCotacao { ATUAL, CACHE, DEFASADA }
 
 data class Cotacao(val leitura: LeituraOficial, val situacao: SituacaoCotacao) {
@@ -47,7 +50,7 @@ data class Cotacao(val leitura: LeituraOficial, val situacao: SituacaoCotacao) {
             SituacaoCotacao.CACHE -> "Guardado no aparelho, não é a cotação de agora"
             SituacaoCotacao.DEFASADA -> "Defasado, não é a cotação atual"
         }
-        return "$prefixo: ${leitura.serie.rotulo} ${leitura.valor.toPlainString()} ${leitura.serie.unidade} · $datas"
+        return "$prefixo: ${leitura.serie.rotulo} ${decimalLegivel(leitura.valor)} ${leitura.serie.unidade} · $datas"
     }
 }
 
@@ -150,7 +153,7 @@ data class VariacaoIndicador(val antes: LeituraOficial, val depois: LeituraOfici
         get() = depois.dataReferencia.isAfter(antes.dataReferencia) && depois.valor.compareTo((correcao ?: antes).valor) != 0
 
     fun texto(): String {
-        fun v(l: LeituraOficial) = "${l.valor.toPlainString()} ${serie.unidade} (${br(l.dataReferencia)})"
+        fun v(l: LeituraOficial) = "${decimalLegivel(l.valor)} ${serie.unidade} (${br(l.dataReferencia)})"
         val partes = mutableListOf<String>()
         if (corrigida) partes += "Correção retrospectiva: a fonte revisou ${br(antes.dataReferencia)} de ${v(antes)} para ${v(correcao!!)}."
         if (atualizada) partes += "Atualização: valor novo publicado, de ${v(correcao ?: antes)} para ${v(depois)}."
@@ -247,7 +250,7 @@ fun reabrirExplicador(
             efeitos = antes.itens.map { EfeitoResultado(it.campo, it.centavos, depois.item(it.campo).centavos) }
             if (taxaNova != null && taxaNova.compareTo(taxa) != 0) {
                 taxaAplicada = taxaNova
-                avisoCusto = "Taxa de ${taxa.toPlainString()}% para ${taxaNova.toPlainString()}%."
+                avisoCusto = "Taxa de ${decimalLegivel(taxa)}% para ${decimalLegivel(taxaNova)}%."
             }
         }
     }
@@ -272,7 +275,7 @@ fun reabrirExplicador(
             val campo = campoDoResultado(original.produto)
             registro.put("taxa", taxa.toDouble())
             registro.put("resultado", efeitos.first { it.campo == campo }.depois.toDouble())
-            registro.put("calculo", "Recalculado com a taxa de ${taxa.toPlainString()}%. Revise o texto antes de aprovar.")
+            registro.put("calculo", "Recalculado com a taxa de ${decimalLegivel(taxa)}%. Revise o texto antes de aprovar.")
         }
         rascunho = original.copy(id = novoId, versao = versao, dados = dados.toString(), data = agora, aprovada = false)
     }

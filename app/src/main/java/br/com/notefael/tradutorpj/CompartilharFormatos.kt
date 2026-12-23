@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -94,6 +95,14 @@ fun abrirFolhaTexto(ctx: Context, pedido: PedidoDeEnvio) {
         )
     )
 }
+
+/** M49.1 · Copia o texto revisado. Copiar não é enviar. */
+fun copiarTexto(ctx: Context, pedido: PedidoDeEnvio) {
+    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mensagem para o cliente", pedido.texto))
+}
+
+/** M44.4 · A ficha como está gravada agora. Fora da thread principal, depois das gravações pendentes. */
+suspend fun relerDoAcervo(ctx: Context, id: String): Ficha? = Biblioteca.emOrdem { Biblioteca.doProcesso(ctx).dao.todas().firstOrNull { it.id == id } }
 
 /** Lê o histórico. Arquivo ilegível lança erro: quem chama não sobrescreve o que não conseguiu ler. */
 fun lerPreparacoesOuFalhar(ctx: Context): List<RegistroPreparacao> {

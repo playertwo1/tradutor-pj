@@ -197,9 +197,9 @@ class PesquisaTest {
         assertTrue(h.resumo.contains("último valor de cada mês"))
         assertEquals(
             listOf(
-                "CDI · 31/01/2025 · 0.01 % a.d.",
-                "CDI · 28/02/2025 · 0.02 % a.d.",
-                "CDI · 31/03/2025 · 0.03 % a.d.",
+                "CDI · 31/01/2025 · 0,01 % a.d.",
+                "CDI · 28/02/2025 · 0,02 % a.d.",
+                "CDI · 31/03/2025 · 0,03 % a.d.",
                 "Lacuna: CDI sem dado em 04/2025."
             ),
             h.linhas.map { it.texto }

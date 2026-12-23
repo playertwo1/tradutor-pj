@@ -111,7 +111,16 @@ fun fichaParaCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null)
     require(f.aprovada) { "Aprove o explicador antes de enviar." }
     val validado = exploracaoValidada(f, exploracao)
     val visual = visualEmbutido(f.dados)
-    val dados = dadosParaCliente(validado ?: f.dadosDoLeitor(), visual != null, cenario)
+    // A exploração já diz o cenário que estava na tela: o escolhido na central não pode trocar os números dela.
+    val dados = dadosParaCliente(validado ?: f.dadosDoLeitor(), visual != null, if (validado == null) cenario else null)
+    if (validado != null &&
+        f.produto !in produtos &&
+        f.controlesDoPacote() == null &&
+        dados.optInt("selecionado", 0) != JSONObject(f.dadosDoLeitor()).optInt("selecionado", 0)
+    ) {
+        // O resultado gravado é do cenário aprovado, não do explorado.
+        dados.remove("resultado")
+    }
     if (validado != null && f.produto in produtos) {
         val parcela = resultadoEsperado(
             f.produto,
@@ -163,11 +172,19 @@ private fun mesmoNumero(a: String, b: String): Boolean {
     return x.compareTo(y) == 0
 }
 
+/** Uma linha de origem. [curta] é o formato do vídeo; [completa] leva também a explicação. */
+internal data class LinhaOrigem(val nome: String, val valor: String, val rotulo: String, val detalhe: String) {
+    val curta: String get() = "$nome: $valor · $rotulo"
+    val completa: String get() = "$curta. $detalhe"
+}
+
+internal const val NOTA_DADO_OFICIAL = "Dado oficial não é cotação de hoje."
+
 /**
  * M26 · Uma linha por número do arquivo do cliente. O que difere do aprovado (cenário escolhido ou exploração)
  * sai como hipótese alterada, nunca com a origem do aprovado. Os cenários em si são os do aprovado.
  */
-private fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
+internal fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<LinhaOrigem> {
     val originais = origensDoExplicador(aprovada).associateBy { it.campo }
     val exportados = origensDoExplicador(pronta).filterNot { it.campo.startsWith("cenário ") } +
         originais.values.filter { it.campo.startsWith("cenário ") }
@@ -180,24 +197,27 @@ private fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
             val antes = originais[item.campo]
             if (antes != null && !mesmoNumero(antes.valor, item.valor)) {
                 val conta = if (item.origem == OrigemNumero.CALCULADA) " Recalculado na simulação. ${item.detalhe}" else ""
-                "$nome: $valor · Hipótese alterada (simulação). No aprovado: ${valorLegivel(antes.campo, antes.valor, aprovada.produto)}.$conta"
+                val detalhe = "No aprovado: ${valorLegivel(antes.campo, antes.valor, aprovada.produto)}.$conta"
+                LinhaOrigem(nome, valor, "Hipótese alterada (simulação)", detalhe)
             } else {
                 // O arquivo do cliente não leva a marca do que veio do pedido: ela está só no aprovado.
                 val origem = if (item.origem == OrigemNumero.INFORMADA && antes != null) antes else item
-                "$nome: $valor · ${origem.origem.rotulo}. ${origem.detalhe}"
+                LinhaOrigem(nome, valor, origem.origem.rotulo, origem.detalhe)
             }
         }
 }
 
-private fun notasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
+internal fun notasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> = linhasDeOrigem(aprovada, pronta).map { it.completa } + rodapeDasOrigens(pronta)
+
+/** Referência citada e o limite da leitura sem internet. */
+internal fun rodapeDasOrigens(pronta: Ficha): List<String> {
     val fonte = JSONObject(pronta.dados).optString("fonte").trim()
     val referencia = if (fonte.isEmpty()) {
         "Nenhuma referência registrada."
     } else {
         "Referência citada no explicador (texto guardado, sem conferência de link): $fonte"
     }
-    return linhasDeOrigem(aprovada, pronta) + referencia +
-        "Valores deste arquivo, lidos sem internet. Dado oficial não é cotação de hoje."
+    return listOf(referencia, "Valores deste arquivo, lidos sem internet. $NOTA_DADO_OFICIAL")
 }
 
 private fun escaparHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

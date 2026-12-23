@@ -180,7 +180,7 @@ class ExcelExportTest {
         val bytes = gerar(ficha(dados(valor = 1234.56)))
         val cels = celulas(bytes)
         assertEquals(
-            listOf("Resumo", "Entradas", "Cenários", "Resultados", "Fórmulas", "Fontes"),
+            listOf("Resumo", "Entradas", "Cenários", "Resultados", "Fórmulas", "Fontes", "Origens"),
             xml(partes(bytes).getValue("xl/workbook.xml")).todos("sheet").map { it.getAttribute("name") }
         )
         assertEquals(Lida("n", "1234.56", null, 3), cels["Entradas!B2"])

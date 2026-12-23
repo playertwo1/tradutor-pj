@@ -24,12 +24,12 @@ class CardsExportTest {
     @Test fun serieOrdenadaComContextoEAvisoEmTodoCard() {
         val cards = montarCards(ficha(), medida)
         assertEquals(
-            listOf("Resumo", "Valor principal", "Premissas", "Composição e custos", "Riscos", "Memória e fonte", "Aviso"),
+            listOf("Resumo", "Valor principal", "Premissas", "Composição e custos", "Riscos", "Memória e fonte", "Origem dos números", "Origem dos números (continuação)", "Aviso"),
             cards.map { it.secao }
         )
         cards.forEachIndexed { i, c ->
             val t = texto(c)
-            assertTrue(t, t.startsWith("${i + 1} de 7 · ${c.secao}"))
+            assertTrue(t, t.startsWith("${i + 1} de ${cards.size} · ${c.secao}"))
             assertTrue(t, t.contains("Consórcio · Padaria Exemplo"))
             assertTrue(t, t.contains("Cenário: valores aprovados"))
             assertEquals(semEspaco(aviso), semEspaco(c.rodape.joinToString("") { it.texto }))
@@ -44,7 +44,7 @@ class CardsExportTest {
         val memoria = cards.single { it.secao == "Memória e fonte" }.corpo.map { it.texto }
         assertTrue("$memoria", "Parcela estimada: " + reais(1500.0) in memoria)
         assertEquals(3, cards.single { it.secao == "Composição e custos" }.barras.size)
-        assertEquals("Tradutor-PJ-Consorcio-Padaria-Exemplo-v3-card-01-de-07.png", nomeDoCard(ficha(), cards[0]))
+        assertEquals("Tradutor-PJ-Consorcio-Padaria-Exemplo-v3-card-01-de-09.png", nomeDoCard(ficha(), cards[0]))
     }
 
     @Test fun imagemUnicaTemTudo() {

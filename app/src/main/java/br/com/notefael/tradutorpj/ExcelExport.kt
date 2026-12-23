@@ -132,7 +132,8 @@ private class CenarioXlsx(val nome: String, val numeros: Map<String, BigDecimal>
 
 /** Recusa rascunho e número que diverge do recálculo. Devolve o arquivo .xlsx inteiro. */
 fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
-    val o = JSONObject(fichaParaCliente(f).dados)
+    val pronta = fichaParaCliente(f)
+    val o = JSONObject(pronta.dados)
     val produto = f.produto
     val base = produto in produtos
     val premissas = premissasDe(produto)
@@ -288,7 +289,16 @@ fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
         )
     )
 
-    return empacotar(listOf(resumo, entradas, abaCenarios, resultados, formulas, fontes))
+    // Só texto: a origem é a do aprovado e não muda quando alguém edita uma célula.
+    val origens = AbaXlsx(
+        "Origens",
+        listOf(34, 22, 30, 90),
+        listOf(cabecalho("Número", "Valor", "Origem", "Detalhe")) +
+            linhasDeOrigem(f, pronta).map { listOf(txt(it.nome), txt(it.valor), txt(it.rotulo), txt(it.detalhe)) } +
+            rodapeDasOrigens(pronta).map { listOf(txt("Observação"), txt(""), txt(""), txt(it)) }
+    )
+
+    return empacotar(listOf(resumo, entradas, abaCenarios, resultados, formulas, fontes, origens))
 }
 
 /** Remove o que o XML 1.0 não aceita. */

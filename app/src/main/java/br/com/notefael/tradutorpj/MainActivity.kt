@@ -295,6 +295,10 @@ fun MainActivity.Aplicativo() {
     fun preferir(k: String, v: String) {
         scope.launch(Dispatchers.IO) { bib.dao.definir(Preferencia(k, v)) }
     }
+    val regras = remember {
+        CadernoDeRegras(scope, { bib.dao.preferencias().firstOrNull { it.chave == CHAVE_REGRAS }?.valor }, bib.dao::definir)
+    }
+    LaunchedEffect(Unit) { regras.carregar() }
     fun guardarLocal(item: Ficha) {
         if (item.aprovada)return
         // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
@@ -844,6 +848,8 @@ fun MainActivity.Aplicativo() {
         validacaoConferencia = ValidacaoConferencia()
         val fundo = validacao.fundoReserva ?: 0.0
         val tipo = if (ajustando)anterior!!.produto else produto
+        // Só o toque em "Gerar nova versão" conta como correção: tentar de novo não repete, e mudança de número não vira regra.
+        if (exigirAjuste && !soTexto && numeros !is LeituraDoAjuste.Numeros) regras.mudar { it.registrarCorrecao(ajuste, tipo) }
         val grupo = anterior?.grupo ?: UUID.randomUUID().toString()
         val provedor = prov
         val doPedido = if (ajustando) emptyMap() else numerosDoPedido(tipo, valor, prazo, taxa)
@@ -860,6 +866,8 @@ fun MainActivity.Aplicativo() {
                     numeros is LeituraDoAjuste.Numeros -> Ajuste.MudarNumeros(ajuste, numeros.novos)
                     else -> Ajuste.SoLinguagem(ajuste)
                 }
+                val memoria = regras.gravadas()
+                if (memoria == null)avisoCurto(AVISO_REGRAS_ILEGIVEIS)
                 val (gerados, origem) = withContext(Dispatchers.IO) {
                     val origem = anterior?.let { registrarRevisao(bib.revisoes, grupo, it.id, it.dados) }
                     val envio = if (conversa != null)Historico(bib.revisoes, grupo).contextoDoAjuste(origem!!, conversa) else texto
@@ -882,6 +890,7 @@ fun MainActivity.Aplicativo() {
                                 else -> conferirConstantes(origem!!.conteudo, conversa)
                             },
                             amostra = lerMeuJeito(ctx.noBackupFilesDir).paraEnvio,
+                            regras = memoria?.textoParaPedido(tipo, grupo).orEmpty(),
                             aoCorrigir = { corrigido = it }
                         )
                     ) to origem
@@ -1475,7 +1484,10 @@ fun MainActivity.Aplicativo() {
                                 }
                             }
                         } else {
-                            Column(Modifier.fillMaxSize().then(if (abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal = 18.dp).then(if (leitorFixo)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Sem o efeito de esticar em Compartilhar: ele desenha a tela numa camada à parte e, com a WebView
+                            // já rolada para fora (área visível zero), o Android derruba o app (GLFunctorDrawable::onDraw).
+                            val esticar = if (compartilharRolavel) null else rememberOverscrollEffect()
+                            Column(Modifier.fillMaxSize().then(if (abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal = 18.dp).then(if (leitorFixo)Modifier else Modifier.verticalScroll(rememberScrollState(), overscrollEffect = esticar)).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val apresentarDeitado = apresentar && LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
                                 val etiquetaTeste: @Composable () -> Unit = { if (packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios", color = cores.primary) }
                                 val sairDaTela: @Composable () -> Unit = {
@@ -1771,6 +1783,7 @@ fun MainActivity.Aplicativo() {
                                             textoTravado = pedido
                                             trocaPendente = ""
                                         })
+                                        RegrasUsadas(regras, produto)
                                         Botao("Gerar com $prov") { gerarAgora() }
                                     }
                                     "Conectando", "Gerando" -> {
@@ -1828,6 +1841,7 @@ fun MainActivity.Aplicativo() {
                                             ajuste = it
                                             avisoAjuste = ""
                                         }
+                                        ficha?.let { RegrasUsadas(regras, it.produto, it.grupo) }
                                         Botao("Gerar nova versão") { gerarAgora(exigirAjuste = true) }
                                     }
                                     "Detalhe" -> if (f != null) {
@@ -1964,6 +1978,7 @@ fun MainActivity.Aplicativo() {
                                             preferir("formato", it)
                                         }
                                         MeuJeitoDeEscrever(ctx.noBackupFilesDir)
+                                        MinhasRegras(regras)
                                         Text("Organização")
                                         OutlinedButton({
                                             origem = TELA_AJUSTES
@@ -2331,17 +2346,18 @@ fun MainActivity.Aplicativo() {
                                             ctx,
                                             f,
                                             formato,
-                                            aoPdf = { i ->
+                                            explorando = modoExportacao == ModoExportacao.EXPLORACAO,
+                                            aoPdf = { i, aoAbrir ->
                                                 erroCompartilhar = ""
-                                                web?.let { compartilhar(ctx, f, it, true, i, modoExportacao) { motivo -> erroCompartilhar = motivo } }
+                                                web?.let { compartilhar(ctx, f, it, true, i, modoExportacao, aoAbrir) { motivo -> erroCompartilhar = motivo } }
                                             },
-                                            aoHtmlExplicador = { i ->
+                                            aoHtmlExplicador = { i, aoAbrir ->
                                                 erroCompartilhar = ""
-                                                web?.let { compartilhar(ctx, f, it, false, i, modoExportacao) { motivo -> erroCompartilhar = motivo } }
+                                                web?.let { compartilhar(ctx, f, it, false, i, modoExportacao, aoAbrir) { motivo -> erroCompartilhar = motivo } }
                                             },
-                                            painelMp4 = { i, trocarFormato ->
+                                            painelMp4 = { i, trocarFormato, envio ->
                                                 var capitulosVideo by remember(f.id) { mutableStateOf(CapituloVideo.entries.toSet()) }
-                                                PainelVideoExport(ctx, f, web, i, capitulosVideo, { capitulosVideo = it }) { rotulo ->
+                                                PainelVideoExport(ctx, f, web, i, capitulosVideo, { capitulosVideo = it }, envio) { rotulo ->
                                                     erroCompartilhar = ""
                                                     trocarFormato(rotulo)
                                                 }

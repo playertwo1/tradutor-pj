@@ -77,7 +77,7 @@ class HistoricoIndicesTest {
         val v = r.variacoes.single()
         assertTrue(v.corrigida)
         assertFalse(v.atualizada)
-        assertTrue("Correção retrospectiva" in v.texto() && "0.30" in v.texto() && "0.33" in v.texto())
+        assertTrue("Correção retrospectiva" in v.texto() && "0,30" in v.texto() && "0,33" in v.texto())
         assertNull(r.rascunho)
     }
 

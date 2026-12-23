@@ -134,7 +134,7 @@ class PesquisaTelaTest {
         tocar("Pesquisar fontes")
         assertEquals(1, urls.size)
         ve("CDI (SGS 12) · % a.d. · 02/01/2025 a 31/03/2025")
-        ve("CDI · 31/03/2025 · 0.049037 % a.d.")
+        ve("CDI · 31/03/2025 · 0,049037 % a.d.")
         ve("Lacuna: CDI sem dado em 02/2025.")
         ve("Lacuna: CDI sem dado de 04/2025 a 12/2025.")
         assertEquals(dados, ficha.dados)
@@ -185,6 +185,28 @@ class PesquisaTelaTest {
         assertTrue(criados.isEmpty())
     }
 
+    @Test fun compararMostraAntesEDepoisSemOferecerRascunho() {
+        val copia = ficha.copy()
+        abrir(responder = atualizadas)
+        compose.onNodeWithText("Nova taxa em % (só se o gerente informar)").performScrollTo().performTextInput("3,5")
+        tocar("Comparar com os valores atuais")
+        ve("de 12,25 % a.a. (02/01/2025) para 13,75 % a.a. (14/12/2026)")
+        ve("Taxa de 2% para 3,5%.")
+        // Price de 10.000 em 12 meses: 945,60 a 2% e 1.034,84 a 3,5%.
+        ve("945,60 →")
+        ve("1.034,84")
+        naoVe("Criar rascunho novo")
+        assertTrue(criados.isEmpty())
+        assertEquals(copia, ficha)
+    }
+
+    @Test fun compararSemTaxaNovaDizQueOCustoNaoMuda() {
+        abrir(responder = atualizadas)
+        tocar("Comparar com os valores atuais")
+        ve("sem uma nova taxa informada, o custo permanece o mesmo")
+        naoVe("Criar rascunho novo")
+    }
+
     @Test fun atualizarCriaRascunhoNaoAprovadoEOAprovadoFicaIgual() {
         val copia = ficha.copy()
         abrir(responder = atualizadas)
@@ -210,7 +232,7 @@ class PesquisaTelaTest {
         assertEquals(2, urls.size)
         ve("Nada foi substituído")
         naoVe("Criar rascunho novo")
-        ve("Selic (SGS 432): 12.25 % a.a. · referência 02/01/2025")
+        ve("Selic (SGS 432): 12,25 % a.a. · referência 02/01/2025")
         assertTrue(criados.isEmpty())
         assertEquals(dados, ficha.dados)
     }

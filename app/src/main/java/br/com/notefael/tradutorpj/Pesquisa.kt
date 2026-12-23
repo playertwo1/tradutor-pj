@@ -321,7 +321,7 @@ fun historicoDoPeriodo(a: AchadoBruto, periodo: Intervalo?): HistoricoPeriodo? {
     val maior = mostrados.maxOfOrNull { it.second.abs().toDouble() } ?: 0.0
     val linhas = mostrados.map { (d, v) ->
         val fracao = if (maior <= 0.0) 0f else (v.abs().toDouble() / maior).toFloat()
-        d to LinhaPeriodo("${serie.rotulo} · ${data(d)} · ${v.toPlainString()} ${serie.unidade}", fracao)
+        d to LinhaPeriodo("${serie.rotulo} · ${data(d)} · ${decimalLegivel(v)} ${serie.unidade}", fracao)
     }
     val comDado = pontos.map { YearMonth.from(it.first) }.toSet()
     val faltas = periodo?.let { p ->

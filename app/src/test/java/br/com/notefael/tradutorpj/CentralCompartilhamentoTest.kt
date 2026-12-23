@@ -28,6 +28,16 @@ class CentralCompartilhamentoTest {
         assertNull(indiceDoPacote("e1"))
     }
 
+    @Test fun releituraRecusaFichaSumidaRascunhoOuAlterada() {
+        val f = ficha()
+        assertNull(impedimentoDaReleitura(f, f.copy()))
+        assertTrue(impedimentoDaReleitura(f, null)!!.contains("não está mais"))
+        assertTrue(impedimentoDaReleitura(f, f.copy(aprovada = false))!!.contains("rascunho"))
+        for (mudada in listOf(f.copy(versao = 3), f.copy(dados = dados().put("taxa", 20).toString()), f.copy(cliente = "Outro"))) {
+            assertTrue(impedimentoDaReleitura(f, mudada)!!.contains("mudou"))
+        }
+    }
+
     @Test fun formatoInicialLeAsPreferenciasEVoltaParaPdf() {
         assertEquals(FormatoCentral.MP4, formatoInicial("MP4"))
         assertEquals(FormatoCentral.HTML, formatoInicial("HTML"))
@@ -111,7 +121,7 @@ class CentralCompartilhamentoTest {
     @Test fun abrirACancelarAFolhaNuncaViraEntrega() {
         val f = ficha()
         val material = materialDaEscolha(f, cenariosDePreparacao(f, explorados()), escolha36e60())
-        val registro = registroDaPreparacao("r1", 1_700_000_000_000L, material, FormatoCentral.CARDS, mapOf("tom" to "CONSULTIVO"))
+        val registro = registrarPreparacao("r1", 1_700_000_000_000L, material, FormatoCentral.CARDS, mapOf("tom" to "CONSULTIVO"))
         assertEquals(FormatoCentral.CARDS, registro.formato)
         assertEquals(EstadoPreparacao.PREPARADO, registro.estado)
         assertEquals(listOf("e1", "e3"), registro.cenarios.map { it.id })
@@ -131,7 +141,7 @@ class CentralCompartilhamentoTest {
         val f = ficha()
         val material = materialDaEscolha(f, cenariosDePreparacao(f, explorados()), escolha36e60())
         for (formato in FormatoCentral.entries) {
-            val r = registroDaPreparacao("r-${formato.name}", 1_700_000_000_000L, material, formato)
+            val r = registrarPreparacao("r-${formato.name}", 1_700_000_000_000L, material, formato)
             val volta = preparacoesDeJson(preparacoesParaJson(listOf(r))).single()
             assertEquals(formato, volta.formato)
             assertEquals(r, volta)
@@ -144,12 +154,12 @@ class CentralCompartilhamentoTest {
     @Test fun reproducaoUsaPremissasOriginaisECompararMostraOQueMudou() {
         val f = ficha()
         val material = materialDaEscolha(f, cenariosDePreparacao(f, explorados()), escolha36e60())
-        val registro = registroDaPreparacao("r1", 1_700_000_000_000L, material, FormatoCentral.PPTX)
+        val registro = registrarPreparacao("r1", 1_700_000_000_000L, material, FormatoCentral.PPTX)
         val reproduzido = reproduzirPreparacao(registro, f)
         assertEquals(material.cenarios.map { it.id }, reproduzido.cenarios.map { it.id })
         assertEquals(material.cenarios.map { it.dados }, reproduzido.cenarios.map { it.dados })
 
-        val original = registroDaPreparacao("r2", 1_700_000_000_000L, materialDaEscolha(f, cenariosDePreparacao(f), EscolhaCentral()), FormatoCentral.XLSX)
+        val original = registrarPreparacao("r2", 1_700_000_000_000L, materialDaEscolha(f, cenariosDePreparacao(f), EscolhaCentral()), FormatoCentral.XLSX)
         assertEquals(emptyList<String>(), compararComAtual(original, f))
         val atualizado = f.copy(dados = dados().put("taxa", 20).toString())
         assertTrue(compararComAtual(original, atualizado).any { it.contains("taxa") })

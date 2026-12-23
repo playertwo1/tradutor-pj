@@ -100,6 +100,7 @@ private fun conteudoDosCards(f: Ficha, cenario: Int?): ConteudoCards {
             listOf(forte("Como calculei")) + memoria.map(::texto) + forte("Fonte") +
                 (listOf(expl.fonte) + expl.indices.split('\n').filter { it.isNotBlank() }).map(::texto) + texto(origem)
         ),
+        SecaoCard("Origem dos números", notasDeOrigem(f, fichaParaCliente(f, cenario)).map(::texto)),
         SecaoCard(
             "Aviso",
             listOf(texto(aviso), texto("Cenário: ${expl.nomeCenario}. $origem"), texto("Os riscos, a memória de cálculo e a fonte estão nos cards anteriores."))

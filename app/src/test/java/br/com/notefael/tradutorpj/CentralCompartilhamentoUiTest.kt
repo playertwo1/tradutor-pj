@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -41,6 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -107,7 +109,7 @@ class CentralCompartilhamentoUiTest {
     fun retrato412x915MantemPrevia300DpEAlcancaSecao4PreviaMensagemEHistorico() {
         val f = fichaAprovada()
         val material = materialDaEscolha(f, cenariosDePreparacao(f), EscolhaCentral(formato = FormatoCentral.CARDS))
-        acrescentarPreparacao(ctx, registroDaPreparacao("hist-1", 1_700_000_000_000L, material, FormatoCentral.CARDS))
+        acrescentarPreparacao(ctx, registrarPreparacao("hist-1", 1_700_000_000_000L, material, FormatoCentral.CARDS))
 
         compose.setContent {
             val localCtx = LocalContext.current
@@ -133,9 +135,10 @@ class CentralCompartilhamentoUiTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "Cards",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> }
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, _, _ -> }
                         )
                     }
                 }
@@ -197,9 +200,10 @@ class CentralCompartilhamentoUiTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "MP4",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, trocarFormato ->
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, trocarFormato, _ ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TextButton(onClick = {
                                         erroCompartilhar = ""
@@ -251,9 +255,10 @@ class CentralCompartilhamentoUiTest {
                             ctx = localCtx,
                             f = f,
                             formatoAtual = "Cards",
-                            aoPdf = {},
-                            aoHtmlExplicador = {},
-                            painelMp4 = { _, _ -> },
+                            aoPdf = { _, _ -> },
+                            aoHtmlExplicador = { _, _ -> },
+                            reler = { f },
+                            painelMp4 = { _, _, _ -> },
                             prepararArquivos = { _, _, _, _, _ ->
                                 val tentativa = execucoes.incrementAndGet()
                                 if (falharNaProxima.get()) {
@@ -323,5 +328,121 @@ class CentralCompartilhamentoUiTest {
         }
         assertEquals(3, execucoes.get())
         assertEquals(2, lerPreparacoesOuFalhar(ctx).size)
+    }
+
+    private fun abrirCentral(f: Ficha, formatoAtual: String, reler: suspend (String) -> Ficha?, aoPdf: (Int?, (String?) -> Unit) -> Unit = { _, _ -> }) {
+        compose.setContent {
+            val localCtx = LocalContext.current
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        CentralCompartilhamento(
+                            ctx = localCtx,
+                            f = f,
+                            formatoAtual = formatoAtual,
+                            aoPdf = aoPdf,
+                            aoHtmlExplicador = { _, _ -> },
+                            painelMp4 = { _, _, _ -> },
+                            reler = reler
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun esperarTexto(texto: String) = compose.waitUntil(timeoutMillis = 5_000L) {
+        runCatching { compose.onNodeWithText(texto).fetchSemanticsNode() }.isSuccess
+    }
+
+    private fun area() = ctx.getSystemService(android.content.ClipboardManager::class.java)
+
+    private fun folhaAberta() = Shadows.shadowOf(ctx as android.app.Application).nextStartedActivity
+
+    @Test
+    fun copiarTextoCopiaOExibidoRelidoForaDaTelaPrincipalESemEnviar() {
+        val f = fichaAprovada()
+        val naPrincipal = AtomicBoolean(true)
+        abrirCentral(f, "Mensagem", {
+            naPrincipal.set(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+            f
+        })
+        compose.onNodeWithText("Texto que será compartilhado").performScrollTo().performTextReplacement("Texto revisado pelo autor")
+        // Editado sem vínculo novo continua valendo: copia o que está na tela.
+        compose.onNodeWithText("Copiar texto").performScrollTo().performClick()
+        esperarTexto("Texto copiado. Nada foi enviado.")
+        assertEquals("Texto revisado pelo autor", area().primaryClip!!.getItemAt(0).text.toString())
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.waitForIdle()
+            lerPreparacoesOuFalhar(ctx).size == 1
+        }
+        assertEquals(EstadoPreparacao.PREPARADO, lerPreparacoesOuFalhar(ctx).single().estado)
+        assertEquals(false, naPrincipal.get())
+        assertNull(folhaAberta())
+    }
+
+    @Test
+    fun copiarEAbrirSaoRecusadosQuandoAFichaMudouNoAcervo() {
+        val f = fichaAprovada()
+        abrirCentral(f, "Mensagem", { f.copy(aprovada = false) })
+        for (botao in listOf("Copiar texto", "Abrir folha com a mensagem")) {
+            compose.onNodeWithText(botao).performScrollTo().performClick()
+            esperarTexto("Bloqueado: O explicador voltou a rascunho. Aprove antes de enviar.")
+        }
+        assertNull(area().primaryClip)
+        assertNull(folhaAberta())
+        assertEquals(0, lerPreparacoesOuFalhar(ctx).size)
+    }
+
+    @Test
+    fun mensagemVaziaNaoECopiada() {
+        val f = fichaAprovada()
+        abrirCentral(f, "Mensagem", { f })
+        compose.onNodeWithText("Texto que será compartilhado").performScrollTo().performTextReplacement("")
+        compose.onNodeWithText("Copiar texto").performScrollTo().performClick()
+        esperarTexto("Bloqueado: Mensagem vazia.")
+        assertNull(area().primaryClip)
+        assertEquals(0, lerPreparacoesOuFalhar(ctx).size)
+    }
+
+    @Test
+    fun prepararEAbrirFolhaDeArquivoRelemAFicha() {
+        val f = fichaAprovada()
+        var gravada: Ficha? = null
+        abrirCentral(f, "HTML", { gravada })
+        compose.onNodeWithText("Preparar HTML").performScrollTo().performClick()
+        esperarTexto("Bloqueado: O explicador não está mais na biblioteca.")
+        assertEquals(0, lerPreparacoesOuFalhar(ctx).size)
+
+        gravada = f
+        compose.onNodeWithText("Preparar HTML").performScrollTo().performClick()
+        esperarTexto("Abrir folha do Android")
+        gravada = f.copy(versao = 2)
+        compose.onNodeWithText("Abrir folha do Android").performScrollTo().performClick()
+        esperarTexto("Bloqueado: O aprovado mudou. Abra de novo e prepare outra vez.")
+        assertNull(folhaAberta())
+        assertEquals(EstadoPreparacao.PREPARADO, lerPreparacoesOuFalhar(ctx).single().estado)
+    }
+
+    @Test
+    fun pdfSoEntraNoHistoricoQuandoAFolhaAbre() {
+        val f = fichaAprovada()
+        var abrir: ((String?) -> Unit)? = null
+        abrirCentral(f, "PDF", { f }) { _, aoAbrir -> abrir = aoAbrir }
+        compose.onNodeWithText("Compartilhar PDF").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.waitForIdle()
+            abrir != null
+        }
+        // Toque sem folha (geração falhou ou ainda roda) não registra.
+        compose.waitForIdle()
+        assertEquals(0, lerPreparacoesOuFalhar(ctx).size)
+        compose.runOnUiThread { abrir!!.invoke(null) }
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.waitForIdle()
+            lerPreparacoesOuFalhar(ctx).size == 1
+        }
+        val r = lerPreparacoesOuFalhar(ctx).single()
+        assertEquals(FormatoCentral.PDF to EstadoPreparacao.FOLHA_ABERTA, r.formato to r.estado)
     }
 }

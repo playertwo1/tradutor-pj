@@ -88,7 +88,43 @@ class MensagemTest {
             listOf("PDF", "HTML", "PNG", "CARDS", "PPTX", "XLSX", "MP4", "MENSAGEM"),
             FormatoCentral.values().map { it.name }
         )
-        assertEquals(listOf("PDF", "HTML", "MENSAGEM"), FormatoCentral.values().filter { it.disponivel }.map { it.name })
-        assertThrows(IllegalArgumentException::class.java) { registrarPreparacao("r", 1L, material(), FormatoCentral.MP4) }
+        for (formato in FormatoCentral.values()) assertEquals(formato, registrarPreparacao("r", 1L, material(), formato).formato)
+    }
+
+    @Test fun historicoGravadoAntesContinuaLegivel() {
+        val antigo = """[{"id":"r0","data":1000,"fichaId":"f1","versao":2,"formato":"CARDS","versaoMaterial":"RESUMIDA","alcance":"CONGELADO","parametros":[],"opcoes":{},"estado":"FOLHA_ABERTA","cenarios":[{"id":"original","nome":"Original aprovado","valores":{"valor":100000},"formula":"credito","calculo":"parcela","aprovado":true}]}]"""
+        val r = preparacoesDeJson(antigo).single()
+        assertEquals(VersaoMaterial.RESUMIDA, r.versaoMaterial)
+        assertEquals(AlcanceHtml.CONGELADO, r.alcance)
+        assertThrows(org.json.JSONException::class.java) { preparacoesDeJson(antigo.replace("\"formato\":\"CARDS\",", "")) }
+    }
+
+    @Test fun registroDoExplicadorDizOQueSaiu() {
+        val aprovado = registroDoExplicador("r1", 1000L, ficha, FormatoCentral.PDF)
+        assertEquals("Original aprovado", aprovado.cenarios.single().nome)
+        assertTrue(aprovado.cenarios.single().aprovado)
+        assertEquals(48.0, aprovado.cenarios.single().valores.getValue("prazo"), 0.0)
+        assertNull(aprovado.versaoMaterial)
+        assertEquals(EstadoPreparacao.FOLHA_ABERTA, aprovado.estado)
+
+        val explorado = registroDoExplicador("r2", 1000L, ficha, FormatoCentral.HTML, exploracao = """{"prazo":36}""")
+        assertEquals("Exploração ao vivo", explorado.cenarios.single().nome)
+        assertFalse(explorado.cenarios.single().aprovado)
+        assertEquals(36.0, explorado.cenarios.single().valores.getValue("prazo"), 0.0)
+        assertEquals(listOf(aprovado, explorado), preparacoesDeJson(preparacoesParaJson(listOf(aprovado, explorado))))
+        assertEquals(listOf("Exploração ao vivo · prazo: 36.0 → 48.0"), compararComAtual(explorado, ficha))
+        assertThrows(IllegalArgumentException::class.java) { reproduzirPreparacao(explorado, ficha) }
+        assertThrows(IllegalArgumentException::class.java) { registroDoExplicador("r3", 1L, ficha.copy(aprovada = false), FormatoCentral.PDF) }
+        assertThrows(IllegalArgumentException::class.java) { registroDoExplicador("r4", 1L, ficha, FormatoCentral.PDF, exploracao = """{"formula":"outra"}""") }
+    }
+
+    @Test fun registroDoExplicadorUsaOCenarioDoPacote() {
+        val cenario = { n: String, v: Int -> JSONObject().put("nome", n).put("valor", v).put("prazo", 12).put("taxa", 1).put("formula", "f $n").put("calculo", "c $n") }
+        val dados = JSONObject(ficha.dados).put("cenarios", org.json.JSONArray().put(cenario("Base", 1000)).put(cenario("Alto", 2000)))
+        val pacote = ficha.copy(produto = "Investimento", dados = dados.toString())
+        val r = registroDoExplicador("r1", 1000L, pacote, FormatoCentral.MP4, cenario = 1).cenarios.single()
+        assertEquals("c2" to "Alto", r.id to r.nome)
+        assertEquals(2000.0, r.valores.getValue("valor"), 0.0)
+        assertThrows(IllegalArgumentException::class.java) { registroDoExplicador("r2", 1L, pacote, FormatoCentral.MP4, cenario = 5) }
     }
 }
