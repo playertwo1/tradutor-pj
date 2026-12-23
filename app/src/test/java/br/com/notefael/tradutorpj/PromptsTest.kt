@@ -12,8 +12,8 @@ class PromptsTest {
         """{"valor":150000,"prazo":36,"taxa":1.5,"reserva":0,"lance":0,"explicacao":"Exemplo","risco":"Risco","fonte":"BCB","formula":"pmt","calculo":"passo a passo","cenarios":[{"nome":"Base","valor":150000,"prazo":36,"taxa":1.5,"formula":"pmt","calculo":"c1"},{"nome":"Prazo maior","valor":150000,"prazo":48,"taxa":1.5,"formula":"pmt","calculo":"c2"},{"nome":"Conservador","valor":150000,"prazo":36,"taxa":1.9,"formula":"pmt","calculo":"c3"}]}"""
 
     @Test fun versoesDePromptForamAtualizadasEEnviadas() {
-        assertEquals(8, promptVersao)
-        assertEquals(4, VERSAO_PROMPT_INEDITO)
+        assertEquals(9, promptVersao)
+        assertEquals(5, VERSAO_PROMPT_INEDITO)
         var enviado = ""
         solicitar(
             "Explique consórcio de R$ 200 mil",
@@ -60,10 +60,10 @@ class PromptsTest {
         ) { "BCB SGS 432" }
         assertTrue(enviado.contains("Didática da explicação financeira"))
         assertTrue(enviado.contains("traduzindo jargões financeiros e PJ"))
-        assertTrue(enviado.contains("(1) o que é a atividade ou operação financeira"))
-        assertTrue(enviado.contains("(2) como ela funciona na prática"))
-        assertTrue(enviado.contains("(3) qual é o impacto financeiro e operacional"))
-        assertTrue(enviado.contains("Tom para conversa com cliente e guardrails"))
+        assertTrue(enviado.contains("o que é a operação"))
+        assertTrue(enviado.contains("como ela funciona no dia a dia da empresa"))
+        assertTrue(enviado.contains("quanto pesa no caixa e no custo total"))
+        assertTrue(enviado.contains("Guardrails: o gerente lê o texto junto com o cliente"))
         assertTrue(enviado.contains("Nunca invente fatos, números, taxas, alíquotas tributárias, regras fiscais, políticas ou marcas de banco"))
         assertTrue(enviado.contains("sugira perguntas objetivas"))
         assertTrue(enviado.contains("próximos passos práticos"))
@@ -116,7 +116,7 @@ class PromptsTest {
         val detalhado = textoEnviado(pedido, efeito(confirmarTroca(proporTroca(base, "Detalhado"))).plano)
 
         assertTrue(rapido.contains("Orientação do modo: resposta concisa e direta"))
-        assertTrue(conversacional.contains("Orientação do modo: tom empático e claro"))
+        assertTrue(conversacional.contains("Orientação do modo: diálogo com o cliente"))
         assertTrue(detalhado.contains("Orientação do modo: análise estruturada comparando cenários"))
         assertTrue(detalhado.length < ComposicaoPedido.MAXIMO_PEDIDO)
     }

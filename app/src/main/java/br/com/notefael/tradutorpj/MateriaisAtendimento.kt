@@ -11,6 +11,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -25,12 +26,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.io.InputStream
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,7 +43,8 @@ import kotlinx.coroutines.withContext
  * Materiais do atendimento (M30, M32, M33, M35). Lógica pura no topo e [MateriaisAtendimentoEstado], testados em
  * MateriaisAtendimentoTest.kt. Telas: AnexosTela.kt (arquivos), ConhecimentoTela.kt (base e memória) e a seção montada aqui.
  * Persistência: RepositorioMateriais.kt, no armazenamento interno; o atendimento volta como estava ao reabrir.
- * Nada deste arquivo envia dados. Só o que o gerente inclui com "Incluir no pedido" é entregue, por [aoIncluirNoPedido],
+ * A única rede daqui é a leitura de um link público, com toque em "Ler página" ([LeitorHttp]).
+ * Nada deste arquivo envia materiais. Só o que o gerente inclui com "Incluir no pedido" é entregue, por [aoIncluirNoPedido],
  * à tela principal, que o anexa ao pedido de geração. [previaDoPedido] segue como lógica de M34, sem uso na tela.
  */
 
@@ -334,6 +340,82 @@ fun blocoDoPedido(incluidos: List<TrechoIncluido>): String {
     }.trimEnd()
 }
 
+// ---------- M33.1 link público ----------
+
+/** [instrucoes]: ordens achadas na página, só para avisar. [procurou]: o gerente escreveu o que procurar. */
+data class LeituraDeLink(val resultado: ResultadoLink, val instrucoes: List<InstrucaoEmbutida>, val procurou: Boolean)
+
+/** Palavras de "O que procurar". As curtas ("de", "a") casariam com tudo; só valem se não houver outras. */
+fun termosProcurados(texto: String): List<String> {
+    val todos = texto.split(Regex("""[^\p{L}\p{N}%]+""")).filter { it.isNotEmpty() }
+    return todos.filter { it.length >= 3 }.ifEmpty { todos }
+}
+
+/** Uma consulta por vez. Nada é lido sem chamada a [ler]. */
+class ConsultaDeLink(
+    private val novoLeitor: () -> LeitorDePagina = { LeitorHttp() },
+    private val emSegundoPlano: CoroutineDispatcher = Dispatchers.IO
+) {
+    var carregando by mutableStateOf(false)
+        private set
+    var leitura by mutableStateOf<LeituraDeLink?>(null)
+        private set
+    private var leitor: LeitorDePagina? = null
+    private var trabalho: Job? = null
+
+    /** Chame na thread principal. Toque repetido durante a leitura não abre outra. */
+    fun ler(escopo: CoroutineScope, endereco: String, procurar: String, hoje: LocalDate = LocalDate.now()) {
+        if (carregando || endereco.isBlank()) return
+        carregando = true
+        leitura = null
+        val desta = novoLeitor()
+        leitor = desta
+        trabalho = escopo.launch {
+            try {
+                leitura = withContext(emSegundoPlano) {
+                    val termos = termosProcurados(procurar)
+                    val resultado = consultarLink(endereco, termos, hoje, desta)
+                    val instrucoes = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto).instrucoes }
+                    LeituraDeLink(resultado, instrucoes.orEmpty(), termos.isNotEmpty())
+                }
+            } finally {
+                carregando = false
+            }
+        }
+    }
+
+    fun cancelar() {
+        trabalho?.cancel()
+        (leitor as? Closeable)?.close()
+        carregando = false
+    }
+}
+
+private const val COLECAO_LINKS = "Links públicos"
+private const val TAMANHO_TITULO_LINK = 80
+
+/**
+ * Guarda o texto da página na base deste atendimento, pelo mesmo cadastro da tela de conhecimento, com o endereço
+ * final e a data na origem. O limite é o mesmo do texto de um anexo; acima dele nada é guardado.
+ */
+fun guardarLink(base: BaseConhecimento, sessao: SessaoConhecimento, lido: ResultadoLink.Lido): GuardaAnexo {
+    val limite = LIMITES_ANEXO.textoMaximo
+    if (lido.texto.length > limite) {
+        val maximo = "%,d".format(Locale.forLanguageTag("pt-BR"), limite)
+        return GuardaAnexo.Recusado("O texto da página passa de $maximo caracteres e não foi guardado. Nada foi cortado.")
+    }
+    val origem = "${lido.url} · consultado em ${lido.consultadoEm.format(FORMATO_DATA)}"
+    if (base.materiais(sessao).any { it.origem == origem && it.texto == lido.texto.trim() }) {
+        return GuardaAnexo.Recusado("Esta página já está na base deste atendimento.")
+    }
+    val caminho = runCatching { java.net.URI(lido.url).path }.getOrNull().orEmpty().trimEnd('/')
+    val titulo = (lido.origem + caminho).take(TAMANHO_TITULO_LINK)
+    return when (val r = base.cadastrar(sessao, MaterialNovo(titulo, COLECAO_LINKS, origem, lido.texto))) {
+        is ResultadoCadastro.Aceito -> GuardaAnexo.Guardado(r.base)
+        is ResultadoCadastro.Recusado -> GuardaAnexo.Recusado(r.causa.mensagem)
+    }
+}
+
 /** Raiz única dos materiais, no armazenamento interno: usada pela tela e pela geração (vínculo ao grupo). */
 fun repositorioDeMateriais(contexto: Context): RepositorioMateriais = RepositorioMateriais(File(contexto.filesDir, "materiais"))
 
@@ -480,6 +562,19 @@ class MateriaisAtendimentoEstado(
         salvar()
     }
 
+    /** Devolve a mensagem para mostrar junto do botão. */
+    fun guardarLink(lido: ResultadoLink.Lido): String = when (val r = guardarLink(base, sessao, lido)) {
+        is GuardaAnexo.Guardado -> {
+            alterarBase(r.base)
+            if (sessao.temporaria) {
+                "Página na base desta conversa temporária. Ela não é gravada no aparelho."
+            } else {
+                "Página guardada na base deste atendimento."
+            }
+        }
+        is GuardaAnexo.Recusado -> r.mensagem
+    }
+
     fun alternarTrecho(t: TrechoCitavel) {
         val atuais = trechos[t.materialId].orEmpty()
         val nova = if (atuais.any { it.posicao == t.posicao }) atuais.filterNot { it.posicao == t.posicao } else atuais + t
@@ -559,6 +654,8 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     var destinatario by remember { mutableStateOf("") }
     var comparacao by remember { mutableStateOf<Comparacao?>(null) }
     val comparados = remember { mutableStateListOf<String>() }
+    val consulta = remember { ConsultaDeLink() }
+    DisposableEffect(consulta) { onDispose { consulta.cancelar() } }
 
     LaunchedEffect(estado) {
         val alvo = estado ?: return@LaunchedEffect
@@ -666,6 +763,8 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             aoRemoverFonte = { id -> e.removerFonte(id) }
         )
 
+        BlocoLinkPublico(consulta) { lido -> e.guardarLink(lido) }
+
         TituloSecao("Comparar materiais")
         Text(
             "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
@@ -698,6 +797,62 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         if (e.incluidos.isNotEmpty()) {
             Text("No pedido agora: ${e.incluidos.size} trecho(s). Mudou a escolha? Toque em Incluir no pedido de novo.", style = MaterialTheme.typography.bodyMedium)
             e.incluidos.forEach { Text("• ${it.origem}", style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+private const val TRECHO_NA_TELA = 600
+private const val INSTRUCOES_NA_TELA = 5
+
+/** Abaixo disso, o mais provável é a página montar o conteúdo com JavaScript, que o app não executa. */
+private const val POUCO_TEXTO = 300
+
+@Composable
+internal fun BlocoLinkPublico(consulta: ConsultaDeLink, aoGuardar: (ResultadoLink.Lido) -> String) {
+    val escopo = rememberCoroutineScope()
+    var endereco by remember { mutableStateOf("") }
+    var procurar by remember { mutableStateOf("") }
+    var mensagem by remember { mutableStateOf<String?>(null) }
+
+    TituloSecao("Link público")
+    Campo("Endereço (https://…)", endereco) { endereco = it }
+    Campo("O que procurar (opcional)", procurar) { procurar = it }
+    Text("Ao tocar em Ler página, este aparelho acessa o endereço direto na internet.", style = MaterialTheme.typography.bodyMedium)
+    Botao("Ler página", enabled = !consulta.carregando && endereco.isNotBlank()) {
+        mensagem = null
+        consulta.ler(escopo, endereco, procurar)
+    }
+    if (consulta.carregando) Text("Lendo a página…", style = MaterialTheme.typography.bodyMedium)
+
+    val leitura = consulta.leitura ?: return
+    when (val r = leitura.resultado) {
+        is ResultadoLink.Recusado -> Text("${r.recusa.mensagem} A página não foi lida.", style = MaterialTheme.typography.bodyMedium)
+        is ResultadoLink.Inacessivel -> Text("${r.falha.mensagem} A página não foi lida.", style = MaterialTheme.typography.bodyMedium)
+        is ResultadoLink.Lido -> Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Origem: ${r.origem}", style = MaterialTheme.typography.titleSmall)
+                Text(r.url, style = MaterialTheme.typography.bodySmall)
+                Text("consultado em ${r.consultadoEm.format(FORMATO_DATA)} · ${r.classe.rotulo}", style = MaterialTheme.typography.bodySmall)
+                if (r.texto.length < POUCO_TEXTO) {
+                    Text("Veio pouco texto. A página pode montar o conteúdo só no navegador, e isso o app não lê.", style = MaterialTheme.typography.bodyMedium)
+                }
+                val trecho = r.trecho
+                when {
+                    trecho != null -> {
+                        val corte = if (trecho.texto.length > TRECHO_NA_TELA) "…" else ""
+                        Text("Linha ${trecho.linha}: “${trecho.texto.take(TRECHO_NA_TELA)}$corte”", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    leitura.procurou -> Text("Não achei os termos na página.", style = MaterialTheme.typography.bodyMedium)
+                    else -> Text("Escreva em “O que procurar” e leia de novo para ver um trecho.", style = MaterialTheme.typography.bodyMedium)
+                }
+                leitura.instrucoes.take(INSTRUCOES_NA_TELA).forEach {
+                    Text("Linha ${it.citacao.linha}: ${it.tipo.rotulo}. Ignorado; nada foi executado.", style = MaterialTheme.typography.bodySmall)
+                }
+                val restantes = leitura.instrucoes.size - INSTRUCOES_NA_TELA
+                if (restantes > 0) Text("Mais $restantes trecho(s) com ordens, também ignorados.", style = MaterialTheme.typography.bodySmall)
+                Botao("Guardar como material") { mensagem = aoGuardar(r) }
+                mensagem?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }

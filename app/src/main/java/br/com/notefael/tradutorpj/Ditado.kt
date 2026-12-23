@@ -317,6 +317,30 @@ internal fun reservaELance(t: String): ReservaELance {
     return ReservaELance(trechos, reserva)
 }
 
+// ---------- M67.3 · Prazo dito como gente fala. Só prazo: taxa e período nunca são deduzidos. ----------
+
+private val palavrasDePrazo = (unidadesFaladas.keys + dezADezenove.keys + dezenas.keys + centenas.keys).joinToString("|")
+private val numeroDePrazo = """(?:\d+|(?:$palavrasDePrazo)(?:\s+e\s+(?:$palavrasDePrazo))*)(?![\p{L}])"""
+private val mesesEmPalavras = rx("""(?<![\p{L}\d])(?:$palavrasDePrazo)(?:\s+e\s+(?:$palavrasDePrazo))*\s+m[eê]s(?:es)?(?![\p{L}])""")
+
+// "Uns dois anos" só é prazo como resposta ou depois de "em", "por", "prazo". "Há uns dois anos" é história.
+private val anosAproximados = rx(
+    """(?:^|[.,;:!?\n]|(?<![\p{L}])(?:em|por|s[aã]o|seriam?|acho que|talvez|melhor|na verdade|prazo(?:\s+(?:de|é|e|em|seria)){0,2}))\s*""" +
+        """((?:uns|umas|cerca de|em torno de|mais ou menos|aproximadamente)\s+$numeroDePrazo\s+anos?(?![\p{L}])(?:\s+e\s+meio)?)""" +
+        """(?!\s+(?:atr[aá]s|pra c[aá]|para c[aá]|de(?!\s+prazo)(?![\p{L}])))"""
+)
+
+/** [aproximado]: anos ditos com "uns", "cerca de"... O app converte e mostra o que entendeu. */
+internal data class PrazoFalado(val inicio: Int, val trecho: String, val meses: Int, val aproximado: Boolean)
+
+internal fun prazosFalados(texto: String): List<PrazoFalado> {
+    fun ler(g: MatchGroup, aproximado: Boolean) = interpretarDitado(g.value).prazoMeses
+        ?.takeIf { aproximado || it > 1 }
+        ?.let { PrazoFalado(g.range.first, g.value, it, aproximado) }
+    return mesesEmPalavras.findAll(texto).mapNotNull { ler(it.groups[0]!!, false) }.toList() +
+        anosAproximados.findAll(texto).mapNotNull { ler(it.groups[1]!!, true) }.toList()
+}
+
 fun interpretarDitado(falado: String): PedidoDitado {
     val n = normalizarDitado(falado)
     val t = n.texto

@@ -12,10 +12,10 @@ import org.json.*
 const val aviso = "Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
 
 @Suppress("ktlint:standard:property-naming")
-const val promptVersao = 8
+const val promptVersao = 9
 
 @Suppress("ktlint:standard:property-naming")
-const val modeloVersao = 8
+const val modeloVersao = 9
 val produtos = listOf("Consórcio", "SAC × Price", "Capital de giro", "Antecipação")
 
 @Entity
@@ -372,7 +372,7 @@ fun html(f: Ficha, escuro: Boolean? = null): String {
  el('barra').style.background='linear-gradient(to right,var(--c1) 0 '+parte+'%,var(--c2) '+parte+'% '+(parte+adm)+'%,var(--c3) '+(parte+adm)+'% 100%)';
  el('barra').setAttribute('role','img');el('barra').setAttribute('aria-label',el('grafico').textContent)
  }else el('barra').style.display='none';
- el('extra').textContent=c?'Lance: '+money(lanceValor)+' · Crédito: '+(100/(1+j+r/100)).toFixed(1)+'%':s?'SAC · 1ª '+money(b)+' · última '+money(v/n*(1+j)):a?'Desconto: '+money(v-z):g?'Total: '+money(z*n):d.calculo;
+ el('extra').textContent=c?'Lance: '+money(lanceValor)+' · Crédito: '+(100/(1+j+r/100)).toFixed(1).replace('.',',')+'%':s?'SAC · 1ª '+money(b)+' · última '+money(v/n*(1+j)):a?'Desconto: '+money(v-z):g?'Total: '+money(z*n):d.calculo;
  el('memoria').textContent=(c?'Crédito × (1 + administração + reserva) ÷ prazo':a?'Valor × (1 − taxa mensal × meses)':s||g?'Price = valor × i ÷ (1 − (1+i)⁻ⁿ)'+(s?' · SAC inicial = valor ÷ prazo + valor × i':''):d.formula+' '+d.calculo)+' · '+money(v)+' · '+n+' meses · '+d.taxa+'%'+(c?' · reserva '+r+'% · Lance: '+money(lanceValor):'')+' · '+el('resultado').textContent;
  let igual=(+d.valor==+base.valor)&&(+d.prazo==+base.prazo)&&(+d.taxa==+base.taxa)&&((+d.reserva||0)==(+base.reserva||0))&&((+d.lance||0)==(+base.lance||0))&&((+d.selecionado||0)==(+base.selecionado||0));
  let nome=Array.isArray(d.cenarios)&&d.cenarios[(+d.selecionado)||0]?d.cenarios[(+d.selecionado)||0].nome:(igual?'valores aprovados':'exploração');

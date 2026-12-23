@@ -3,6 +3,7 @@ package br.com.notefael.tradutorpj
 /**
  * Geração sintética, sem rede, pelo mesmo caminho do release. Palavras no pedido simulam falhas: cota, offline,
  * divergente (fica bloqueado) e reparo (primeira resposta inválida, segunda válida). "simples" muda só a linguagem.
+ * "robotizado" devolve texto com cara de IA, para ver o aviso da M65; "Reescrever só o texto" devolve texto natural.
  * Produto "Estudo de caso" ou "Equipamento CNC" gera o pacote de [CasoSinteticoEstudo] passando por [solicitar],
  * leitura do contrato, diagnóstico e captura de controles. O texto "estudo de caso" sozinho não decide: com outro
  * produto escolhido (por exemplo Consórcio) vale a escolha, e um estudo de consórcio nunca vira CNC por conta própria.
@@ -36,7 +37,12 @@ fun geracaoDoBuild(pedido: String, provedor: String, cofre: Cofre, produto: Stri
             val t = valor("taxa", 16.0)
             val r = valor("reserva", 2.0)
             val parcela = if (errado) 0.0 else Math.round((resultadoEsperado(produto, v, n, t, r) ?: 0.0) * 100) / 100.0
-            val mensagem = if (pedido.contains("simples", true)) "Conta simplificada." else "Cenário de teste."
+            val mensagem = when {
+                pedido.contains("Reescreva só o texto") -> "A parcela é fixa e cabe no caixa."
+                pedido.contains("robotizado", true) -> "Vale ressaltar que esta é uma solução robusta — crucial para a empresa."
+                pedido.contains("simples", true) -> "Conta simplificada."
+                else -> "Cenário de teste."
+            }
             """{"valor":$v,"prazo":$n,"taxa":$t,"reserva":$r,"lance":${valor("lance", 20.0)},"explicacao":"$mensagem","risco":"Lance sem garantia.","fonte":"Exemplo fictício","formula":"v*(1+i+r)/n","calculo":"Exemplo sintético","resultado":$parcela}"""
         }
     }

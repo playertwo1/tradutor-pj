@@ -9,10 +9,10 @@ import org.json.JSONObject
  */
 
 enum class TomMensagem(val rotulo: String, val abertura: String, val fecho: String) {
-    PROFISSIONAL("Profissional", "Olá. Preparei a simulação de {produto} para {cliente}.", "Fico à disposição para dúvidas."),
-    CONSULTIVO("Consultivo", "Olá! Montei a simulação de {produto} para apoiar a decisão da {cliente}.", "Podemos revisar juntos qual cenário faz mais sentido?"),
-    OBJETIVO("Objetivo", "Simulação de {produto} · {cliente}.", "Dúvidas, me chame."),
-    INFORMAL("Informal", "Oi! Segue a simulação de {produto} que fiz para a {cliente}.", "Qualquer coisa, é só falar."),
+    PROFISSIONAL("Profissional", "Olá. Fiz a simulação de {produto} para {cliente}.", "Veja se o prazo e os valores cabem no caixa."),
+    CONSULTIVO("Consultivo", "Olá! Fiz a simulação de {produto} para a {cliente} comparar antes de decidir.", "Como esses valores ficam no caixa de vocês?"),
+    OBJETIVO("Objetivo", "Simulação de {produto} · {cliente}.", ""),
+    INFORMAL("Informal", "Oi! Fiz a simulação de {produto} para a {cliente}.", "Dá uma olhada e me conta o que achou."),
     PERSONALIZADO("Personalizado", "", "")
 }
 

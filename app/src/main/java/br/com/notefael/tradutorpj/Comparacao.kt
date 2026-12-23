@@ -17,7 +17,7 @@ import java.time.LocalDate
 data class RespostaPagina(val urlFinal: String, val status: Int, val texto: String)
 
 /**
- * A implementação real fica de fora. Só recebe o endereço: não há como passar cookie, sessão ou credencial,
+ * Implementação real em [LeitorHttp]. Só recebe o endereço: não há como passar cookie, sessão ou credencial,
  * e ela não pode usar o armazenamento de cookies do navegador ou da WebView.
  */
 fun interface LeitorDePagina {
@@ -35,7 +35,11 @@ enum class FalhaLink(val mensagem: String) {
     SEM_RESPOSTA("A página não respondeu."),
     ERRO("A página devolveu erro."),
     EXIGE_ACESSO("A página exige acesso."),
-    VAZIA("A página veio sem conteúdo.")
+    VAZIA("A página veio sem conteúdo."),
+    NAO_PUBLICO("O endereço não é público."),
+    REDIRECIONAMENTO("A página leva a um endereço que o app não segue."),
+    TIPO("O endereço não é uma página de texto."),
+    GRANDE_DEMAIS("A página passa de 2 MB.")
 }
 
 sealed class ResultadoLink {
@@ -63,13 +67,14 @@ sealed class ResultadoLink {
 private val parametroDeSessao =
     Regex("""(?i)(?:^|[&;])(?:access_token|token|auth|session(?:id)?|sessao|sid|jwt|key|api_?key|senha|password)=""")
 private val hostLocal = Regex("""(?i)localhost|.*\.local(?:host)?|.*\.internal|[\d.]+|\[.*\]""")
-private val caminhoDeLogin = Regex("""(?i)/(?:login|signin|sign-in|entrar|auth)(?:[/.]|$)""")
+internal val caminhoDeLogin = Regex("""(?i)/(?:login|signin|sign-in|entrar|auth)(?:[/.]|$)""")
 
-private fun recusaDe(url: String): RecusaLink? {
+internal fun recusaDe(url: String): RecusaLink? {
     val uri = runCatching { URI(url) }.getOrNull() ?: return RecusaLink.ENDERECO
     if (!"https".equals(uri.scheme, ignoreCase = true)) return RecusaLink.SEM_HTTPS
     if (uri.rawUserInfo != null) return RecusaLink.CREDENCIAL
-    val host = uri.host ?: return RecusaLink.ENDERECO
+    // O ponto final ("localhost.") é o mesmo nome.
+    val host = uri.host?.trimEnd('.') ?: return RecusaLink.ENDERECO
     if (hostLocal.matches(host) || '.' !in host) return RecusaLink.NAO_PUBLICO
     if (parametroDeSessao.containsMatchIn(uri.rawQuery.orEmpty())) return RecusaLink.CREDENCIAL
     return null
@@ -82,6 +87,8 @@ fun consultarLink(url: String, termos: Collection<String>, hoje: LocalDate, leit
     fun falhou(f: FalhaLink) = ResultadoLink.Inacessivel(endereco, hoje, f)
     val resposta = try {
         leitor.ler(URI(endereco))
+    } catch (e: PaginaRecusada) {
+        return falhou(e.falha)
     } catch (_: Exception) {
         return falhou(FalhaLink.SEM_RESPOSTA)
     }

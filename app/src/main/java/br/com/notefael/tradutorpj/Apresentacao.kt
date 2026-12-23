@@ -60,6 +60,9 @@ fun leitorBloqueiaRede(): Boolean = true
 /** Girar, apresentar, sair e abrir a prévia devolvem o mesmo estado serializado. */
 fun conservarControles(estado: String, passo: PassoApresentacao): String = estado
 
+/** Impressão digital do que a ficha mostra ao abrir. Muda quando o rascunho é editado ou aprovado com outros valores. */
+fun baseDaSessao(f: Ficha): String = f.id + ":" + runCatching { f.dadosDoLeitor() }.getOrDefault("").hashCode()
+
 /** A versão aprovada gravada não é reescrita pela exploração. */
 fun versaoGravada(aprovada: String): String = aprovada
 

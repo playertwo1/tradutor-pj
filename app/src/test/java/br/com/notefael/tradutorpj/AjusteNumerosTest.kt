@@ -118,7 +118,7 @@ class AjusteNumerosTest {
     @Test fun prazoValorETaxaNovosSaoAceitos() {
         val envios = mutableListOf<String>()
         val (h, v2) = ajustar("mude o prazo para 24 meses", resposta(prazo = 24), envios = envios)
-        assertEquals(listOf("prazo: 18.0 → 24.0"), mudou(h, v2))
+        assertEquals(listOf("prazo: 18 → 24"), mudou(h, v2))
         assertEquals("v1", v2.origemId)
         assertEquals(1, envios.size)
         assertTrue(envios[0].contains("\nprazo = 24.0\n"))
@@ -127,7 +127,7 @@ class AjusteNumerosTest {
         assertFalse(envios[0].contains("valor:prazo"))
 
         val (h2, outra) = ajustar("valor de 100 mil e taxa 1,8% ao mês", resposta(valor = 100000.0, taxa = 1.8))
-        assertEquals(listOf("taxa: 2.1 → 1.8", "valor: 80000.0 → 100000.0"), mudou(h2, outra))
+        assertEquals(listOf("taxa: 2,1 → 1,8", "valor: 80.000 → 100.000"), mudou(h2, outra))
     }
 
     @Test fun campoNaoPedidoAlteradoEhRecusado() {
@@ -142,7 +142,7 @@ class AjusteNumerosTest {
         val (h, v2) = ajustar("mude o prazo para 24 meses", resposta(), resposta(prazo = 24), envios = envios)
         assertEquals(2, envios.size)
         assertTrue(envios[1].contains("CALCULO em prazo"))
-        assertEquals(listOf("prazo: 18.0 → 24.0"), mudou(h, v2))
+        assertEquals(listOf("prazo: 18 → 24"), mudou(h, v2))
         val erro = assertThrows(RascunhoBloqueado::class.java) { ajustar("mude o prazo para 24 meses", resposta()) }
         assertEquals(MotivoBloqueio.LIMITE_REPAROS, erro.desfecho.motivo)
     }

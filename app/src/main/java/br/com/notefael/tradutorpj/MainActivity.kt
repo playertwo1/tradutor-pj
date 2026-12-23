@@ -217,6 +217,7 @@ fun MainActivity.Aplicativo() {
     var materiaisNoPedido by rememberSaveable { mutableStateOf("") } // só o que o gerente incluiu em Materiais; ver blocoDoPedido
     var ajuste by rememberSaveable { mutableStateOf("") }
     var avisoAjuste by rememberSaveable { mutableStateOf("") } // o que falta informar em "Ajustar pedido"
+    var reescrita by rememberSaveable { mutableStateOf("") } // pedido fixo de "Reescrever só o texto"; ajuste igual a ele não muda número
     var busca by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf("Todos") }
     var modo by rememberSaveable { mutableStateOf(modoPersistido(null)) }
@@ -227,6 +228,7 @@ fun MainActivity.Aplicativo() {
     var fichaId by rememberSaveable { mutableStateOf("") }
     var sessaoFicha by rememberSaveable { mutableStateOf("") }
     var sessaoControles by rememberSaveable { mutableStateOf("") }
+    var sessaoBase by rememberSaveable { mutableStateOf("") }
     var revisaoId by rememberSaveable { mutableStateOf("") }
     var origem by rememberSaveable { mutableStateOf(TELA_BIBLIOTECA) }
     var jaRestaurou by rememberSaveable { mutableStateOf(false) }
@@ -389,7 +391,7 @@ fun MainActivity.Aplicativo() {
             when (causa) {
                 is LoginRecusado -> "Acesso recusado. Nada foi conectado."
                 is ContaExcluida -> ErroGeracao.CONTA_EXCLUIDA.texto(GEM)
-                else -> "Não foi possível concluir o acesso. Tente novamente."
+                else -> "O login não terminou. Tente entrar de novo."
             }
         )
     }
@@ -733,7 +735,9 @@ fun MainActivity.Aplicativo() {
     fun gerarAgora() {
         val anterior = ficha
         val ajustando = anterior != null && ajuste.isNotBlank()
-        val numeros = if (!ajustando) {
+        val soTexto = ajustando && ajuste == reescrita
+        // O pedido de reescrita cita trechos com números: não é pedido de número novo.
+        val numeros = if (!ajustando || soTexto) {
             LeituraDoAjuste.SoTexto
         } else {
             numerosDoAjuste(ajuste, anterior!!.produto, runCatching { conteudoDe(registroPlano(anterior.dados)).valores }.getOrDefault(emptyMap()))
@@ -781,7 +785,17 @@ fun MainActivity.Aplicativo() {
                         Opcoes(
                             maximoPedido = if (ajustando)MAXIMO_CONTEXTO else ComposicaoPedido.MAXIMO_PEDIDO,
                             cancelado = { !isActive },
-                            conferir = if (ajustando)conferirConstantes(origem!!.conteudo, conversa) else { _ -> null },
+                            conferir = when {
+                                !ajustando -> { _ -> null }
+                                soTexto -> {
+                                    val constantes = conferirConstantes(origem!!.conteudo, conversa)
+                                    val numerosDoTexto = conferirNumerosDaReescrita(registroPlano(anterior!!.dados))
+                                    val conferencia: (JSONObject) -> Diagnostico? = { o -> constantes(o) ?: numerosDoTexto(o) }
+                                    conferencia
+                                }
+                                else -> conferirConstantes(origem!!.conteudo, conversa)
+                            },
+                            amostra = lerMeuJeito(ctx.noBackupFilesDir).paraEnvio,
                             aoCorrigir = { corrigido = it }
                         )
                     ) to origem
@@ -804,6 +818,10 @@ fun MainActivity.Aplicativo() {
                 ficha = nova
                 guardarLocal(nova)
                 if (anterior == null)materiaisNoPedido = ""
+                if (soTexto) {
+                    ajuste = ""
+                    reescrita = ""
+                }
                 saindo.value = false
                 tela = "Revisar"
             } catch (e: Exception) {
@@ -873,6 +891,13 @@ fun MainActivity.Aplicativo() {
             }
             return
         }
+        // A reescrita nasce na aba Revisão: cancelar ou voltar do erro leva de volta a ela.
+        if (ajuste.isNotBlank() && ajuste == reescrita && (tela == "Gerando" || tela == "Erro")) {
+            ajuste = ""
+            reescrita = ""
+            tela = "Revisar"
+            return
+        }
         val proxima = voltarSemCopia(Retomada(tela, atualFicha?.id ?: fichaId, revisaoId, busca, origem), retomar, atualFicha != null && ajuste.isNotBlank())
         tela = proxima.tela
         revisaoId = proxima.revisaoId
@@ -886,7 +911,10 @@ fun MainActivity.Aplicativo() {
     val escuro = tema == "Escuro" || tema == "Sistema" && isSystemInDarkTheme()
     val cores = coresDoApp(escuro)
     val aberta = ficha
-    if (aberta != null && sessaoFicha != aberta.id) {
+    // Editar ou aprovar mantém o id: sem comparar também os dados, a apresentação reaplicaria valores antigos.
+    val baseAberta = remember(aberta) { aberta?.let(::baseDaSessao) }
+    if (aberta != null && baseAberta != null && sessaoBase != baseAberta) {
+        sessaoBase = baseAberta
         sessaoFicha = aberta.id
         sessaoControles = runCatching { aberta.dadosDoLeitor() }.getOrDefault("")
     }
@@ -925,7 +953,14 @@ fun MainActivity.Aplicativo() {
                             var reabertura by remember(f.id) { mutableIntStateOf(0) }
                             val laudoRevisao = if (chrome.laudo)laudoParaRevisao(f.produto, f.dados) else null
                             val avisoCorrecao = correcao?.takeIf { it.first == f.id && !f.aprovada }
-                            val indicadorRevisao = indicadorAbaRevisao(laudoRevisao, avisoCorrecao != null)
+                            val apontamentos = remember(f.dados, f.aprovada) {
+                                if (f.aprovada) {
+                                    emptyList()
+                                } else {
+                                    runCatching { registroPlano(f.dados).let { revisarEscrita(it.optString("explicacao"), it.optString("risco")) } }.getOrDefault(emptyList())
+                                }
+                            }
+                            val indicadorRevisao = indicadorAbaRevisao(laudoRevisao, avisoCorrecao != null || apontamentos.isNotEmpty())
                             val grupoAcao = grupoAcaoRevisar(f.aprovada, laudoRevisao, conferenciaExplicita, chrome.compartilhar)
                             fun transitarRevisar(destino: String) {
                                 if (!podeExportarOuApresentar(f.aprovada, destino)) {
@@ -980,7 +1015,7 @@ fun MainActivity.Aplicativo() {
                                     val agora = if (fila.isEmpty())System.currentTimeMillis() else base.data
                                     val congelado = runCatching { congelar(base, dados, agora) }.getOrElse {
                                         guardaAprovacao.liberar()
-                                        avisoCurto("Falha ao salvar.")
+                                        avisoCurto("Não consegui salvar. Tente de novo.")
                                         return@capturar
                                     }
                                     scope.launch {
@@ -997,7 +1032,7 @@ fun MainActivity.Aplicativo() {
                                             avisoCurto("Aprovado e salvo na biblioteca")
                                         }.onFailure {
                                             guardaAprovacao.liberar()
-                                            avisoCurto("Falha ao salvar.")
+                                            avisoCurto("Não consegui salvar. Tente de novo.")
                                         }
                                     }
                                 }
@@ -1137,6 +1172,19 @@ fun MainActivity.Aplicativo() {
                                     avisoCorrecao?.let {
                                         Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.", color = corRascunho)
                                     }
+                                    AvisoDeEscrita(
+                                        apontamentos,
+                                        corRascunho,
+                                        if (chrome.edicao && fila.isEmpty()) {
+                                            {
+                                                reescrita = pedidoDeReescrita(apontamentos)
+                                                ajuste = reescrita
+                                                gerarAgora()
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                    )
                                     if (chrome.notas) {
                                         val p = painelRevisao
                                         if (p == null) {
@@ -1335,8 +1383,21 @@ fun MainActivity.Aplicativo() {
                             }
                         } else {
                             Column(Modifier.fillMaxSize().then(if (abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal = 18.dp).then(if (leitorFixo)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios", color = cores.primary)
-                                if (tela != TELA_INICIO && tela != TELA_BIBLIOTECA && tela != TELA_BOAS_VINDAS && tela != TELA_AJUSTES)TextButton({ voltar() }) { Text(if (apresentar)"×  Fechar" else "←  Voltar") }
+                                val apresentarDeitado = apresentar && LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+                                val etiquetaTeste: @Composable () -> Unit = { if (packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios", color = cores.primary) }
+                                val sairDaTela: @Composable () -> Unit = {
+                                    if (tela != TELA_INICIO && tela != TELA_BIBLIOTECA && tela != TELA_BOAS_VINDAS && tela != TELA_AJUSTES)TextButton({ voltar() }) { Text(if (apresentar)"×  Fechar" else "←  Voltar") }
+                                }
+                                // Deitado sobra pouca altura: os botões dividem uma linha para o explicador caber.
+                                if (apresentarDeitado) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        sairDaTela()
+                                        etiquetaTeste()
+                                    }
+                                } else {
+                                    etiquetaTeste()
+                                    sairDaTela()
+                                }
                                 if (!apresentar && tela != TELA_INICIO && tela != TELA_BOAS_VINDAS && tela != TELA_BIBLIOTECA && tela != TELA_COLECOES) {
                                     Text(
                                         when (tela) {
@@ -1758,6 +1819,7 @@ fun MainActivity.Aplicativo() {
                                             formato = it
                                             preferir("formato", it)
                                         }
+                                        MeuJeitoDeEscrever(ctx.noBackupFilesDir)
                                         Text("Organização")
                                         OutlinedButton({
                                             origem = TELA_AJUSTES
@@ -2012,7 +2074,10 @@ fun MainActivity.Aplicativo() {
                                                 if (emExploracao)Box(Modifier.size(8.dp).background(corRascunho, RoundedCornerShape(50)))
                                                 Text(textoCenario, color = if (emExploracao)corRascunho else cores.onSurfaceVariant, fontWeight = if (emExploracao)FontWeight.SemiBold else FontWeight.Normal)
                                             }
-                                            TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores") }
+                                            Row {
+                                                TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores") }
+                                                if (apresentarDeitado && chrome.compartilhar)TextButton({ transitar("Compartilhar com o cliente") }, Modifier.heightIn(min = 48.dp)) { Text("Compartilhar") }
+                                            }
                                         }
                                     }
                                     if (!historicoAberto && falhaLeitor.isEmpty() && !f.aprovada) {
@@ -2047,7 +2112,7 @@ fun MainActivity.Aplicativo() {
                                                     val agora = if (fila.isEmpty())System.currentTimeMillis() else base.data
                                                     val congelado = runCatching { congelar(base, dados, agora) }.getOrElse {
                                                         guardaAprovacao.liberar()
-                                                        avisoCurto("Falha ao salvar.")
+                                                        avisoCurto("Não consegui salvar. Tente de novo.")
                                                         return@capturar
                                                     }
                                                     scope.launch {
@@ -2063,7 +2128,7 @@ fun MainActivity.Aplicativo() {
                                                             avisoCurto("Aprovado e salvo na biblioteca")
                                                         }.onFailure {
                                                             guardaAprovacao.liberar()
-                                                            avisoCurto("Falha ao salvar.")
+                                                            avisoCurto("Não consegui salvar. Tente de novo.")
                                                         }
                                                     }
                                                 }
@@ -2155,7 +2220,7 @@ fun MainActivity.Aplicativo() {
                                         }
                                         if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
                                         if (!apresentar)Botao("Apresentar") { transitar("Apresentar") }
-                                        if (chrome.compartilhar)TextButton({ transitar("Compartilhar com o cliente") }) { Text("Compartilhar") }
+                                        if (chrome.compartilhar && !apresentarDeitado)TextButton({ transitar("Compartilhar com o cliente") }) { Text("Compartilhar") }
                                     }
                                 }
                             }

@@ -120,13 +120,13 @@ internal enum class ErroGeracao(val tentarNovamente: Boolean) {
     }
 
     fun texto(provedor: String) = when (this) {
-        COTA -> "A cota do $provedor acabou por agora. Escolha outro provedor ou abra um explicador salvo."
-        LOGIN -> "Seu pedido foi preservado. Entre de novo para gerar."
-        PROVEDOR_DESATIVADO -> "O $provedor recusou o acesso e foi desativado neste aparelho. Seu pedido foi preservado."
-        CONFIGURACAO -> "O acesso ao $provedor precisa de configuração no projeto (API ativada ou cobrança). Ajuste e tente de novo."
-        CONTA_EXCLUIDA -> "Esta conta não pode ser usada no Tradutor PJ. Entre com outra conta."
-        SEM_CONEXAO -> "Não foi possível consultar os dados oficiais ou o provedor. Tente novamente quando houver conexão."
-        MONTAGEM -> "A resposta está incompleta ou a conta não fechou com a memória de cálculo. Confira os valores e tente novamente."
+        COTA -> "Sua cota do $provedor acabou por enquanto. Troque de provedor ou abra um explicador salvo."
+        LOGIN -> "Entre de novo para gerar. Seu pedido continua aqui."
+        PROVEDOR_DESATIVADO -> "O $provedor recusou o acesso e ficou desligado neste aparelho. Seu pedido continua aqui."
+        CONFIGURACAO -> "Falta configurar o $provedor no projeto (ativar a API ou a cobrança). Ajuste e tente de novo."
+        CONTA_EXCLUIDA -> "Essa conta não entra no Tradutor PJ. Entre com outra."
+        SEM_CONEXAO -> "Não consegui consultar os dados oficiais ou o provedor. Confira a internet e tente de novo."
+        MONTAGEM -> "A resposta veio incompleta ou a conta não bateu com a memória de cálculo. Confira os valores e tente de novo."
     }
 }
 

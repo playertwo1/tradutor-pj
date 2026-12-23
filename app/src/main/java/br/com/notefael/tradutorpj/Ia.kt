@@ -206,7 +206,7 @@ fun interface Ia {
 object Chat : Ia {
     override fun gerar(texto: String, token: String): String {
         val body = JSONObject().put("model", "gpt-5.4").put("stream", true).put("store", false)
-            .put("instructions", "Você é o assistente do Tradutor PJ, focado em facilitar explicações financeiras claras, didáticas e empáticas para conversas de gerentes com clientes PJ. Baseie-se estritamente nos dados e fontes fornecidos; nunca invente números, taxas, alíquotas tributárias, regras fiscais, políticas ou marcas de banco. Responda apenas JSON válido em português brasileiro, sem texto fora do JSON.")
+            .put("instructions", "Você é o assistente do Tradutor PJ, focado em facilitar explicações financeiras para conversas de gerentes com clientes PJ. Baseie-se estritamente nos dados e fontes fornecidos; nunca invente números, taxas, alíquotas tributárias, regras fiscais, políticas ou marcas de banco. Responda apenas JSON válido em português brasileiro, sem texto fora do JSON.")
             .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", texto)))
         return lerChat(http("https://chatgpt.com/backend-api/codex/responses", token, body.toString()))
     }
@@ -231,6 +231,23 @@ internal fun indicesOficiais(produto: String, pedido: String, cliente: ClienteSg
 } catch (_: Exception) {
     "Aviso: índices oficiais indisponíveis. Nenhum valor foi inventado."
 }
+
+/** M64 · Único texto de escrita do pedido (H13). Cada palavra vai em todo envio: mantenha curto e suba as versões ao mudar. */
+const val REGRAS_DE_ESCRITA = "Escrita dos textos que o cliente lê, da regra mais forte para a mais fraca: " +
+    "comece pela resposta; " +
+    "não escreva \"não é só X, é Y\"; " +
+    "não feche parágrafo com lição ou frase de efeito; " +
+    "não anuncie o que vem (\"vale ressaltar\", \"é importante destacar\", \"vamos entender\"); " +
+    "não force grupos de três no texto (os 3 cenários pedidos continuam); " +
+    "corte gerúndio de enfeite (\"garantindo\", \"proporcionando\"); " +
+    "evite palavra inflada (\"crucial\", \"robusto\", \"solução completa\"); " +
+    "não ligue frases com travessão; " +
+    "prefira \"é\" e \"tem\" a \"representa\" e \"conta com\"; " +
+    "diga quem faz; " +
+    "não repita o que o cliente já sabe. " +
+    "Estas regras mudam o jeito de dizer, nunca o conteúdo: mantenha números, datas, fontes, comparações, " +
+    "grau de incerteza, riscos, citações e o aviso do rodapé, e não acrescente fato, mesmo conhecido."
+
 fun solicitar(pedido: String, produto: String, token: String, ia: Ia, obterIndices: () -> String): String = solicitar(pedido, produto, token, ia, Opcoes(), obterIndices)
 fun solicitar(pedido: String, produto: String, token: String, ia: Ia, opcoes: Opcoes, obterIndices: () -> String): String {
     val indices = obterIndices()
@@ -242,16 +259,19 @@ fun solicitar(pedido: String, produto: String, token: String, ia: Ia, opcoes: Op
     val prompt = """
   |Modelo $modeloVersao, pedido $promptVersao. Prepare conteúdo de explicador financeiro para atendimento a clientes PJ em português brasileiro.
   |$regra
-  |Didática da explicação financeira (campo explicacao): explique de forma clara, acessível e estruturada, traduzindo jargões financeiros e PJ (como taxa de administração, fundo de reserva, lance, amortização SAC/Price ou desconto simples) para linguagem cotidiana sem perder precisão técnica. Cubra em texto conciso: (1) o que é a atividade ou operação financeira, (2) como ela funciona na prática no dia a dia da empresa, (3) qual é o impacto financeiro e operacional no caixa e no custo total, com exemplo numérico ancorado nos dados da simulação.
+  |Didática da explicação financeira (campo explicacao): escreva traduzindo jargões financeiros e PJ (como taxa de administração, fundo de reserva, lance, amortização SAC/Price ou desconto simples) para linguagem cotidiana sem perder precisão técnica. Sem ordem nem molde fixos, o texto precisa responder: o que é a operação, como ela funciona no dia a dia da empresa e quanto pesa no caixa e no custo total, com exemplo numérico dos dados da simulação.
   |Riscos e limites (campo risco): apresente de forma objetiva e transparente os principais riscos, limitações e pontos de atenção (como variação de índices, ausência de garantia de contemplação, comprometimento de caixa e custos não incluídos na simulação, como tributos, seguros ou tarifas não informados), sem prometer ganho nem recomendar contratação.
-  |Tom para conversa com cliente e guardrails: use voz clara, amigável, empática, respeitosa e concisa, pronta para leitura junto ao cliente. Nunca invente fatos, números, taxas, alíquotas tributárias, regras fiscais, políticas ou marcas de banco; se algum dado não foi informado ou se um índice estiver indisponível, declare a premissa ou lacuna explicitamente, sugira perguntas objetivas para confirmar com o cliente e indique próximos passos práticos de conferência. Num ajuste, use exatamente os números das linhas campo = valor do pedido, novos ou constantes, repita os cenários constantes e nunca mude um número que não foi pedido.
+  |$REGRAS_DE_ESCRITA
+  |Guardrails: o gerente lê o texto junto com o cliente. Nunca invente fatos, números, taxas, alíquotas tributárias, regras fiscais, políticas ou marcas de banco; se algum dado não foi informado ou se um índice estiver indisponível, declare a premissa ou lacuna explicitamente, sugira perguntas objetivas para confirmar com o cliente e indique próximos passos práticos de conferência. Num ajuste, use exatamente os números das linhas campo = valor do pedido, novos ou constantes, repita os cenários constantes e nunca mude um número que não foi pedido.
   |Formato obrigatório (responda apenas JSON válido): use números JSON sem símbolos, valor em reais, prazo inteiro e percentuais em pontos percentuais (utilize zero para lance e reserva ausentes). Responda no formato legado com valor (reais), prazo (meses), taxa (percentual mensal ou administração total no consórcio), reserva, lance, explicacao, risco, fonte, formula, calculo e resultado; ou no envelope versionado ${PacoteHibrido.VERSAO} com pedido (atendimentoId, revisaoOrigem, idioma, modo), resposta (provedor, conteudo) e visual (html, css, js, recursos, dadosIniciais, controles, resultados, fontes, limites). No envelope, dadosIniciais deve conter o registro financeiro completo e resultado conferível.
     """.trimMargin()
     val fontes = listOf(FonteDado("Banco Central e índices oficiais", indices, java.time.LocalDate.now().toString()))
-    val completo = prompt + "\n" + ComposicaoPedido.compor(pedido, fontes, opcoes.maximoPedido)
+    val composto = ComposicaoPedido.compor(pedido, fontes, opcoes.maximoPedido)
+    val completo = prompt + blocoDaAmostra(opcoes.amostra) + "\n" + composto
+    val daAmostra = if (opcoes.amostra.isBlank()) null else conferirAmostra(opcoes.amostra, prompt + "\n" + composto, produto)
     val desfecho = Correcao.executar(
         ia.gerar(completo, token),
-        { diagnosticar(it, produto, opcoes.conferir) },
+        { diagnosticar(it, produto) { o -> opcoes.conferir(o) ?: daAmostra?.invoke(o) } },
         // O reparo repete o pedido já autorizado e acrescenta só o diagnóstico, nunca a resposta recebida (M10).
         Reparador { ia.gerar(completo + "\n" + it, token) },
         System::currentTimeMillis,

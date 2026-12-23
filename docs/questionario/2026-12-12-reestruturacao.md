@@ -150,6 +150,10 @@ O autor escolheu a opção D. Esta sequência substitui a proposta preliminar F0
 
 Cada marco exige APK de release assinado, critérios de aceite objetivos, testes automatizados, emulador, conferência visual e registro de evidências e pendências. Simulações não substituem integração real. Não concluir marcos com ações fictícias ou botões inoperantes. Manter R7 até autorização do autor para os logins reais.
 
+### H13 — Texto e conversa com cara de gente
+
+Pedido do autor em 23/12/2026: criar fatias, a partir do [humanizer](https://github.com/blader/humanizer), para o app parecer uma conversa com uma pessoa e não com uma IA. Viraram [M64](../roadmap/v03/M64.md) a [M68](../roadmap/v03/M68.md), na V0.3, antes do primeiro atendimento. O estilo nunca muda número, fonte, risco, incerteza nem o aviso do rodapé, e o app não se passa por pessoa nem tenta enganar detector de IA.
+
 ## Encerramento
 
 - O autor escolheu A para consolidar H1–H12 em um índice enxuto, arquivos por fatia e critérios detalhados. Em seguida autorizou iniciar o processo com swarm e roteamento. O início da M01 não libera logins, publicação ou commits.

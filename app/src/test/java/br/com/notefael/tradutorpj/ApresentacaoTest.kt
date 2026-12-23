@@ -378,4 +378,14 @@ class ApresentacaoTest {
         assertFalse(script.contains("http://"))
         assertFalse(script.contains("https://"))
     }
+
+    /** Editar ou aprovar o rascunho mantém o id; a apresentação não pode reabrir com o valor anterior. */
+    @Test fun sessaoRecomecaQuandoOsDadosDaFichaMudam() {
+        val rascunho = Ficha("r1", "g1", "Consórcio", "Padaria Aurora Ltda", 1, consorcio().toString())
+        val editado = rascunho.copy(dados = consorcio().put("valor", 250000).toString())
+        val aprovado = editado.copy(aprovada = true)
+        assertFalse(baseDaSessao(rascunho) == baseDaSessao(editado))
+        assertEquals(baseDaSessao(editado), baseDaSessao(aprovado))
+        assertFalse(baseDaSessao(aprovado) == baseDaSessao(aprovado.copy(id = "r2")))
+    }
 }

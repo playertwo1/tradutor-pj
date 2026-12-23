@@ -25,11 +25,11 @@ fun bloqueioParaGravar(
 
 fun mensagemDitado(bloqueio: BloqueioDitado): String = when (bloqueio) {
     BloqueioDitado.SEM_RECONHECIMENTO ->
-        "Ditado local indisponível neste aparelho. Seu pedido permanece e você pode digitar."
+        "Este aparelho não faz ditado sem internet. Seu texto permanece aqui e você pode digitar."
     BloqueioDitado.SEM_IDIOMA ->
-        "Reconhecimento local em português do Brasil indisponível. Seu pedido permanece e você pode digitar."
+        "Falta o português do Brasil no ditado deste aparelho. Seu texto permanece aqui e você pode digitar."
     BloqueioDitado.SEM_PERMISSAO ->
-        "Permissão do microfone negada. Seu pedido permanece e você pode digitar."
+        "O app está sem permissão para o microfone. Seu texto permanece aqui e você pode digitar."
 }
 
 /** Tag BCP-47 instalada no aparelho. Só pt-BR (e variantes) conta. */
@@ -96,8 +96,8 @@ fun encerrarCaptura(s: SessaoDitado, fim: FimCaptura): SessaoDitado = when (fim)
 }
 
 fun avisoDeFim(fim: FimCaptura): String? = when (fim) {
-    FimCaptura.SILENCIO -> "Não ouvi fala. Seu pedido permanece e você pode digitar."
-    FimCaptura.INTERRUPCAO -> "Ditado interrompido. Seu pedido permanece e você pode digitar."
+    FimCaptura.SILENCIO -> "Não ouvi nada. Seu texto permanece aqui. Tente de novo, ou pode digitar."
+    FimCaptura.INTERRUPCAO -> "O ditado parou no meio. Seu texto permanece aqui e você pode digitar."
     else -> null
 }
 
@@ -167,7 +167,9 @@ fun completarComDitado(
     return PainelDitado(
         produto = produtoDaConferencia(produto, pedido),
         valor = valor.ifBlank { d.valor?.let(::decimalPt).orEmpty() },
-        prazo = prazo.ifBlank { if (d.unidadePrazo == Periodo.MES) d.prazo?.let(::decimalPt).orEmpty() else "" },
+        prazo = prazo.ifBlank {
+            if (d.unidadePrazo == Periodo.MES) d.prazo?.let(::decimalPt).orEmpty() else prazoAproximado(d)?.meses?.toString().orEmpty()
+        },
         taxa = taxa.ifBlank { d.taxas.singleOrNull()?.let(::taxaPt).orEmpty() },
         reserva = reserva.ifBlank { d.reserva?.let(::decimalPt).orEmpty() },
         correcoes = d.correcoes,
@@ -176,10 +178,16 @@ fun completarComDitado(
     )
 }
 
-/** Anos explícitos e mais de uma taxa aparecem na tela. Nada disso vira número sozinho. */
+/** "Uns dois anos" como único prazo do pedido. */
+private fun prazoAproximado(d: PedidoDitado): PrazoFalado? = prazosFalados(d.texto).lastOrNull { it.aproximado && it.meses == d.prazoMeses }
+
+/** Anos explícitos e mais de uma taxa aparecem na tela. Só o prazo aproximado é convertido, à vista. */
 fun ambiguidadesNaTela(d: PedidoDitado): List<Ambiguidade> {
     val extra = mutableListOf<Ambiguidade>()
-    if (d.unidadePrazo == Periodo.ANO && d.prazo != null && d.ambiguidades.none { it.campo == CampoDitado.PRAZO }) {
+    val aproximado = prazoAproximado(d)
+    if (aproximado != null) {
+        extra += Ambiguidade(CampoDitado.PRAZO, aproximado.trecho, "Entendi ${aproximado.meses} meses. Se não for isso, corrija o prazo.")
+    } else if (d.unidadePrazo == Periodo.ANO && d.prazo != null && d.ambiguidades.none { it.campo == CampoDitado.PRAZO }) {
         extra += Ambiguidade(
             CampoDitado.PRAZO,
             decimalPt(d.prazo) + " anos",

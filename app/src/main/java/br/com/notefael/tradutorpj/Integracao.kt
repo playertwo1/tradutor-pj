@@ -17,6 +17,8 @@ class Opcoes(
     val maximoPedido: Int = ComposicaoPedido.MAXIMO_PEDIDO,
     val cancelado: () -> Boolean = { false },
     val conferir: (JSONObject) -> Diagnostico? = { null },
+    /** "Meu jeito de escrever" ligado; vazio deixa o pedido como antes. */
+    val amostra: String = "",
     val aoCorrigir: (Desfecho.AguardandoRevisao) -> Unit = {}
 )
 

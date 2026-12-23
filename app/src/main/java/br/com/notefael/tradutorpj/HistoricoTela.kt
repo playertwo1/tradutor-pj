@@ -69,7 +69,10 @@ fun linhasDoHistorico(revisoes: List<Revisao>, datas: Map<String, Long>, aprovad
 }
 
 /** Só os controles e taxas. Texto e premissas ficam de fora desta comparação. */
-fun valoresAlterados(mudancas: List<Mudanca>): List<ValorAlterado> = mudancas.filter { it.campo.startsWith("valor:") }.map { ValorAlterado(it.campo.removePrefix("valor:"), it.antes, it.depois) }
+fun valoresAlterados(mudancas: List<Mudanca>): List<ValorAlterado> = mudancas.filter { it.campo.startsWith("valor:") }.map { ValorAlterado(it.campo.removePrefix("valor:"), numeroLegivel(it.antes), numeroLegivel(it.depois)) }
+
+/** "200000.0" vira "200.000"; o que não é número fica como está. */
+private fun numeroLegivel(bruto: String): String = bruto.toBigDecimalOrNull()?.let { java.text.DecimalFormat("#,##0.######", java.text.DecimalFormatSymbols(java.util.Locale.forLanguageTag("pt-BR"))).format(it) } ?: bruto
 
 /** Lê a revisão pedida e confere que a última válida do repositório não mudou. */
 fun vistaReaberta(historico: Historico, id: String): RevisaoVista {

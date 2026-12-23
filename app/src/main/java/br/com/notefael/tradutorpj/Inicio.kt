@@ -181,6 +181,7 @@ fun PainelDoModo(
     }
     Text("Preferência para novos pedidos: ${efeito.preferencia}")
     Text("Modo desta conversa: ${efeito.modo} · $origem", fontWeight = FontWeight.Bold)
+    efeito.confirmacao?.let { Text(it) }
     if (efeito.sugestao != null) Text("Sugestão: ${efeito.sugestao}. Só muda se você confirmar.")
     Text("Trocar o modo desta conversa")
     Escolha(MODOS_PEDIDO, pendente.ifBlank { efeito.modo }) { escolhido ->
@@ -194,9 +195,10 @@ fun PainelDoModo(
         Text("Hipóteses assumidas", fontWeight = FontWeight.Bold)
         efeito.plano.hipoteses.forEach { Text("· $it") }
     }
-    if (efeito.plano.perguntas.isNotEmpty()) {
+    // M67.1: uma pergunta por vez.
+    efeito.plano.perguntas.firstOrNull()?.let {
         Text("Falta responder", fontWeight = FontWeight.Bold)
-        efeito.plano.perguntas.forEach { Text("· $it") }
+        Text("· ${perguntaNaTela(it, efeito.campos)}")
     }
     if (efeito.plano.questionario.isNotEmpty()) {
         Text("Questionário", fontWeight = FontWeight.Bold)

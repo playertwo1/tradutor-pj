@@ -275,7 +275,11 @@ class CentralCompartilhamentoUiTest {
         botaoPreparar.performScrollTo().assertIsEnabled().performClick()
 
         // Enquanto o primeiro trabalho roda, o botão entra em estado ocupado e desabilitado.
-        compose.onNodeWithText("Preparando Cards...").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        // O histórico carrega fora da tela principal e empurra o botão: rola de novo até a tela assentar.
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            runCatching { compose.onNodeWithText("Preparando Cards...").performScrollTo().assertIsDisplayed() }.isSuccess
+        }
+        compose.onNodeWithText("Preparando Cards...").assertIsNotEnabled()
 
         // Quatro toques extras rápidos enquanto ocupado não disparam novas execuções.
         repeat(4) {

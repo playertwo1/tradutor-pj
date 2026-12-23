@@ -1,5 +1,9 @@
 package br.com.notefael.tradutorpj
 
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+
 /**
  * M14 · Modos e autonomia contextual (H4, H5, H6). Funções puras.
  *
@@ -25,7 +29,7 @@ const val PERGUNTA_CENARIO = "Qual cenário alternativo você quer comparar?"
 
 const val RISCO_MODO =
     "Riscos e bloqueios permanecem: simulação educativa, não é proposta oficial. O rascunho segue sem apresentar nem compartilhar até a aprovação."
-const val PESQUISA_M24 = "Pesquisa externa pendente (M24)."
+const val PESQUISA_M24 = "A pesquisa externa ainda não está disponível."
 
 private val CAMPOS = listOf("produto", "valor", "prazo", "taxa")
 private val PERGUNTAS = mapOf(
@@ -65,7 +69,8 @@ data class EfeitoModo(
     val sugestao: String?,
     val instrucao: String?,
     val campos: CamposPedido,
-    val plano: PlanoModo
+    val plano: PlanoModo,
+    val confirmacao: String? = null
 )
 
 data class ConversaModo(
@@ -176,8 +181,60 @@ fun efeito(c: ConversaModo): EfeitoModo {
         sugestao,
         estado.instrucao,
         estado.campos,
-        planoDe(modo, c.texto, estado, faltam)
+        planoDe(modo, c.texto, estado, faltam),
+        confirmacaoDe(c.texto.busca(), estado.campos)
     )
+}
+
+/**
+ * M67.1 · O que o gerente vê, ligado ao que já foi dito. O plano segue com as constantes PERGUNTA_*.
+ * Sem contexto legível, vale a pergunta curta.
+ */
+fun perguntaNaTela(pergunta: String, campos: CamposPedido): String {
+    val valor = valorFalado(campos.valor)
+    val prazo = campos.prazo?.takeIf { it.matches(Regex("""\d+""")) }?.let { if (it == "1") "1 mês" else "$it meses" }
+    val taxa = if (campos.produto == "Consórcio") "taxa de administração" else "taxa"
+    return when {
+        pergunta == PERGUNTA_PRAZO && valor != null -> "Os $valor são em quantos meses?"
+        pergunta == PERGUNTA_VALOR && prazo != null -> "Em $prazo, qual é o valor?"
+        pergunta == PERGUNTA_TAXA && valor != null && prazo != null -> "Qual é a $taxa para os $valor em $prazo?"
+        pergunta == PERGUNTA_TAXA && valor != null -> "Qual é a $taxa para os $valor?"
+        pergunta == PERGUNTA_TAXA && prazo != null -> "Qual é a $taxa para $prazo?"
+        else -> pergunta
+    }
+}
+
+/** "200 mil", "200000" e "200.000" viram "R$ 200 mil". Formato que não dá para ler com segurança fica de fora. */
+private fun valorFalado(texto: String?): String? {
+    if (texto == null || !texto.matches(Regex("""(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?( mil)?"""))) return null
+    val v = reaisDe(texto) ?: return null
+    if (v < 2) return null
+    if (v % 1000 == 0.0 && v < 1_000_000) return "R$ ${(v / 1000).toInt()} mil"
+    val formato = DecimalFormat(if (v % 1 == 0.0) "#,##0" else "#,##0.00", DecimalFormatSymbols(Locale("pt", "BR")))
+    return "R$ " + formato.format(v)
+}
+
+/** M67.2 · Só o que a última correção trocou, sem repetir o resto nem oferecer ajuda. */
+private fun confirmacaoDe(texto: String, agora: CamposPedido): String? {
+    val corte = texto.lastIndexOf('\n').takeIf { it >= 0 } ?: Regex("""corrij|na verdade|troque|mude""").find(texto)?.range?.first ?: return null
+    val antes = reduzir(texto.substring(0, corte)).campos
+    val mudou = CAMPOS.mapNotNull { campo ->
+        val velho = antes.ler(campo) ?: return@mapNotNull null
+        val novo = agora.ler(campo) ?: return@mapNotNull null
+        fun chave(s: String) = when (campo) {
+            "produto" -> s
+            "valor" -> reaisDe(s) ?: s
+            else -> Regex(NUM).find(s)?.value ?: s
+        }
+        if (chave(velho) == chave(novo)) return@mapNotNull null
+        val mostrado = when (campo) {
+            "valor" -> valorFalado(novo) ?: novo
+            "prazo" -> "$novo meses"
+            else -> novo
+        }
+        "$campo para $mostrado"
+    }
+    return if (mudou.isEmpty()) null else "Mudou: ${mudou.joinToString("; ")}."
 }
 
 /** Instrução de modo escrita depois da confirmação derruba a trava. Correção de número não derruba. */
@@ -195,7 +252,7 @@ fun textoEnviado(pedido: String, plano: PlanoModo): String {
     val linhas = mutableListOf(pedido.trimEnd(), "Modo: ${plano.modo}")
     val orientacaoModo = when (plano.modo) {
         "Rápido" -> "Orientação do modo: resposta concisa e direta para uso imediato com o cliente, destacando números-chave, riscos e próximo passo prático."
-        "Conversacional" -> "Orientação do modo: tom empático e claro para diálogo com o cliente, apontando lacunas sem inventar dados e sugerindo perguntas objetivas."
+        "Conversacional" -> "Orientação do modo: diálogo com o cliente, apontando lacunas sem inventar dados e sugerindo perguntas objetivas."
         else -> "Orientação do modo: análise estruturada comparando cenários com premissas explícitas, impacto no caixa/custo total e pontos de decisão."
     }
     linhas += orientacaoModo
@@ -218,6 +275,7 @@ private data class Parcial(
     val campos: CamposPedido = CamposPedido(),
     val naoSei: Set<String> = emptySet(),
     val editaveis: Set<String> = emptySet(),
+    val deSempre: Set<String> = emptySet(),
     val modoInstrucao: String? = null,
     val instrucao: String? = null,
     val gerarAgora: Boolean = false
@@ -236,9 +294,16 @@ private data class Parcial(
         return if (tipo == "editavel") {
             base.copy(editaveis = base.editaveis + nomes, naoSei = base.naoSei - nomes)
         } else {
-            base.copy(naoSei = base.naoSei + nomes, editaveis = base.editaveis - nomes)
+            base.copy(
+                naoSei = base.naoSei + nomes,
+                editaveis = base.editaveis - nomes,
+                deSempre = if (tipo == "desempre") base.deSempre + nomes else base.deSempre - nomes
+            )
         }
     }
+
+    /** O dado que está sendo perguntado agora. */
+    fun perguntado(): String? = faltantes(this).firstOrNull()
 }
 
 private data class Marco(val indice: Int, val fim: Int, val instrucao: Boolean, val aplicar: (Parcial) -> Parcial)
@@ -279,10 +344,19 @@ private fun marcosDe(texto: String): List<Marco> {
         val alvo = campoCitado(m.value)
         lista += Marco(m.range.first, m.range.last + 1, true) { it.marcar("editavel", alvo) }
     }
-    Regex("""nao\s+sei(?:\s+\p{L}+){0,3}""").findAll(texto).forEach { m ->
+    Regex("""nao[^\S\n]+sei(?:[^\S\n]+\p{L}+){0,3}""").findAll(texto).forEach { m ->
         val alvo = campoCitado(m.value)
-        lista += Marco(m.range.first, m.range.last + 1, true) { it.marcar("naosei", alvo) }
+        // M67.3: "não sei" sozinho na linha responde só à pergunta da vez; no meio do pedido, vale para o que falta.
+        val linha = texto.substring(texto.lastIndexOf('\n', m.range.first) + 1).substringBefore('\n')
+        val resposta = linha.matches(Regex("""\P{L}*nao\s+sei(\s+ainda)?\P{L}*"""))
+        lista += Marco(m.range.first, m.range.last + 1, true) { it.marcar("naosei", alvo ?: if (resposta) it.perguntado() else null) }
     }
+    // M67.3: "o de sempre" não vira valor. O app não sabe qual é, mostra isso e não repete a pergunta.
+    Regex("""(?<![\p{L}])(?:(produto|valor|prazo|taxa|juros)(?:[^\S\n]+e)?(?:[^\S\n]+[oa])?|[oa])[^\S\n]+de[^\S\n]+sempre(?![\p{L}])""")
+        .findAll(texto).forEach { m ->
+            val alvo = campoCitado(m.value)
+            lista += Marco(m.range.first, m.range.last + 1, true) { it.marcar("desempre", alvo ?: it.perguntado()) }
+        }
     // "1.5" é decimal e sai como "1,5"; "80.000" é milhar e fica como foi escrito.
     fun pt(n: String) = if (Regex("""\d+\.\d{1,2}""").matches(n)) n.replace('.', ',') else n
     Regex("""r\$\s*($NUM)(\s*mil)?|(?<![\d.,])($NUM)\s+mil\b""")
@@ -294,8 +368,11 @@ private fun marcosDe(texto: String): List<Marco> {
     Regex("""(?<![\d.,])(\d+)\s+mes(?:es)?\b""").findAll(texto).forEach { m ->
         lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("prazo", m.groupValues[1]) }
     }
+    prazosFalados(texto).forEach { p ->
+        lista += Marco(p.inicio, p.inicio + p.trecho.length, false) { it.campo("prazo", p.meses.toString()) }
+    }
     val foraDaTaxa = reservaELance(texto).trechos
-    listOf(Regex("""(?<![\d.,])($NUM)\s*%"""), Regex("""taxa(?:\s+\p{L}+){0,3}\s+($NUM)""")).forEach { rx ->
+    listOf(Regex("""(?<![\d.,])($NUM)\s*%"""), Regex("""taxa(?:[^\S\n]+\p{L}+){0,3}[^\S\n]+($NUM)""")).forEach { rx ->
         rx.findAll(texto).forEach { m ->
             val numero = m.groups[1]!!
             if (foraDaTaxa.none { numero.range.first in it }) {
@@ -371,6 +448,7 @@ private fun hipotesesDe(estado: Parcial, somenteMarcados: Boolean): List<String>
     if (somenteMarcados && !marcado) return@mapNotNull null
     val motivo = when {
         campo in estado.editaveis -> "Controle editável."
+        campo in estado.deSempre -> "O gerente disse \"o de sempre\", e o app não sabe qual é."
         campo in estado.naoSei -> "O gerente disse que não sabe."
         else -> "Premissa assumida para não travar o rascunho."
     }
@@ -401,12 +479,14 @@ private fun reaisDe(texto: String?): Double? {
 
 private fun taxaDe(texto: String?) = texto?.replace("%", "")?.replace(',', '.')?.toDoubleOrNull()
 
-private fun CamposPedido.vazio(campo: String) = when (campo) {
-    "produto" -> produto.isNullOrBlank()
-    "valor" -> valor.isNullOrBlank()
-    "prazo" -> prazo.isNullOrBlank()
-    else -> taxa.isNullOrBlank()
-}
+private fun CamposPedido.ler(campo: String) = when (campo) {
+    "produto" -> produto
+    "valor" -> valor
+    "prazo" -> prazo
+    else -> taxa
+}?.ifBlank { null }
+
+private fun CamposPedido.vazio(campo: String) = ler(campo) == null
 
 private fun CamposPedido.definir(campo: String, valorCampo: String) = when (campo) {
     "produto" -> copy(produto = valorCampo)
