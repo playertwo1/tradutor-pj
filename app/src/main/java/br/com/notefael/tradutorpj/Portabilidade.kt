@@ -1,7 +1,6 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -114,13 +113,11 @@ data class PacotePortavel(
     val recusadas: Int
 )
 
-private fun resumo(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-
-private fun resumoDoConjunto(esquema: Int, itens: List<JSONObject>) = resumo(
+private fun resumoDoConjunto(esquema: Int, itens: List<JSONObject>) = sha256Hex(
     "$esquema\n" + itens.joinToString("\n") { "${it.getString("tipo")}\u0000${it.getString("id")}\u0000${it.getString("sha256")}" }
 )
 
-private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObject().put("tipo", tipo).put("id", id).put("sha256", resumo(conteudo)).put("conteudo", conteudo)
+private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObject().put("tipo", tipo).put("id", id).put("sha256", sha256Hex(conteudo)).put("conteudo", conteudo)
 
 /**
  * Só fichas aprovadas (D7), fora de [gruposTemporarios],
@@ -190,7 +187,7 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
     val inventario = raiz.getJSONArray("inventario")
     val itens = (0 until inventario.length()).map { inventario.getJSONObject(it) }
     require(
-        itens.all { resumo(it.getString("conteudo")) == it.getString("sha256") } &&
+        itens.all { sha256Hex(it.getString("conteudo")) == it.getString("sha256") } &&
             resumoDoConjunto(ESQUEMA_PORTAVEL, itens) == raiz.getString("sha256")
     ) { "Arquivo corrompido ou alterado" }
     fun unico(tipo: String) = requireNotNull(itens.singleOrNull { it.getString("tipo") == tipo }) {

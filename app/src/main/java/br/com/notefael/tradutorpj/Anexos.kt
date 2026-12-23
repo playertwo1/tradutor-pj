@@ -192,8 +192,6 @@ class ExtratorTextoSimples(private val bloco: Int = 8 * 1024) : ExtratorAnexo {
 
 private class Interrompido(val motivo: FalhaAnexo) : RuntimeException()
 
-private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
-
 /**
  * Anexos de um único atendimento. Use uma instância por atendimento e não a descarte na troca de tela.
  * [processar] bloqueia a thread: chame fora da thread principal. Os demais métodos podem ser chamados enquanto isso.
@@ -210,7 +208,7 @@ class AnexosAtendimento(
     }
 
     /** Derivada por hash: o id do atendimento nunca vira caminho. */
-    private val pasta = "anexos/" + hex(MessageDigest.getInstance("SHA-256").digest(atendimentoId.toByteArray()))
+    private val pasta = "anexos/" + sha256Hex(atendimentoId)
 
     /** Um processamento por vez, para que total, duplicidade e memória sejam conferidos sem corrida. */
     private val fila = Any()
@@ -345,7 +343,7 @@ class AnexosAtendimento(
             }
         }
         if (total == 0L) throw Interrompido(FalhaAnexo.ARQUIVO_VAZIO)
-        return total to hex(digest.digest())
+        return total to bytesParaHex(digest.digest())
     }
 
     private fun exigirEspaco(bytes: Long) {
