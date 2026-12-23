@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 
 /*
  * M31 · Adaptadores Android para extração local de PDF (PDFBox-Android), renderização de página (PdfRenderer),
@@ -219,7 +220,7 @@ internal fun recortarRegiaoDoAnexo(
     arquivo: File,
     tipo: TipoAnexo?,
     regiao: RegiaoOcr
-): Bitmap? = runCatching {
+): Bitmap? = try {
     val base: Bitmap = when (tipo) {
         TipoAnexo.IMAGEM -> decodificarComOrientacaoExif(arquivo.readBytes()) ?: return null
         TipoAnexo.PDF -> {
@@ -238,6 +239,7 @@ internal fun recortarRegiaoDoAnexo(
         }
         else -> return null
     }
+    var recorte: Bitmap? = null
     try {
         val margem = 0.04f
         val x = ((regiao.left - margem).coerceIn(0f, 0.95f) * base.width).roundToInt()
@@ -246,11 +248,16 @@ internal fun recortarRegiaoDoAnexo(
         val bottom = ((regiao.bottom + margem).coerceIn(0.05f, 1f) * base.height).roundToInt()
         val w = (right - x).coerceIn(1, base.width - x)
         val h = (bottom - y).coerceIn(1, base.height - y)
-        Bitmap.createBitmap(base, x, y, w, h)
+        recorte = Bitmap.createBitmap(base, x, y, w, h)
+        recorte
     } finally {
-        base.recycle()
+        if (recorte !== base) base.recycle()
     }
-}.getOrNull()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Throwable) {
+    null
+}
 
 fun leitorPdfOcrAndroid(contexto: Context): LeitorPdfOcr = LeitorPdfOcr(
     extratorPdf = ExtratorPdfBoxAndroid(contexto.applicationContext),
