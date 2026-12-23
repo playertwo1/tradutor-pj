@@ -123,6 +123,25 @@ class PortabilidadeTest {
         assertEquals(74L, medicao.recriavel)
     }
 
+    @Test fun medicaoReconheceTudoOQueOAppGrava() {
+        val listagem = ListagemArquivos {
+            listOf(
+                ArquivoListado("files/materiais/base.json", 1), ArquivoListado("files/materiais/atendimentos/x.json", 2),
+                ArquivoListado("files/materiais/base.json.ilegivel-1-a", 4), ArquivoListado("no_backup/meu-jeito.json", 8),
+                ArquivoListado("files/materiais/anexos/x/y.pdf", 16), ArquivoListado("files/materiais/base.json.tmp", 32),
+                ArquivoListado("files/preparacoes.json", 64), ArquivoListado("shared_prefs/sessao.xml", 128),
+                ArquivoListado("app_webview/Default/x", 256), ArquivoListado("code_cache/y", 512), ArquivoListado("files/estranho", 1024),
+                ArquivoListado("files/profileInstalled", 2048)
+            )
+        }
+        val bytes = medirEspaco(listagem, emptyList()).usos.associate { it.categoria to it.bytes }
+        assertEquals(15L, bytes[CategoriaEspaco.MATERIAIS])
+        assertEquals(16L, bytes[CategoriaEspaco.DOCUMENTOS])
+        assertEquals(192L, bytes[CategoriaEspaco.REGISTROS])
+        assertEquals(2848L, bytes[CategoriaEspaco.TEMPORARIOS])
+        assertEquals(1024L, bytes[CategoriaEspaco.OUTROS])
+    }
+
     @Test fun exportaSoAprovadosComInventarioEIntegridade() {
         val p = pacote()
         assertEquals(4, p.fichas)

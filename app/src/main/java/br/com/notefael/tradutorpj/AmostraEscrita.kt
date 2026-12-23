@@ -12,7 +12,7 @@ import org.json.JSONObject
  */
 
 const val MAXIMO_AMOSTRA = 1_500
-private const val ARQUIVO_MEU_JEITO = "meu-jeito.json"
+internal const val ARQUIVO_MEU_JEITO = "meu-jeito.json"
 
 data class MeuJeito(val amostra: String = "", val ligado: Boolean = false) {
     val paraEnvio get() = if (ligado && amostra.isNotBlank()) amostra else ""

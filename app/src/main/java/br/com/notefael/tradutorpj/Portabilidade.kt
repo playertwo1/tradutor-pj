@@ -1,7 +1,6 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
-import java.io.File
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,10 +22,11 @@ enum class CategoriaEspaco(val rotulo: String, val recriavel: Boolean, val expli
     HTML_CONGELADO("Explicadores aprovados", false, "Cópia congelada na aprovação. Não é gerada de novo igual."),
     VERSOES("Versões anteriores", false, "Histórico aprovado de cada atendimento. Não é gerado de novo igual."),
     DOCUMENTOS("Documentos e anexos", false, "Cópias dos arquivos anexados. Só voltam anexando outra vez."),
+    MATERIAIS("Materiais e memórias", false, "Base de conhecimento, memórias, vínculos dos atendimentos e seu jeito de escrever. Só existem neste aparelho."),
     MIDIA("Imagens, áudio e vídeo", false, "Não são recriados pelo app."),
-    REGISTROS("Registros da biblioteca", false, "Fichas, revisões e preferências. Apagar perde o acervo."),
+    REGISTROS("Registros da biblioteca", false, "Fichas, revisões, regras, preferências e histórico de envios. Apagar perde o acervo."),
     INDICE("Índices", true, "Montados de novo a partir dos registros."),
-    TEMPORARIOS("Temporários", true, "Sobras de envio e de gravação. O app cria outros quando precisar."),
+    TEMPORARIOS("Temporários", true, "Sobras de envio, de gravação e do leitor. O app cria outros quando precisar."),
     OUTROS("Outros", false, "Origem não identificada. Não apagar sem conferir.")
 }
 
@@ -37,6 +37,9 @@ data class MedicaoEspaco(val usos: List<UsoEspaco>) {
     val total get() = usos.sumOf { it.bytes }
     val recriavel get() = usos.filter { it.categoria.recriavel }.sumOf { it.bytes }
 }
+
+/** Pastas que o Android e o leitor refazem sozinhos. */
+private val PASTAS_RECRIAVEIS = setOf("cache", "code_cache", "app_webview")
 
 private val EXTENSOES_DE_MIDIA = setOf("png", "jpg", "jpeg", "webp", "heic", "gif", "mp3", "m4a", "wav", "ogg", "mp4", "webm")
 
@@ -51,14 +54,16 @@ fun medirEspaco(listagem: ListagemArquivos, fichas: List<Ficha>): MedicaoEspaco 
         val partes = caminho.replace('\\', '/').split('/')
         val nome = partes.last()
         return when {
-            partes.first() == "cache" -> CategoriaEspaco.TEMPORARIOS
+            partes.first() in PASTAS_RECRIAVEIS -> CategoriaEspaco.TEMPORARIOS
             "anexos" in partes -> CategoriaEspaco.DOCUMENTOS
             nome.endsWith(".html.parte") -> {
                 // Aprovado sem o arquivo final: o temporário é a única cópia (ver recuperarPendencia).
                 val f = porId[nome.removeSuffix(".html.parte")]
                 if (f?.aprovada == true && "${f.id}.html" !in nomes) doHtml(f) else CategoriaEspaco.TEMPORARIOS
             }
-            nome.endsWith(".tmp") -> CategoriaEspaco.TEMPORARIOS
+            nome.endsWith(".tmp") || nome == "profileInstalled" -> CategoriaEspaco.TEMPORARIOS
+            "materiais" in partes || nome == ARQUIVO_MEU_JEITO -> CategoriaEspaco.MATERIAIS
+            nome == ARQUIVO_PREPARACOES || partes.first() == "shared_prefs" -> CategoriaEspaco.REGISTROS
             nome.endsWith(".db-shm") || "indice" in partes.dropLast(1) -> CategoriaEspaco.INDICE
             partes.first() == "databases" || nome.endsWith(".db") || nome.endsWith(".db-wal") -> CategoriaEspaco.REGISTROS
             nome.endsWith(".html") -> doHtml(porId[nome.removeSuffix(".html")])
@@ -76,12 +81,12 @@ fun medirEspaco(listagem: ListagemArquivos, fichas: List<Ficha>): MedicaoEspaco 
     )
 }
 
-/** Listagem real da área do app: `files/`, `cache/` e `databases/`. */
+/** Tudo o que o app grava no aparelho: `files/`, `databases/`, `no_backup/`, `cache/` e o que o leitor cria. */
 fun listagemDoApp(contexto: Context) = ListagemArquivos {
-    fun listar(prefixo: String, raiz: File?) = raiz?.walkTopDown()?.filter { it.isFile }
-        ?.map { ArquivoListado("$prefixo/${it.relativeTo(raiz).invariantSeparatorsPath}", it.length()) }?.toList().orEmpty()
-    listar("files", contexto.filesDir) + listar("cache", contexto.cacheDir) +
-        listar("databases", contexto.getDatabasePath("biblioteca.db").parentFile)
+    val raiz = contexto.dataDir
+    // Em aparelho de 32 bits, "lib" é atalho para os binários instalados: não é dado do app.
+    raiz.walkTopDown().onEnter { it.parentFile != raiz || it.name != "lib" }.filter { it.isFile }
+        .map { ArquivoListado(it.relativeTo(raiz).invariantSeparatorsPath, it.length()) }.toList()
 }
 
 // ---- M54.2 · Exportar ----

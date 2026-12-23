@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 const val MOTIVO_SEM_BUSCA = "Busca pública não conectada nesta versão. Nenhuma fonte foi consultada."
 const val MOTIVO_SEM_SGS = "Consulta ao SGS não conectada nesta versão. Nada foi substituído."
-const val MOTIVO_SEM_REVISOR = "Revisor não conectado nesta versão (R7). Nenhuma resposta foi recebida."
+const val MOTIVO_SEM_REVISOR = "Revisor não conectado nesta versão. Nenhuma resposta foi recebida."
 
 /** Motivos de recusa da gravação da cópia (M28.4). Em todos, nada é gravado. */
 const val MOTIVO_COPIA_BLOQUEADA = "Há bloqueio pendente ou a validação da cópia não passou. Nada foi gravado."

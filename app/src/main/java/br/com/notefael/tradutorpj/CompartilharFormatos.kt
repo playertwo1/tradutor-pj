@@ -19,7 +19,7 @@ const val MIME_PNG = "image/png"
 const val MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 const val MIME_TEXTO = "text/plain"
 
-private const val ARQUIVO_PREPARACOES = "preparacoes.json"
+internal const val ARQUIVO_PREPARACOES = "preparacoes.json"
 
 /** Sufixo do nome: o original fica sem sufixo; cada cenário escolhido tem a sua pasta/arquivo. */
 private fun sufixoDoCenario(id: String) = if (id == "original") "" else "-$id"

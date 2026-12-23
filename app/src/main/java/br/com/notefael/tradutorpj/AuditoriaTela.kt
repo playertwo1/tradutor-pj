@@ -248,7 +248,7 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
             )
             Text(
                 if (a.podeSeguirParaAprovacao()) {
-                    "A cópia pode seguir para a aprovação. Quem aprova é você (D7)."
+                    "A cópia pode seguir para a aprovação. Quem aprova é você."
                 } else {
                     "A cópia ainda não pode seguir para a aprovação."
                 }

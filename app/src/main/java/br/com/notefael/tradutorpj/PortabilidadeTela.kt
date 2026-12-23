@@ -117,7 +117,7 @@ fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
     val linhas = mutableListOf(
         "Novos: ${a.novos.size} · Em conflito: ${a.conflitos.size} · Já existentes: ${a.duplicadas}",
         "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}",
-        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada (D7)."
+        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada."
     )
     if (a.conflitos.isNotEmpty()) {
         linhas += "Conflitos ficam como estão, a menos que você marque substituir. Nada é apagado sem essa escolha."
@@ -130,7 +130,11 @@ fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
 
 fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
     ResultadoRestauracao.NaoConfirmada -> "Importação cancelada. Nada foi alterado."
-    is ResultadoRestauracao.Restaurada -> "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+    is ResultadoRestauracao.Restaurada -> if (r.gravadas.isEmpty()) {
+        "Nenhum explicador novo. Os que já estavam aqui ficaram como estavam."
+    } else {
+        "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+    }
     is ResultadoRestauracao.Falhou -> r.motivo
 }
 
@@ -181,27 +185,14 @@ fun PortabilidadeTela(
     val controlesHabilitados = !fase.ocupada
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TituloSecao("Armazenamento")
-        val m = medicao
-        when {
-            m != null -> {
-                Text("Total ocupado: ${formatarBytes(m.total)} · Pode ser recriado: ${formatarBytes(m.recriavel)}")
-                linhasDeEspaco(m).forEach { l ->
-                    Text(
-                        "${l.rotulo} · ${l.arquivos} arquivo(s) · ${formatarBytes(l.bytes)} · " +
-                            (if (l.recriavel) "recriável" else "não recriável")
-                    )
-                    Text(l.explicacao, style = MaterialTheme.typography.bodySmall)
-                }
-                Text("Nada é apagado por esta tela.", style = MaterialTheme.typography.bodySmall)
-            }
-            medicaoFalhou -> Text("Não foi possível medir o espaço agora.")
-            else -> Text("Medindo o espaço usado…")
-        }
-
         TituloSecao("Exportar e importar")
         Text(
-            "O pacote leva só explicadores aprovados, coleções e favoritos. Credenciais, anexos, temporários e conversas temporárias ficam de fora.",
+            "O pacote leva só explicadores aprovados, coleções e favoritos. Na volta, tudo entra como rascunho.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Ficam de fora: rascunhos, anexos, materiais, memórias, regras pessoais, preferências, login e conversas temporárias. " +
+                "Eles só existem neste aparelho: desinstalar o app ou trocar de celular apaga.",
             style = MaterialTheme.typography.bodySmall
         )
         BotaoSecundario("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
@@ -243,6 +234,25 @@ fun PortabilidadeTela(
             }
             if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
             BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
+        }
+
+        // Por último: a medição chega depois e cresce. Acima dos botões, empurraria o toque para fora deles.
+        TituloSecao("Armazenamento")
+        val m = medicao
+        when {
+            m != null -> {
+                Text("Total ocupado: ${formatarBytes(m.total)} · Pode ser recriado: ${formatarBytes(m.recriavel)}")
+                linhasDeEspaco(m).forEach { l ->
+                    Text(
+                        "${l.rotulo} · ${l.arquivos} arquivo(s) · ${formatarBytes(l.bytes)} · " +
+                            (if (l.recriavel) "recriável" else "não recriável")
+                    )
+                    Text(l.explicacao, style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Nada é apagado por esta tela.", style = MaterialTheme.typography.bodySmall)
+            }
+            medicaoFalhou -> Text("Não foi possível medir o espaço agora.")
+            else -> Text("Medindo o espaço usado…")
         }
     }
 }
