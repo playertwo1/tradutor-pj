@@ -180,7 +180,7 @@ class CoordenadorPesquisaTest {
     @Test fun atualizacaoCompletaCriaRascunhoNovoEPreservaOOriginal() {
         val sgs = SgsSimulado(
             mapOf(
-                urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]""",
+                urlUltimo(SerieOficial.SELIC) to """[{"data":"14/12/2026","valor":"14.65"}]""",
                 urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]"""
             )
         )
@@ -204,7 +204,7 @@ class CoordenadorPesquisaTest {
 
     @Test fun atualizacaoIncompletaEManterNaoSubstituemNadaEContamChamadas() {
         val sgs = SgsSimulado(
-            mapOf(urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]"""),
+            mapOf(urlUltimo(SerieOficial.SELIC) to """[{"data":"14/12/2026","valor":"14.65"}]"""),
             falhas = setOf(urlSelicDataAntiga)
         )
         val c = coordenador(sgs = sgs)
@@ -665,7 +665,7 @@ class CoordenadorPesquisaTest {
     @Test fun atualizarAPartirDeVersaoAntigaNaoCriaRascunhoQueRepeteAVersao() {
         val sgs = SgsSimulado(
             mapOf(
-                urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]""",
+                urlUltimo(SerieOficial.SELIC) to """[{"data":"14/12/2026","valor":"14.65"}]""",
                 urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]"""
             )
         )

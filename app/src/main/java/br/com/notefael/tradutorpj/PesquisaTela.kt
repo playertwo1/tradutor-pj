@@ -129,9 +129,27 @@ private fun GraficoHistorico(barras: List<BarraGrafico>) {
         Text("Histórico observado (dado oficial, não é projeção)", fontWeight = FontWeight.Bold)
         barras.forEach { b ->
             Text(b.rotulo)
-            Box(Modifier.fillMaxWidth().height(12.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                Box(Modifier.fillMaxWidth(b.fracao).height(12.dp).background(MaterialTheme.colorScheme.primary))
-            }
+            Barra(b.fracao)
+        }
+    }
+}
+
+@Composable
+private fun Barra(fracao: Float) {
+    Box(Modifier.fillMaxWidth().height(12.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth(fracao).height(12.dp).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+/** M25: histórico lido nesta pesquisa. Vive só na tela. */
+@Composable
+private fun HistoricoPesquisado(h: HistoricoPeriodo) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(h.titulo, fontWeight = FontWeight.Bold)
+        Text(h.resumo)
+        h.linhas.forEach {
+            Text(it.texto)
+            it.fracao?.let { f -> Barra(f) }
         }
     }
 }
@@ -204,9 +222,19 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
                 "Período: ${r.restricoes.periodo?.let { "${it.inicio.year} a ${it.fim.year}" } ?: "não informado"}"
         )
         val separacao = separarHistoricoEProjecoes(r.questoes)
+        val naoConsultadas = r.questoes.flatMap { it.naoConsultadas }.distinct()
+        if (naoConsultadas.isNotEmpty()) {
+            Text("Resultado parcial. Não consultadas: ${naoConsultadas.joinToString { nomeDaSerie(it) }}.", fontWeight = FontWeight.Bold)
+        }
         TituloSecao("Histórico encontrado (fontes oficiais)")
         if (separacao.historico.isEmpty()) Text("Nenhum dado histórico incluído.")
         separacao.historico.forEach { Text(textoFonte(it)) }
+        val series = separacao.historico.mapNotNull { historicoDoPeriodo(it.achado, r.restricoes.periodo) }
+        if (series.isNotEmpty()) {
+            TituloSecao("Histórico do período pesquisado")
+            Text("Lido agora no SGS e não gravado no explicador. Só dado observado, sem meses futuros. Lacunas aparecem por mês.")
+            series.forEach { HistoricoPesquisado(it) }
+        }
         TituloSecao("Projeções e expectativas (não são dado observado)")
         if (separacao.projecoes.isEmpty()) Text("Nenhuma projeção incluída.")
         separacao.projecoes.forEach { Text(textoFonte(it)) }

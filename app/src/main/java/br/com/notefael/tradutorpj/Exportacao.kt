@@ -132,6 +132,82 @@ fun fichaParaCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null)
     return f.copy(dados = dados.toString())
 }
 
+const val TITULO_ORIGENS = "De onde vêm os números"
+
+private val NOMES_DE_CAMPO = mapOf(
+    "valor" to "Valor",
+    "prazo" to "Prazo",
+    "taxa" to "Taxa",
+    "reserva" to "Fundo de reserva",
+    "lance" to "Lance",
+    "resultado" to "Resultado"
+)
+private val CAMPOS_EM_REAIS = setOf("valor", "total pago", "desconto", "total Price", "total", "primeira parcela SAC", "última parcela SAC", "lance em reais")
+
+private fun valorLegivel(campo: String, valor: String, produto: String): String {
+    val chave = campo.substringAfterLast(" · ")
+    if (campo.startsWith("SGS ")) return valor.replace('.', ',')
+    val x = valor.toDoubleOrNull() ?: return valor
+    val numero = x.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
+    return when {
+        chave in CAMPOS_EM_REAIS || (chave == "resultado" && produto in produtos) -> reais(x)
+        chave == "prazo" -> "$numero meses"
+        chave == "taxa" || chave == "reserva" || chave == "lance" -> "$numero%"
+        else -> valor
+    }
+}
+
+private fun mesmoNumero(a: String, b: String): Boolean {
+    val x = a.toBigDecimalOrNull() ?: return a == b
+    val y = b.toBigDecimalOrNull() ?: return false
+    return x.compareTo(y) == 0
+}
+
+/**
+ * M26 · Uma linha por número do arquivo do cliente. O que difere do aprovado (cenário escolhido ou exploração)
+ * sai como hipótese alterada, nunca com a origem do aprovado. Os cenários em si são os do aprovado.
+ */
+private fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
+    val originais = origensDoExplicador(aprovada).associateBy { it.campo }
+    val exportados = origensDoExplicador(pronta).filterNot { it.campo.startsWith("cenário ") } +
+        originais.values.filter { it.campo.startsWith("cenário ") }
+    return exportados
+        .filterNot { aprovada.produto != "Consórcio" && (it.campo == "reserva" || it.campo == "lance") && mesmoNumero(it.valor, "0") }
+        .map { item ->
+            val nome = NOMES_DE_CAMPO[item.campo] ?: item.campo.replaceFirstChar { it.uppercase() }
+            val valor = valorLegivel(item.campo, item.valor, aprovada.produto)
+            val antes = originais[item.campo]
+            if (antes != null && !mesmoNumero(antes.valor, item.valor)) {
+                val conta = if (item.origem == OrigemNumero.CALCULADA) " Recalculado na simulação. ${item.detalhe}" else ""
+                "$nome: $valor · Hipótese alterada (simulação). No aprovado: ${valorLegivel(antes.campo, antes.valor, aprovada.produto)}.$conta"
+            } else {
+                "$nome: $valor · ${item.origem.rotulo}. ${item.detalhe}"
+            }
+        }
+}
+
+private fun notasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
+    val fonte = JSONObject(pronta.dados).optString("fonte").trim()
+    val referencia = if (fonte.isEmpty()) {
+        "Nenhuma referência registrada."
+    } else {
+        "Referência citada no explicador (texto guardado, sem conferência de link): $fonte"
+    }
+    return linhasDeOrigem(aprovada, pronta) + referencia +
+        "Valores deste arquivo, lidos sem internet. Dado oficial não é cotação de hoje."
+}
+
+private fun escaparHtml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+/** Seção estática antes do aviso do rodapé. Não depende de script nem de rede. */
+private fun comOrigens(saida: String, linhas: List<String>): String {
+    val itens = linhas.joinToString("") { "<li>${escaparHtml(it)}</li>" }
+    val rodape = "<footer>$aviso</footer>"
+    val secao = "<section id=\"origens\"><h2 style=\"font-size:1.1rem\">$TITULO_ORIGENS</h2>" +
+        "<p>Se você mudar os controles, o novo número é simulação.</p><ul>$itens</ul></section>"
+    return saida.replaceFirst(rodape, secao + rodape)
+}
+
 /** HTML autocontido do cliente (D15). */
 fun htmlDoCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null): String {
     val validado = exploracaoValidada(f, exploracao)
@@ -139,7 +215,9 @@ fun htmlDoCliente(f: Ficha, cenario: Int? = null, exploracao: String? = null): S
     visualEmbutido(pronta.dados)?.let(::exigirSemSaidaDeDados)
     val saida = htmlParaLeitor(pronta)
     require(!remoto.containsMatchIn(scripts.replace(saida, ""))) { "O explicador depende de recurso da internet." }
-    return if (validado != null) rotularHtmlExploracao(saida, f.versao) else saida
+    val rotulada = if (validado != null) rotularHtmlExploracao(saida, f.versao) else saida
+    // Depois da checagem de recurso externo: a seção é só texto escapado, e um link citado é referência, não carga.
+    return comOrigens(rotulada, notasDeOrigem(f, pronta))
 }
 
 const val MIME_VIDEO_MP4 = "video/mp4"
@@ -187,7 +265,8 @@ fun barrasDoGrafico(o: JSONObject): List<Barra> {
 /** Conteúdo do PDF em pares rótulo/valor, na ordem de leitura. */
 fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela(), exploracao: String? = null): List<Bloco> {
     val validado = exploracaoValidada(f, exploracao)
-    val o = JSONObject(fichaParaCliente(f, cenario, validado).dados)
+    val pronta = fichaParaCliente(f, cenario, validado)
+    val o = JSONObject(pronta.dados)
     val base = f.produto in produtos
     fun t(k: String) = o.optString(k)
     val lista = o.optJSONArray("cenarios")
@@ -223,7 +302,8 @@ fun blocosDoPdf(f: Ficha, cenario: Int? = null, tela: Tela = Tela(), exploracao:
         Bloco("Gráfico", barras = barrasDoGrafico(o)),
         Bloco("Risco", t("risco")),
         Bloco("Como calculei", calculo),
-        Bloco("Fonte", (t("fonte") + "\n" + t("indices")).trim())
+        Bloco("Fonte", (t("fonte") + "\n" + t("indices")).trim()),
+        Bloco(TITULO_ORIGENS, notasDeOrigem(f, pronta).joinToString("\n"))
     )
 }
 

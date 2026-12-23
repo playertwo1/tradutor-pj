@@ -3,6 +3,7 @@ package br.com.notefael.tradutorpj
 /**
  * Geração sintética, sem rede, pelo mesmo caminho do release. Palavras no pedido simulam falhas: cota, offline,
  * divergente (fica bloqueado) e reparo (primeira resposta inválida, segunda válida). "simples" muda só a linguagem.
+ * "trocado" devolve valor, prazo e taxa diferentes dos pedidos (fica bloqueado).
  * "robotizado" devolve texto com cara de IA, para ver o aviso da M65; "Reescrever só o texto" devolve texto natural.
  * Produto "Estudo de caso" ou "Equipamento CNC" gera o pacote de [CasoSinteticoEstudo] passando por [solicitar],
  * leitura do contrato, diagnóstico e captura de controles. O texto "estudo de caso" sozinho não decide: com outro
@@ -30,8 +31,10 @@ fun geracaoDoBuild(pedido: String, provedor: String, cofre: Cofre, produto: Stri
             }
             pacote.toString()
         } else {
-            // No ajuste, devolve os valores da revisão de origem que vieram no pedido.
-            fun valor(nome: String, padrao: Double) = Regex("(?m)^$nome = ([0-9.E]+)$").find(pedido)?.groupValues?.get(1)?.toDouble() ?: padrao
+            // No ajuste, devolve os valores da revisão de origem que vieram no pedido; na primeira geração, os campos conferidos.
+            fun campo(nome: String) = Regex("(?m)^$nome: (.*)$").findAll(pedido).lastOrNull()?.groupValues?.get(1).orEmpty()
+            val campos = if (pedido.contains("trocado", true)) emptyMap() else numerosDoPedido(produto, campo("Valor"), campo("Meses"), campo("Taxa"))
+            fun valor(nome: String, padrao: Double) = Regex("(?m)^$nome = ([0-9.E]+)$").find(pedido)?.groupValues?.get(1)?.toDouble() ?: campos[nome] ?: padrao
             val v = valor("valor", 200000.0)
             val n = valor("prazo", 120.0).toInt()
             val t = valor("taxa", 16.0)

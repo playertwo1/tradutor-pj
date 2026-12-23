@@ -80,6 +80,18 @@ fun serieDefasada(serie: SerieOficial, referencia: LocalDate, hoje: LocalDate): 
  */
 fun urlUltimo(serie: SerieOficial): String = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados/ultimos/1?formato=json"
 
+/**
+ * Últimos dias até [hoje], para quando [urlUltimo] não serve: o SGS às vezes responde 304 sem corpo a quem não tem cópia,
+ * e a meta Selic vem com data até a próxima reunião do Copom (visto em 23/12/2026).
+ */
+fun urlRecente(serie: SerieOficial, hoje: LocalDate): String {
+    val dias = if (serie.periodicidade == PeriodicidadeSerie.MENSAL) 100L else 15L
+    return "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados?formato=json" +
+        "&dataInicial=${hoje.minusDays(dias).format(DATA_SGS)}&dataFinal=${hoje.format(DATA_SGS)}"
+}
+
+internal fun semCorpoDoSgs(e: Exception) = e is Falha && e.codigo == 304
+
 /** Transporte da consulta. Implementação real fica de fora; o teste injeta a resposta ou a falha. */
 fun interface TransporteSgs {
     fun obter(url: String): String
@@ -142,16 +154,28 @@ class ClienteSgs(
         pedidas.map { consultarUma(it) }
     }
 
-    private fun consultarUma(serie: SerieOficial): ResultadoIndice {
+    private fun obterUltimo(serie: SerieOficial): String {
         val corpo = try {
             transporte.obter(urlUltimo(serie))
+        } catch (e: Exception) {
+            if (!semCorpoDoSgs(e)) throw e
+            return transporte.obter(urlRecente(serie, hoje()))
+        }
+        val futuro = analisarSgs(corpo)?.lastOrNull()?.get("data")?.let(::lerData)?.isAfter(hoje()) == true
+        return if (futuro) transporte.obter(urlRecente(serie, hoje())) else corpo
+    }
+
+    private fun consultarUma(serie: SerieOficial): ResultadoIndice {
+        val corpo = try {
+            obterUltimo(serie)
         } catch (_: Exception) {
             return confirmados[serie.codigo]?.let { ResultadoIndice.UltimoConfirmado(it, serieDefasada(serie, it.dataReferencia, hoje())) }
                 ?: ResultadoIndice.Falha(serie, FalhaConsulta.INDISPONIVEL)
         }
         val pontos = analisarSgs(corpo) ?: return ResultadoIndice.Falha(serie, FalhaConsulta.ILEGIVEL)
         if (pontos.isEmpty()) return ResultadoIndice.Falha(serie, FalhaConsulta.RESPOSTA_VAZIA)
-        val ultimo = pontos.last()
+        val ultimo = pontos.lastOrNull { p -> lerData(p["data"])?.isAfter(hoje()) != true }
+            ?: return ResultadoIndice.Falha(serie, FalhaConsulta.RESPOSTA_VAZIA)
         val referencia = lerData(ultimo["data"])
         val valor = ultimo["valor"]?.let(::lerDecimal)
         val fim = if ("dataFim" in ultimo) lerData(ultimo["dataFim"]) else null

@@ -2,6 +2,7 @@ package br.com.notefael.tradutorpj
 
 import java.io.IOException
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -364,16 +365,24 @@ private val CAMPOS_INFORMADOS = listOf("valor", "prazo", "taxa", "reserva", "lan
 /** Origem dos números gravados no explicador. Lê o registro guardado; não consulta a rede. Aviso sem valor não vira número. */
 fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
     val registro = runCatching { registroPlano(ficha.dados) }.getOrNull() ?: return emptyList()
+    val marcados = informadosDoRegistro(registro)
     val informados = CAMPOS_INFORMADOS.filter { registro.has(it) }.map {
-        NumeroOrigem(it, registro.get(it).toString(), OrigemNumero.INFORMADA, "Entrada do gerente")
+        val valor = registro.get(it).toString()
+        when {
+            marcados == null -> NumeroOrigem(it, valor, OrigemNumero.INFORMADA, "Entrada conferida pelo gerente na revisão")
+            it in marcados -> NumeroOrigem(it, valor, OrigemNumero.INFORMADA, "Entrada do pedido do gerente")
+            else -> NumeroOrigem(it, valor, OrigemNumero.NAO_CONFIRMADA, "Premissa do explicador: não constava no pedido")
+        }
     }
     val calculado = if (registro.has("resultado")) {
+        val formula = registro.optString("formula")
         listOf(
             NumeroOrigem(
                 "resultado",
                 registro.get("resultado").toString(),
-                OrigemNumero.CALCULADA,
-                "Fórmula: " + registro.optString("formula").ifBlank { "não registrada" }
+                // Sem fórmula registrada não há como comprovar a conta.
+                if (formula.isBlank()) OrigemNumero.NAO_CONFIRMADA else OrigemNumero.CALCULADA,
+                "Fórmula: " + formula.ifBlank { "não registrada" }
             )
         )
     } else {
@@ -385,15 +394,64 @@ fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
             "SGS ${l.serie.codigo} ${l.serie.rotulo}",
             "${l.valor.toPlainString()} ${l.serie.unidade}",
             OrigemNumero.OFICIAL,
-            textoHistorico(l)
+            "${l.orgao} · ${textoHistorico(l)}"
         )
     }
-    val semValor = if (indices.contains("Aviso:")) {
-        listOf(NumeroOrigem("índice oficial", "sem valor", OrigemNumero.NAO_CONFIRMADA, "Consulta indisponível. Nenhum número foi usado."))
-    } else {
-        emptyList()
+    val semValor = when {
+        indices.contains("Aviso:") ->
+            listOf(NumeroOrigem("índice oficial", "sem valor", OrigemNumero.NAO_CONFIRMADA, "Consulta indisponível. Nenhum número foi usado."))
+        indices.isNotBlank() && oficiais.isEmpty() ->
+            listOf(NumeroOrigem("índice citado", "sem valor confirmado", OrigemNumero.NAO_CONFIRMADA, indices))
+        else -> emptyList()
     }
-    return informados + calculado + oficiais + semValor
+    return informados + calculado + derivados(ficha.produto, registro) + origensDosCenarios(registro) + oficiais + semValor
+}
+
+/** Números que o leitor dos quatro produtos base mostra além do resultado, cada um com a conta e as entradas. */
+private fun derivados(produto: String, registro: JSONObject): List<NumeroOrigem> {
+    val v = registro.optDouble("valor")
+    val n = registro.optInt("prazo")
+    val taxa = registro.optDouble("taxa")
+    if (produto !in produtos || v.isNaN() || taxa.isNaN() || n < 1) return emptyList()
+    val reserva = registro.optDouble("reserva", 0.0)
+    val parcela = resultadoEsperado(produto, v, n, taxa, reserva) ?: return emptyList()
+    val entradas = if (produto == "Consórcio") "Entradas: valor, taxa, prazo e reserva." else "Entradas: valor, taxa e prazo."
+    fun conta(campo: String, x: Double, formula: String) = if (x.isFinite()) {
+        NumeroOrigem(campo, BigDecimal(x).setScale(2, RoundingMode.HALF_UP).toPlainString(), OrigemNumero.CALCULADA, "Fórmula: $formula. $entradas")
+    } else {
+        null
+    }
+    val j = taxa / 100
+    return listOfNotNull(
+        when (produto) {
+            "Consórcio" -> conta("total pago", parcela * n, "parcela × prazo = valor × (1 + administração + reserva)")
+            "Antecipação" -> conta("desconto", v - parcela, "valor − valor líquido (valor × taxa mensal × meses)")
+            "SAC × Price" -> conta("total Price", parcela * n, "parcela Price × prazo")
+            else -> conta("total", parcela * n, "parcela Price × prazo")
+        },
+        if (produto == "SAC × Price") conta("primeira parcela SAC", v / n + v * j, "valor ÷ prazo + valor × taxa") else null,
+        if (produto == "SAC × Price") conta("última parcela SAC", v / n * (1 + j), "valor ÷ prazo × (1 + taxa)") else null,
+        registro.optDouble("lance", 0.0).takeIf { produto == "Consórcio" && it > 0 }?.let { conta("lance em reais", v * it / 100, "valor × lance") }
+    )
+}
+
+/** Cada número dos cenários: igual à entrada principal é informado; o resto é premissa sem confirmação. */
+private fun origensDosCenarios(registro: JSONObject): List<NumeroOrigem> {
+    val lista = registro.optJSONArray("cenarios") ?: return emptyList()
+    return (0 until lista.length()).flatMap { i ->
+        val c = lista.optJSONObject(i) ?: return@flatMap emptyList<NumeroOrigem>()
+        val nome = "${i + 1}. ${c.optString("nome")}"
+        val conta = "Fórmula: ${c.optString("formula").ifBlank { "não registrada" }}. Cálculo: ${c.optString("calculo").ifBlank { "não registrado" }}"
+        listOf("valor", "prazo", "taxa").filter { c.has(it) }.map { k ->
+            val informado = registro.has(k) && registro.optDouble(k) == c.optDouble(k) && informadosDoRegistro(registro)?.contains(k) != false
+            NumeroOrigem(
+                "cenário $nome · $k",
+                c.get(k).toString(),
+                if (informado) OrigemNumero.INFORMADA else OrigemNumero.NAO_CONFIRMADA,
+                (if (informado) "Igual à entrada do gerente. " else "Premissa do cenário, sem fonte que a confirme. ") + conta
+            )
+        }
+    }
 }
 
 /** M26.3: hipóteses que o gerente alterou na cópia de trabalho. Ainda não gravadas. */

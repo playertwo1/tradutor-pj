@@ -152,4 +152,19 @@ class HistoricoIndicesTest {
         assertNull(r.rascunho)
         assertTrue(r.variacoes.isEmpty())
     }
+
+    @Test
+    fun trNaFormaRealDoSgsGuardaDataFimNoUltimoPontoENaDataAntiga() {
+        val antiga = leitura(SerieOficial.TR, "0.1690", LocalDate.of(2025, 1, 2))
+        val h = HistoricoIndices(
+            sgs(
+                """[{"data":"11/12/2026","dataFim":"11/01/2027","valor":"0.1688"}]""",
+                """[{"data":"02/01/2025","dataFim":"02/02/2025","valor":"0.1690"}]"""
+            ),
+            { hoje }
+        )
+        val r = h.atualizar(listOf(SerieOficial.TR), listOf(antiga)) as Atualizacao.Completa
+        assertEquals(LocalDate.of(2027, 1, 11), r.conjunto.single().dataFim)
+        assertEquals(LocalDate.of(2025, 2, 2), r.revisitadas.single().dataFim)
+    }
 }

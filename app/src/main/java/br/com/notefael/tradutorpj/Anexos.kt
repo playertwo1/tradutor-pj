@@ -106,6 +106,7 @@ enum class FalhaAnexo(val podeRepetir: Boolean) {
     ARMAZENAMENTO(true),
     LEITURA(true),
     EXTRACAO(true),
+    PROTEGIDO(false),
     CANCELADO(true)
 }
 
@@ -137,6 +138,9 @@ data class Anexo(
 class LeituraCancelada : RuntimeException("Leitura cancelada")
 
 class TextoGrandeDemais : RuntimeException("Texto extraído acima do limite")
+
+/** Senha, proteção ou formato binário antigo: repetir a leitura não muda o resultado. */
+class DocumentoProtegido : RuntimeException("Documento protegido")
 
 /** Interrupção cooperativa, conferida entre blocos e antes de qualquer chamada externa. */
 class Cancelamento {
@@ -298,6 +302,7 @@ class AnexosAtendimento(
                 e is SecurityException -> FalhaAnexo.PERMISSAO_REVOGADA
                 e is Interrompido -> e.motivo
                 e is TextoGrandeDemais -> FalhaAnexo.TEXTO_GRANDE
+                e is DocumentoProtegido -> FalhaAnexo.PROTEGIDO
                 else -> etapa
             }
             falhar(id, motivo)

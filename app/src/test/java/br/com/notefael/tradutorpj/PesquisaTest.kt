@@ -117,4 +117,93 @@ class PesquisaTest {
         assertEquals(listOf(Intervalo(data(2020), data(2024, 12, 31))), r.lacunas)
         assertTrue(r.avisos.first().contains("indisponível"))
     }
+
+    // ---------- Forma real do SGS (conferida em 23/12/2026), com transporte simulado ----------
+
+    private val semPonto = """{"erro":{"statusCode":404,"detail":"br.gov.bcb.pec.sgs.comum.excecoes.SGSNegocioException: Value(s) not found"}}"""
+
+    private fun buscaSgs(resposta: (String) -> String) = BuscaSeriesSuportadas(TransporteSgs { resposta(it) }) { hoje }
+
+    @Test
+    fun janelaSemPontoNoSgsViraLacunaENaoFalha() {
+        val r = pesquisar(extrair("CDI em 2025"), buscaSgs { throw Falha(404, semPonto) }).single()
+        assertEquals(null, r.incluidas.single().achado.cobertura)
+        assertTrue(r.naoConsultadas.isEmpty())
+        assertEquals(listOf(Intervalo(data(2025), data(2025, 12, 31))), r.lacunas)
+    }
+
+    @Test
+    fun outroErroHttpContinuaSendoFalha() {
+        val r = pesquisar(extrair("CDI em 2025"), buscaSgs { throw Falha(404, "<html>não encontrado</html>") }).single()
+        assertTrue(r.incluidas.isEmpty())
+        assertTrue(r.avisos.any { it.startsWith("Busca indisponível") })
+    }
+
+    @Test
+    fun pontoMensalCobreOMesEFeriadoNaPontaDoCdiNaoELacuna() {
+        val ipca = pesquisar(
+            extrair("IPCA em 2025"),
+            buscaSgs { """[{"data":"01/01/2025","valor":"0.16"},{"data":"01/12/2025","valor":"-0.11"}]""" }
+        ).single()
+        assertTrue(ipca.lacunas.isEmpty())
+        val cdi = pesquisar(
+            extrair("CDI em 2025"),
+            buscaSgs { """[{"data":"02/01/2025","valor":"0.045513"},{"data":"31/12/2025","valor":"0.055131"}]""" }
+        ).single()
+        assertTrue(cdi.lacunas.isEmpty())
+    }
+
+    @Test
+    fun coberturaDeUmaSerieNaoEscondeALacunaDaOutra() {
+        val r = pesquisar(
+            extrair("Selic e TR em 2025"),
+            buscaSgs { url ->
+                if ("sgs.226/" in url) {
+                    """[{"data":"01/07/2025","dataFim":"01/08/2025","valor":"0.1742"},{"data":"31/12/2025","dataFim":"31/01/2026","valor":"0.1707"}]"""
+                } else {
+                    """[{"data":"01/01/2025","valor":"12.25"},{"data":"31/12/2025","valor":"15.00"}]"""
+                }
+            }
+        ).single()
+        assertEquals(listOf(Intervalo(data(2025), data(2025, 6, 30))), r.lacunas)
+        assertTrue(r.avisos.any { it.endsWith("(TR (SGS 226)).") })
+    }
+
+    @Test
+    fun selicComDataFuturaNaoEntraEOUltimoPontoEOdeHoje() {
+        val urls = mutableListOf<String>()
+        val r = pesquisar(
+            extrair("Selic"),
+            buscaSgs { url ->
+                urls += url
+                if ("ultimos" in url) {
+                    """[{"data":"27/01/2027","valor":"13.75"}]"""
+                } else {
+                    """[{"data":"11/12/2026","valor":"13.75"},{"data":"12/12/2026","valor":"13.75"}]"""
+                }
+            }
+        ).single()
+        assertEquals(2, urls.size)
+        assertEquals(listOf(hoje), r.incluidas.single().achado.pontos.map { it.first })
+    }
+
+    @Test
+    fun historicoLongoEResumidoPorMesDeclaradoESoDentroDoPeriodo() {
+        val pontos = generateSequence(data(2024, 12)) { it.plusDays(1) }.takeWhile { !it.isAfter(data(2025, 3, 31)) }
+            .map { it to java.math.BigDecimal("0.0${it.monthValue}") }.toList()
+        val achado = AchadoBruto("SGS 12", "https://api.bcb.gov.br/x", serie = SerieOficial.CDI, pontos = pontos)
+        val h = historicoDoPeriodo(achado, Intervalo(data(2025), data(2025, 4, 30)))!!
+        assertEquals("CDI (SGS 12) · % a.d. · 01/01/2025 a 31/03/2025", h.titulo)
+        assertTrue(h.resumo.contains("último valor de cada mês"))
+        assertEquals(
+            listOf(
+                "CDI · 31/01/2025 · 0.01 % a.d.",
+                "CDI · 28/02/2025 · 0.02 % a.d.",
+                "CDI · 31/03/2025 · 0.03 % a.d.",
+                "Lacuna: CDI sem dado em 04/2025."
+            ),
+            h.linhas.map { it.texto }
+        )
+        assertEquals(null, h.linhas.last().fracao)
+    }
 }

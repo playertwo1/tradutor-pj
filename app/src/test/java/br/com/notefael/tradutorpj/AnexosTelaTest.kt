@@ -1,0 +1,156 @@
+package br.com.notefael.tradutorpj
+
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+/** M30.4 e M32.4: o que o gerente lê na lista de arquivos. Dados fictícios. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+class AnexosTelaTest {
+    @get:Rule(order = 0)
+    val registrarActivity = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val info = ActivityInfo().apply {
+                name = ComponentActivity::class.java.name
+                packageName = app.packageName
+            }
+            Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
+        }
+    }
+
+    @get:Rule(order = 1)
+    val tela = createComposeRule()
+
+    private class Memoria(private val livre: Long) : ArmazenamentoAnexos {
+        private val arquivos = HashMap<String, ByteArray>()
+        override fun espacoLivre() = livre
+        override fun gravar(caminho: String): OutputStream = object : ByteArrayOutputStream() {
+            override fun close() {
+                arquivos[caminho] = toByteArray()
+            }
+        }
+        override fun abrir(caminho: String): InputStream = ByteArrayInputStream(arquivos.getValue(caminho))
+        override fun apagar(caminho: String) {
+            arquivos.remove(caminho)
+        }
+    }
+
+    private class Fonte(
+        override val nome: String,
+        private val bytes: ByteArray,
+        private val revogada: Boolean = false
+    ) : FonteAnexo {
+        override val mime: String? = null
+        override val tamanho = bytes.size.toLong()
+        override val origem = OrigemAnexo.ARQUIVOS
+        override fun abrir(): InputStream = if (revogada) throw SecurityException("revogada") else ByteArrayInputStream(bytes)
+    }
+
+    private fun mostrar(vararg fontes: FonteAnexo, livre: Long = 1L shl 40) {
+        val anexos = AnexosAtendimento("atendimento-ficticio", Memoria(livre), extrator = ExtratorDeMateriais())
+        anexos.selecionar(fontes.toList()).forEach { anexos.processar(it.id) }
+        tela.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AnexosTela(anexos.itens(), emptyMap(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+                }
+            }
+        }
+    }
+
+    private fun ve(texto: String, vezes: Int = 1) = assertEquals(texto, vezes, tela.onAllNodes(hasText(texto, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+
+    private fun zip(vararg itens: Pair<String, String>): ByteArray {
+        val saida = ByteArrayOutputStream()
+        ZipOutputStream(saida).use { zip ->
+            itens.forEach { (nome, conteudo) ->
+                zip.putNextEntry(ZipEntry(nome))
+                zip.write(conteudo.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return saida.toByteArray()
+    }
+
+    private val ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    private val rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+    private fun celula(ref: String, texto: String) = "<c r=\"$ref\" t=\"inlineStr\"><is><t>$texto</t></is></c>"
+    private fun aba(dados: String) = "<worksheet xmlns=\"$ns\"><sheetData>$dados</sheetData></worksheet>"
+
+    private fun planilha(protecao: String = "") = zip(
+        "xl/workbook.xml" to "<workbook xmlns=\"$ns\" xmlns:r=\"$rels\">$protecao<sheets>" +
+            "<sheet name=\"Resumo\" sheetId=\"1\" r:id=\"r1\"/><sheet name=\"Detalhe\" sheetId=\"2\" r:id=\"r2\"/></sheets></workbook>",
+        "xl/_rels/workbook.xml.rels" to "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"r1\" Type=\"$rels/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+            "<Relationship Id=\"r2\" Type=\"$rels/worksheet\" Target=\"worksheets/sheet2.xml\"/></Relationships>",
+        // Cabeçalho "Valor" repetido, C2 vazia e linha 3 sem a coluna C.
+        "xl/worksheets/sheet1.xml" to aba(
+            "<row r=\"1\">${celula("A1", "Item")}${celula("B1", "Valor")}${celula("C1", "Valor")}</row>" +
+                "<row r=\"2\">${celula("A2", "Café")}<c r=\"B2\"><v>1500.5</v></c><c r=\"C2\"/></row>" +
+                "<row r=\"3\">${celula("A3", "Leite")}<c r=\"B3\"><v>0</v></c></row>"
+        ),
+        "xl/worksheets/sheet2.xml" to aba("<row r=\"1\">${celula("A1", "Total")}</row><row r=\"2\"><c r=\"A2\"><f>Resumo!B2*2</f></c></row>")
+    )
+
+    @Test fun planilhaMostraAbasCelulasVaziasFormulaSemValorEAvisos() {
+        mostrar(Fonte("contas.xlsx", planilha()))
+        ve("Resumo!B2: 1.500,5")
+        ve("Resumo!C2: (vazio)")
+        ve("Resumo!C3: (vazio)")
+        ve("Resumo!B3: 0")
+        ve("Resumo!C2: 0", 0)
+        ve("Detalhe!A2: fórmula sem valor: Resumo!B2*2")
+        ve("Cabeçalho duplicado \"Valor\" passou a \"Valor_2\".")
+        ve("Linha 3 da aba Resumo incompleta.")
+    }
+
+    @Test fun planilhaProtegidaDizOMotivoENaoOfereceRepetir() {
+        val senha = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 1)
+        mostrar(Fonte("senha.xlsx", senha), Fonte("travada.xlsx", planilha("<workbookProtection/>")))
+        ve("Arquivo com senha, protegido ou em formato antigo", 2)
+        ve("Resumo!", 0)
+        tela.onNodeWithText("Tentar de novo").assertDoesNotExist()
+    }
+
+    @Test fun incompativelRevogadoEDuplicadoTemMensagemPropria() {
+        mostrar(
+            Fonte("programa.apk", "x".toByteArray()),
+            Fonte("revogado.txt", "a".toByteArray(), revogada = true),
+            Fonte("nota.txt", "igual".toByteArray()),
+            Fonte("copia.txt", "igual".toByteArray())
+        )
+        ve("Tipo não aceito, ou a extensão não combina com o conteúdo.")
+        ve("O Android não permite mais ler este arquivo. Escolha-o de novo.")
+        ve("Este arquivo já está neste atendimento.")
+    }
+
+    @Test fun faltaDeEspacoEAvisada() {
+        mostrar(Fonte("nota.txt", "texto".toByteArray()), livre = 10)
+        ve("Espaço insuficiente no aparelho.")
+    }
+}

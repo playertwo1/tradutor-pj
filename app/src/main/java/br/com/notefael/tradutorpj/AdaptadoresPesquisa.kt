@@ -2,6 +2,7 @@ package br.com.notefael.tradutorpj
 
 import java.io.IOException
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import org.json.JSONArray
@@ -42,8 +43,9 @@ internal fun pontosDoSgs(corpo: String): List<Pair<LocalDate, BigDecimal>> {
 /**
  * M24 · Busca de fontes: as séries oficiais suportadas que a consulta cita, lidas no SGS.
  * Sem período na consulta lê só o último ponto; com período, lê o histórico dele (até hoje).
- * Uma série que falha derruba a questão inteira ("busca indisponível"): não há fonte parcial.
- * Série sem ponto no período volta sem cobertura, e a lacuna é dita pelo M24.3. Nada é projeção: o SGS traz dado observado.
+ * Série que falha não apaga as lidas: sai [BuscaParcial], que a cita como não consultada. Se todas falharem, a busca falha.
+ * Série sem ponto no período volta sem cobertura, e a lacuna é dita pelo M24.3. Nada é projeção: o SGS traz dado observado,
+ * e ponto com data depois de hoje (a meta Selic vem até a próxima reunião) não entra.
  */
 class BuscaSeriesSuportadas(
     private val transporte: TransporteSgs,
@@ -53,19 +55,66 @@ class BuscaSeriesSuportadas(
         val periodo = periodoDaConsulta(consulta)
             ?.let { Intervalo(it.inicio, minOf(it.fim, hoje())) }
             ?.takeIf { !it.fim.isBefore(it.inicio) }
-        return seriesPertinentes("", consulta).map { achadoDaSerie(it, periodo) }
+        val lidas = mutableListOf<AchadoBruto>()
+        val falhas = mutableListOf<SerieOficial>()
+        for (serie in seriesPertinentes("", consulta)) {
+            try {
+                lidas += achadoDaSerie(serie, periodo)
+            } catch (_: Exception) {
+                falhas += serie
+            }
+        }
+        if (falhas.isEmpty()) return lidas
+        if (lidas.isEmpty()) throw IOException("Nenhuma série do SGS foi lida")
+        throw BuscaParcial(lidas, falhas)
+    }
+
+    /** O SGS responde 404 "Value(s) not found" quando a janela não tem ponto: é ausência de dado, não falha. */
+    private fun ler(url: String): List<Pair<LocalDate, BigDecimal>> = try {
+        pontosDoSgs(transporte.obter(url))
+    } catch (e: Falha) {
+        if (e.codigo == 404 && "Value(s) not found" in e.corpo) emptyList() else throw e
+    }
+
+    private fun lerUltimo(serie: SerieOficial, dia: LocalDate): List<Pair<LocalDate, BigDecimal>> {
+        val curto = try {
+            ler(urlUltimo(serie))
+        } catch (e: Exception) {
+            if (!semCorpoDoSgs(e)) throw e
+            null
+        }
+        if (curto != null && curto.none { it.first.isAfter(dia) }) return curto
+        return ler(urlRecente(serie, dia)).takeLast(1)
     }
 
     private fun achadoDaSerie(serie: SerieOficial, periodo: Intervalo?): AchadoBruto {
-        val urls = if (periodo == null) listOf(urlUltimo(serie)) else urlsSgs(serie, periodo)
-        val pontos = urls.flatMap { pontosDoSgs(transporte.obter(it)) }
-        val primeiro = pontos.minOfOrNull { it.first }
-        val ultimo = pontos.maxOfOrNull { it.first }
+        val dia = hoje()
+        val lidos = if (periodo == null) lerUltimo(serie, dia) else urlsSgs(serie, periodo).flatMap(::ler)
+        val pontos = lidos.filter { !it.first.isAfter(dia) }.sortedBy { it.first }
+        val primeiro = pontos.firstOrNull()?.first
+        val ultimo = pontos.lastOrNull()?.first
         return AchadoBruto(
             titulo = "${serie.rotulo} (SGS ${serie.codigo}) · ${serie.orgao}",
             url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados",
             publicadaEm = ultimo,
-            cobertura = if (primeiro != null && ultimo != null) Intervalo(primeiro, ultimo) else null
+            cobertura = if (primeiro != null && ultimo != null) cobertura(serie, primeiro, ultimo, periodo, dia) else null,
+            serie = serie,
+            pontos = pontos
+        )
+    }
+
+    private fun cobertura(serie: SerieOficial, primeiro: LocalDate, ultimo: LocalDate, periodo: Intervalo?, dia: LocalDate): Intervalo {
+        // O ponto mensal vem datado no dia 1 e vale pelo mês inteiro.
+        if (serie.periodicidade == PeriodicidadeSerie.MENSAL) {
+            return Intervalo(primeiro, minOf(ultimo.withDayOfMonth(ultimo.lengthOfMonth()), dia))
+        }
+        // O CDI só sai em dia útil: fim de semana e 1º de janeiro nas pontas do período não são lacuna.
+        if (serie != SerieOficial.CDI || periodo == null) return Intervalo(primeiro, ultimo)
+        fun semPublicacao(de: LocalDate, ate: LocalDate) = generateSequence(de) { it.plusDays(1) }.takeWhile { !it.isAfter(ate) }
+            .all { it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY || it.dayOfYear == 1 }
+        return Intervalo(
+            if (semPublicacao(periodo.inicio, primeiro.minusDays(1))) minOf(periodo.inicio, primeiro) else primeiro,
+            if (semPublicacao(ultimo.plusDays(1), periodo.fim)) maxOf(periodo.fim, ultimo) else ultimo
         )
     }
 }

@@ -145,21 +145,34 @@ private val fimDeTrecho = Regex("""(?<=[.!?])\s+(?=\p{Lu})|(?<=;)\s*""")
 /** Minúsculas sem acento. Mantém o comprimento de texto já normalizado. */
 private fun simples(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
 
+private val rotuloDeOrigem = Regex("""^\[[^]]*]\s*""")
+private val fimDeFrase = Regex("""[.!?;:]$""")
+
 /**
  * Separa frases que dão ordens do restante. A separação é por frase, para não perder o dado da mesma linha.
- * shortcut: ordem quebrada em duas linhas não é marcada; mesmo assim nada é executado, pois não há ação aqui.
+ * Também marca a ordem partida entre duas linhas seguidas. [Citacao.linha] conta as linhas do texto como a tela mostra.
+ * shortcut: ordem partida em três linhas ou mais não é marcada; nada é executado em caso nenhum.
  */
 fun isolar(documentoId: String, documento: String, texto: String): ConteudoIsolado {
-    val dados = mutableListOf<Citacao>()
-    val instrucoes = mutableListOf<InstrucaoEmbutida>()
-    normalizar(texto).lines().forEachIndexed { i, linha ->
-        linha.split(fimDeTrecho).map { it.trim() }.filter { it.isNotEmpty() }.forEach { frase ->
-            val citacao = Citacao(documentoId, documento, i + 1, frase)
-            val plano = simples(frase)
-            val tipo = padroesDeInstrucao.firstOrNull { it.second.containsMatchIn(plano) }?.first
-            if (tipo == null) dados += citacao else instrucoes += InstrucaoEmbutida(citacao, tipo)
-        }
+    val frases = texto.lines().flatMapIndexed { i, linha ->
+        normalizar(linha).replace('\n', ' ').split(fimDeTrecho).map { it.trim() }.filter { it.isNotEmpty() }
+            .map { Citacao(documentoId, documento, i + 1, it) }
     }
+    // O rótulo de página do OCR não separa as duas metades de uma ordem.
+    val planos = frases.map { simples(it.texto.replace(rotuloDeOrigem, "")) }
+    val tipos = planos.map { p -> padroesDeInstrucao.firstOrNull { it.second.containsMatchIn(p) }?.first }.toMutableList()
+    for (i in 0 until frases.size - 1) {
+        val a = planos[i]
+        if (tipos[i] != null || frases[i + 1].linha != frases[i].linha + 1 || fimDeFrase.containsMatchIn(a)) continue
+        val junto = "$a ${planos[i + 1]}"
+        val tipo = padroesDeInstrucao.firstOrNull { (_, rx) ->
+            rx.findAll(junto).any { it.range.first < a.length && it.range.last > a.length }
+        }?.first ?: continue
+        tipos[i] = tipo
+        tipos[i + 1] = tipos[i + 1] ?: tipo
+    }
+    val dados = frases.filterIndexed { i, _ -> tipos[i] == null }
+    val instrucoes = frases.mapIndexedNotNull { i, c -> tipos[i]?.let { InstrucaoEmbutida(c, it) } }
     return ConteudoIsolado(dados, instrucoes)
 }
 

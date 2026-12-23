@@ -60,7 +60,7 @@ class IndicesTest {
     }
 
     @Test fun decimalComVirgula() {
-        val leitura = confirmado(SerieOficial.SELIC, ponto("27/01/2027", "13,75"))
+        val leitura = confirmado(SerieOficial.SELIC, ponto("10/12/2026", "13,75"))
         assertEquals(BigDecimal("13.75"), leitura.valor)
         assertTrue(leitura.valor.compareTo(BigDecimal("13.750")) == 0)
     }
@@ -96,10 +96,8 @@ class IndicesTest {
         assertTrue(serieDefasada(SerieOficial.CDI, leitura.dataReferencia, hoje))
     }
 
-    @Test fun dataFuturaDaMetaNaoEDefasada() {
-        val r = cliente { ponto("27/01/2027", "13.75") }.consultar(listOf(SerieOficial.SELIC)).single()
-        assertTrue(r is ResultadoIndice.Confirmado)
-        assertEquals(LocalDate.of(2027, 1, 27), (r as ResultadoIndice.Confirmado).leitura.dataReferencia)
+    /** Explicador antigo pode ter guardado a data futura da meta; consulta nova não a usa mais. */
+    @Test fun dataFuturaJaGravadaNaoEDefasada() {
         assertFalse(serieDefasada(SerieOficial.SELIC, LocalDate.of(2027, 1, 27), hoje))
     }
 
@@ -166,7 +164,7 @@ class IndicesTest {
     @Test fun falhaDeUmaSerieNaoImpedeAOutra() {
         val cliente = cliente { url ->
             if (url.contains("bcdata.sgs.12")) throw IOException("cdi fora")
-            ponto("27/01/2027", "13.75")
+            ponto("10/12/2026", "13.75")
         }
         val resultados = cliente.consultar(listOf(SerieOficial.SELIC, SerieOficial.CDI))
         assertTrue(resultados[0] is ResultadoIndice.Confirmado)
@@ -273,4 +271,34 @@ class IndicesTest {
     }
 
     private fun ponto(data: String, valor: String) = """[{"data":"$data","valor":"$valor"}]"""
+
+    /** Formas vistas no SGS real em 23/12/2026: 304 sem corpo e meta Selic com data futura. */
+    @Test fun respostaSemCorpoOuComDataFuturaUsaOUltimoPontoAteHoje() {
+        val hoje = LocalDate.of(2026, 12, 23)
+        val janela = """[{"data":"22/12/2026","valor":"13.75"},{"data":"23/12/2026","valor":"13.75"}]"""
+        for (curta in listOf<() -> String>({ throw Falha(304) }, { """[{"data":"27/01/2027","valor":"13.75"}]""" })) {
+            val urls = mutableListOf<String>()
+            val cliente = ClienteSgs({ url ->
+                urls += url
+                if ("ultimos" in url) curta() else janela
+            }, { hoje })
+            val lida = cliente.consultar(listOf(SerieOficial.SELIC)).single() as ResultadoIndice.Confirmado
+            assertEquals(hoje, lida.leitura.dataReferencia)
+            assertEquals(listOf(urlUltimo(SerieOficial.SELIC), urlRecente(SerieOficial.SELIC, hoje)), urls)
+            assertTrue(urls.last().endsWith("&dataInicial=08/12/2026&dataFinal=23/12/2026"))
+        }
+    }
+
+    @Test fun semRedeNaoTentaDeNovoEDataFuturaNuncaViraReferencia() {
+        val hoje = LocalDate.of(2026, 12, 23)
+        var chamadas = 0
+        val semRede = ClienteSgs({
+            chamadas++
+            throw java.io.IOException()
+        }, { hoje })
+        assertTrue(semRede.consultar(listOf(SerieOficial.TR)).single() is ResultadoIndice.Falha)
+        assertEquals(1, chamadas)
+        val soFuturo = ClienteSgs({ """[{"data":"27/01/2027","valor":"13.75"}]""" }, { hoje })
+        assertTrue(soFuturo.consultar(listOf(SerieOficial.SELIC)).single() is ResultadoIndice.Falha)
+    }
 }

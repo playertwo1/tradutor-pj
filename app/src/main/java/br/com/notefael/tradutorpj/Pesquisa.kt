@@ -1,7 +1,9 @@
 package br.com.notefael.tradutorpj
 
+import java.math.BigDecimal
 import java.net.URI
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 /**
@@ -41,8 +43,14 @@ data class AchadoBruto(
     val assunto: String? = null,
     val posicao: String? = null,
     val vigente: Boolean? = null,
-    val projecao: Boolean = false
+    val projecao: Boolean = false,
+    /** Preenchidos só pelas séries do SGS. Os pontos servem à tela e nunca são gravados no explicador. */
+    val serie: SerieOficial? = null,
+    val pontos: List<Pair<LocalDate, BigDecimal>> = emptyList()
 )
+
+/** Parte das séries foi lida: [achados] valem, e [naoConsultadas] precisa ser dito ao gerente. */
+class BuscaParcial(val achados: List<AchadoBruto>, val naoConsultadas: List<SerieOficial>) : java.io.IOException("Busca parcial")
 
 /** Recebe apenas [Questao.texto]. A implementação real fica de fora. */
 fun interface BuscaPublica {
@@ -65,7 +73,9 @@ data class ResultadoQuestao(
     /** Só verdadeiro em questão normativa com fonte oficial que confirma vigência, sem conflito em aberto. */
     val vigenciaConfirmada: Boolean,
     val consultasSgs: List<String>,
-    val avisos: List<String>
+    val avisos: List<String>,
+    /** Séries cuja leitura falhou. Com alguma aqui, o resultado é parcial. */
+    val naoConsultadas: List<SerieOficial> = emptyList()
 ) {
     /** Em ordem de prioridade de classe e, dentro dela, da mais recente. */
     val incluidas: List<Fonte> get() = decisoes.filter { it.incluida }.map { it.fonte }
@@ -216,8 +226,13 @@ private fun lacunas(periodo: Intervalo, coberturas: List<Intervalo>): List<Inter
 
 private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): ResultadoQuestao {
     val avisos = mutableListOf<String>()
+    var naoConsultadas = emptyList<SerieOficial>()
     val achados = try {
         busca.buscar(q.texto)
+    } catch (e: BuscaParcial) {
+        naoConsultadas = e.naoConsultadas
+        avisos += "Resultado parcial. Não consultadas: ${naoConsultadas.joinToString { nomeDaSerie(it) }}."
+        e.achados
     } catch (_: Exception) {
         avisos += "Busca indisponível. Nenhuma fonte consultada."
         emptyList()
@@ -238,8 +253,22 @@ private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): Result
     emConflito.forEach { avisos += "Fontes divergem sobre ${it.assunto} (${it.criterio})." }
 
     val periodo = r.periodo.takeUnless { q.normativa }
-    val faltas = periodo?.let { p -> lacunas(p, incluidas.mapNotNull { it.achado.cobertura }) }.orEmpty()
-    faltas.forEach { avisos += "Sem cobertura de ${it.inicio.format(DATA_URL)} a ${it.fim.format(DATA_URL)}." }
+    // Por série quando se sabe qual é: a cobertura de uma não esconde a lacuna da outra.
+    val porSerie = incluidas.filter { it.achado.serie != null }.groupBy { it.achado.serie!! }
+    val faltasPorSerie: List<Pair<SerieOficial?, Intervalo>> = periodo?.let { p ->
+        val lidas = if (porSerie.isEmpty() && naoConsultadas.isEmpty()) {
+            lacunas(p, incluidas.mapNotNull { it.achado.cobertura }).map { null to it }
+        } else {
+            porSerie.flatMap { (serie, fontes) -> lacunas(p, fontes.mapNotNull { it.achado.cobertura }).map { serie to it } }
+        }
+        lidas + naoConsultadas.map { it to p }
+    }.orEmpty()
+    faltasPorSerie.forEach { (serie, it) ->
+        val nome = serie?.let { s -> " (${nomeDaSerie(s)})" }.orEmpty()
+        avisos += "Sem cobertura de ${it.inicio.format(DATA_URL)} a ${it.fim.format(DATA_URL)}$nome."
+    }
+    if (periodo == null) naoConsultadas.forEach { avisos += "Lacuna: ${nomeDaSerie(it)} sem dado." }
+    val faltas = faltasPorSerie.map { it.second }.distinct()
 
     return ResultadoQuestao(
         q,
@@ -248,9 +277,75 @@ private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): Result
         faltas,
         vigencia,
         consultasSgs = periodo?.let { p -> q.series.flatMap { urlsSgs(it, p) } }.orEmpty(),
-        avisos = avisos
+        avisos = avisos,
+        naoConsultadas = naoConsultadas
     )
 }
 
 /** Pesquisa cada questão. */
 fun pesquisar(extracao: Extracao.Questoes, busca: BuscaPublica): List<ResultadoQuestao> = extracao.questoes.map { pesquisarUma(it, extracao.restricoes, busca) }
+
+fun nomeDaSerie(s: SerieOficial): String = "${s.rotulo} (SGS ${s.codigo})"
+
+// ---------- M25 · histórico do período pesquisado (só para a tela) ----------
+
+/** Linha do histórico. [fracao] nula é lacuna; senão é o tamanho da barra em relação ao maior valor da própria série. */
+data class LinhaPeriodo(val texto: String, val fracao: Float?)
+
+data class HistoricoPeriodo(val titulo: String, val resumo: String, val linhas: List<LinhaPeriodo>)
+
+/** Até aqui todo ponto vira linha; acima, resume por mês. */
+private const val MAXIMO_PONTOS_SEM_RESUMO = 24
+
+/** Acima disto em meses, resume por ano. */
+private const val MAXIMO_MESES = 120
+
+private val MES_BR: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/uuuu")
+
+/** Nulo se a fonte não é série do SGS. Não interpola nem projeta: mês sem ponto aparece como lacuna. */
+fun historicoDoPeriodo(a: AchadoBruto, periodo: Intervalo?): HistoricoPeriodo? {
+    val serie = a.serie ?: return null
+    val mensal = serie.periodicidade == PeriodicidadeSerie.MENSAL
+    fun data(d: LocalDate) = d.format(if (mensal) MES_BR else DATA_URL)
+    // O ponto mensal do dia 1 vale para um período que começa no meio do mês.
+    val inicio = periodo?.inicio?.let { if (mensal) it.withDayOfMonth(1) else it }
+    val pontos = a.pontos
+        .filter { (d, _) -> periodo == null || (!d.isBefore(inicio) && !d.isAfter(periodo.fim)) }
+        .sortedBy { it.first }
+    val porMes = pontos.associateBy { YearMonth.from(it.first) }.values.toList()
+    val (mostrados, resumo) = when {
+        pontos.size <= MAXIMO_PONTOS_SEM_RESUMO -> pontos to "Todos os pontos lidos."
+        porMes.size <= MAXIMO_MESES -> porMes to "Resumo: último valor de cada mês. Não é média nem acumulado."
+        else -> pontos.associateBy { it.first.year }.values.toList() to "Resumo: último valor de cada ano. Não é média nem acumulado."
+    }
+    val maior = mostrados.maxOfOrNull { it.second.abs().toDouble() } ?: 0.0
+    val linhas = mostrados.map { (d, v) ->
+        val fracao = if (maior <= 0.0) 0f else (v.abs().toDouble() / maior).toFloat()
+        d to LinhaPeriodo("${serie.rotulo} · ${data(d)} · ${v.toPlainString()} ${serie.unidade}", fracao)
+    }
+    val comDado = pontos.map { YearMonth.from(it.first) }.toSet()
+    val faltas = periodo?.let { p ->
+        val vazios = generateSequence(YearMonth.from(p.inicio)) { it.plusMonths(1) }
+            .takeWhile { !it.isAfter(YearMonth.from(p.fim)) }
+            .filter { it !in comDado }
+        val trechos = mutableListOf<Pair<YearMonth, YearMonth>>()
+        for (mes in vazios) {
+            val anterior = trechos.lastOrNull()
+            if (anterior != null && anterior.second.plusMonths(1) == mes) {
+                trechos[trechos.lastIndex] = anterior.first to mes
+            } else {
+                trechos += mes to mes
+            }
+        }
+        trechos.map { (de, ate) ->
+            val quando = if (de == ate) "em ${de.format(MES_BR)}" else "de ${de.format(MES_BR)} a ${ate.format(MES_BR)}"
+            de.atDay(1) to LinhaPeriodo("Lacuna: ${serie.rotulo} sem dado $quando.", null)
+        }
+    }.orEmpty()
+    val intervalo = if (pontos.isEmpty()) "sem dado no período" else "${data(pontos.first().first)} a ${data(pontos.last().first)}"
+    return HistoricoPeriodo(
+        "${nomeDaSerie(serie)} · ${serie.unidade} · $intervalo",
+        resumo,
+        (linhas + faltas).sortedBy { it.first }.map { it.second }
+    )
+}

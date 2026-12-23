@@ -846,6 +846,7 @@ fun MainActivity.Aplicativo() {
         val tipo = if (ajustando)anterior!!.produto else produto
         val grupo = anterior?.grupo ?: UUID.randomUUID().toString()
         val provedor = prov
+        val doPedido = if (ajustando) emptyMap() else numerosDoPedido(tipo, valor, prazo, taxa)
         pedidos.ativar(grupo)
         val corrente = pedidos.iniciar()
         detalhe = ""
@@ -859,7 +860,7 @@ fun MainActivity.Aplicativo() {
                     numeros is LeituraDoAjuste.Numeros -> Ajuste.MudarNumeros(ajuste, numeros.novos)
                     else -> Ajuste.SoLinguagem(ajuste)
                 }
-                val (dados, origem) = withContext(Dispatchers.IO) {
+                val (gerados, origem) = withContext(Dispatchers.IO) {
                     val origem = anterior?.let { registrarRevisao(bib.revisoes, grupo, it.id, it.dados) }
                     val envio = if (conversa != null)Historico(bib.revisoes, grupo).contextoDoAjuste(origem!!, conversa) else texto
                     geracaoDoBuild(
@@ -871,7 +872,7 @@ fun MainActivity.Aplicativo() {
                             maximoPedido = if (ajustando)MAXIMO_CONTEXTO else ComposicaoPedido.MAXIMO_PEDIDO,
                             cancelado = { !isActive },
                             conferir = when {
-                                !ajustando -> { _ -> null }
+                                !ajustando -> conferirNumerosDoPedido(doPedido)
                                 soTexto -> {
                                     val constantes = conferirConstantes(origem!!.conteudo, conversa)
                                     val numerosDoTexto = conferirNumerosDaReescrita(registroPlano(anterior!!.dados))
@@ -886,7 +887,12 @@ fun MainActivity.Aplicativo() {
                     ) to origem
                 }
                 if (!pedidos.aceitar(corrente))return@launch
-                if (tipo == "Consórcio" && !ajustando)require(reservaConfere(dados, fundo))
+                if (tipo == "Consórcio" && !ajustando)require(reservaConfere(gerados, fundo))
+                val informados = when {
+                    !ajustando -> doPedido.keys + if (tipo == "Consórcio") setOf("reserva") else emptySet()
+                    else -> informadosDoRegistro(registroPlano(anterior!!.dados))?.plus((numeros as? LeituraDoAjuste.Numeros)?.novos?.keys.orEmpty())
+                }
+                val dados = if (informados == null) gerados else marcarInformados(gerados, informados)
                 val nova = Ficha(grupo = grupo, produto = tipo, cliente = (if (ajustando)anterior!!.cliente else cliente).ifBlank { "Dados ilustrativos" }, versao = maxOf(anterior?.versao ?: 0, lista.filter { it.grupo == grupo }.maxOfOrNull { it.versao } ?: 0) + 1, dados = dados)
                 withContext(Dispatchers.IO) {
                     if (conversa != null) {
