@@ -25,7 +25,7 @@ enum class ClasseFonte(val rotulo: String, val oficial: Boolean) {
     API_OFICIAL("API oficial", true),
     REGULADOR_NORMA("Regulador ou norma", true),
     PUBLICACAO_RECONHECIDA("Publicação reconhecida", false),
-    COMPLEMENTAR("Pesquisa complementar", false),
+    COMPLEMENTAR("Pesquisa complementar", false)
 }
 
 /**
@@ -41,7 +41,7 @@ data class AchadoBruto(
     val assunto: String? = null,
     val posicao: String? = null,
     val vigente: Boolean? = null,
-    val projecao: Boolean = false,
+    val projecao: Boolean = false
 )
 
 /** Recebe apenas [Questao.texto]. A implementação real fica de fora. */
@@ -65,7 +65,7 @@ data class ResultadoQuestao(
     /** Só verdadeiro em questão normativa com fonte oficial que confirma vigência, sem conflito em aberto. */
     val vigenciaConfirmada: Boolean,
     val consultasSgs: List<String>,
-    val avisos: List<String>,
+    val avisos: List<String>
 ) {
     /** Em ordem de prioridade de classe e, dentro dela, da mais recente. */
     val incluidas: List<Fonte> get() = decisoes.filter { it.incluida }.map { it.fonte }
@@ -99,7 +99,7 @@ private val semProjecoesRx = Regex("""(?i)\b(?:sem|nada de|n[ãa]o (?:use|usar|i
 private val faixaAnos = Regex("""(?i)\b(?:entre|de)\s+((?:19|20)\d{2})\s+(?:e|a|at[ée])\s+((?:19|20)\d{2})\b""")
 private val desdeAno = Regex("""(?i)\bdesde\s+((?:19|20)\d{2})\b""")
 private val anoUnico = Regex("""(?i)\b(?:em|no ano de|ao longo de)\s+((?:19|20)\d{2})\b""")
-private val ultimosAnos = Regex("""(?i)\b[úu]ltimos\s+(\d{1,2})\s+anos\b""")
+private val ultimosAnos = Regex("""(?i)(?<![\p{L}\d])[úu]ltimos\s+(\d{1,2})\s+anos\b""")
 
 private fun periodoPedido(texto: String, hoje: LocalDate): Intervalo? {
     fun anos(a: Int, b: Int): Intervalo? {
@@ -119,7 +119,7 @@ fun extrairQuestoes(pedido: String, hoje: LocalDate = LocalDate.now()): Extracao
     val restricoes = Restricoes(
         soOficiais = soOficiaisRx.containsMatchIn(texto),
         semProjecoes = semProjecoesRx.containsMatchIn(texto),
-        periodo = periodoPedido(texto, hoje),
+        periodo = periodoPedido(texto, hoje)
     )
     val sufixo = restricoes.periodo?.let { " ${it.inicio.year}-${it.fim.year}" }.orEmpty()
     val questoes = normalizar(pedido).split(fimDeFrase).mapNotNull { frase ->
@@ -153,12 +153,11 @@ fun classificar(url: String): ClasseFonte {
 private val DATA_URL: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
 
 /** URLs do SGS para o período, só com código e datas. A API limita séries diárias a 10 anos por consulta. */
-fun urlsSgs(serie: SerieOficial, periodo: Intervalo): List<String> =
-    generateSequence(periodo.inicio) { it.plusYears(10) }.takeWhile { !it.isAfter(periodo.fim) }.map { inicio ->
-        val fim = minOf(inicio.plusYears(10).minusDays(1), periodo.fim)
-        "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados?formato=json" +
-            "&dataInicial=${inicio.format(DATA_URL)}&dataFinal=${fim.format(DATA_URL)}"
-    }.toList()
+fun urlsSgs(serie: SerieOficial, periodo: Intervalo): List<String> = generateSequence(periodo.inicio) { it.plusYears(10) }.takeWhile { !it.isAfter(periodo.fim) }.map { inicio ->
+    val fim = minOf(inicio.plusYears(10).minusDays(1), periodo.fim)
+    "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados?formato=json" +
+        "&dataInicial=${inicio.format(DATA_URL)}&dataFinal=${fim.format(DATA_URL)}"
+}.toList()
 
 // ---------- M24.3 restrições, conflitos e lacunas ----------
 
@@ -173,7 +172,9 @@ private fun motivoDescarte(f: Fonte, q: Questao, r: Restricoes): String? {
     return when {
         r.soOficiais && !f.classe.oficial -> "descartada: pedido só aceita fontes oficiais (${f.classe.rotulo})"
         r.semProjecoes && (a.projecao || pareceProjecao.containsMatchIn(a.titulo)) -> "descartada: projeção, e o pedido é sem projeções"
-        !q.normativa && periodo != null && a.cobertura != null &&
+        !q.normativa &&
+            periodo != null &&
+            a.cobertura != null &&
             (a.cobertura.fim.isBefore(periodo.inicio) || a.cobertura.inicio.isAfter(periodo.fim)) ->
             "descartada: fora do período pedido"
         q.normativa && a.vigente == false -> "descartada: norma não vigente"
@@ -188,9 +189,10 @@ private fun conflitos(avaliadas: List<Decisao>): List<ConflitoDeFontes> = avalia
         if (grupo.map { it.fonte.achado.posicao!!.trim().lowercase() }.distinct().size < 2) return@mapNotNull null
         val candidatas = grupo.filter { it.incluida }.map { it.fonte }.sortedWith(prioridade)
         val primeira = candidatas.firstOrNull()
-        val empate = primeira != null && candidatas.any {
-            prioridade.compare(it, primeira) == 0 && !it.achado.posicao.equals(primeira.achado.posicao, ignoreCase = true)
-        }
+        val empate = primeira != null &&
+            candidatas.any {
+                prioridade.compare(it, primeira) == 0 && !it.achado.posicao.equals(primeira.achado.posicao, ignoreCase = true)
+            }
         val vencedora = primeira.takeUnless { empate }
         val criterio = when {
             primeira == null -> "nenhuma fonte elegível"
@@ -226,10 +228,12 @@ private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): Result
     }
     val incluidas = decisoes.filter { it.incluida }.map { it.fonte }
     val emConflito = conflitos(decisoes)
-    val vigencia = q.normativa && emConflito.none { it.vencedora == null } && incluidas.any { f ->
-        // Quem perdeu o conflito não confirma vigência.
-        f.classe.oficial && f.achado.vigente == true && emConflito.none { f in it.divergentes }
-    }
+    val vigencia = q.normativa &&
+        emConflito.none { it.vencedora == null } &&
+        incluidas.any { f ->
+            // Quem perdeu o conflito não confirma vigência.
+            f.classe.oficial && f.achado.vigente == true && emConflito.none { f in it.divergentes }
+        }
     if (q.normativa && !vigencia) avisos += "Vigência não confirmada em fonte oficial. Não afirmar que a norma está em vigor."
     emConflito.forEach { avisos += "Fontes divergem sobre ${it.assunto} (${it.criterio})." }
 
@@ -238,12 +242,15 @@ private fun pesquisarUma(q: Questao, r: Restricoes, busca: BuscaPublica): Result
     faltas.forEach { avisos += "Sem cobertura de ${it.inicio.format(DATA_URL)} a ${it.fim.format(DATA_URL)}." }
 
     return ResultadoQuestao(
-        q, decisoes, emConflito, faltas, vigencia,
+        q,
+        decisoes,
+        emConflito,
+        faltas,
+        vigencia,
         consultasSgs = periodo?.let { p -> q.series.flatMap { urlsSgs(it, p) } }.orEmpty(),
-        avisos = avisos,
+        avisos = avisos
     )
 }
 
 /** Pesquisa cada questão. */
-fun pesquisar(extracao: Extracao.Questoes, busca: BuscaPublica): List<ResultadoQuestao> =
-    extracao.questoes.map { pesquisarUma(it, extracao.restricoes, busca) }
+fun pesquisar(extracao: Extracao.Questoes, busca: BuscaPublica): List<ResultadoQuestao> = extracao.questoes.map { pesquisarUma(it, extracao.restricoes, busca) }

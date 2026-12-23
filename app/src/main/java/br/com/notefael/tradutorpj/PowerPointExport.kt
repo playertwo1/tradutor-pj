@@ -17,8 +17,7 @@ import org.json.JSONObject
 
 const val MIME_POWERPOINT = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
-fun nomePowerPoint(f: Ficha): String =
-    nomeArquivo(f.produto, f.cliente, f.versao, false).removeSuffix(".html") + ".pptx"
+fun nomePowerPoint(f: Ficha): String = nomeArquivo(f.produto, f.cliente, f.versao, false).removeSuffix(".html") + ".pptx"
 
 // Medidas em EMU; slide 16:9.
 private const val LARGURA = 12_192_000
@@ -114,10 +113,13 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
         val prazo = requireNotNull(numero("prazo")) { "Falta o número \"prazo\" no explicador." }
         val taxa = requireNotNull(numero("taxa")) { "Falta o número \"taxa\" no explicador." }
         val r = laudoDosNumeros(
-            produto, valor, prazo.intValueExact(), taxa,
+            produto,
+            valor,
+            prazo.intValueExact(),
+            taxa,
             numero("reserva") ?: numero("reserva", o) ?: BigDecimal.ZERO,
             numero("lance") ?: numero("lance", o) ?: BigDecimal.ZERO,
-            if (declarado) numero("resultado") else null,
+            if (declarado) numero("resultado") else null
         )
         require(r.classificacao != ClassificacaoConferencia.Inconsistencia) { "Exportação interrompida. " + textoLaudo(r) }
         return r
@@ -130,21 +132,21 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
             "Consórcio" -> listOf(
                 "Parcela estimada: " + l.valorDe(CampoConferencia.PARCELA_CONSORCIO),
                 "Total do consórcio: " + l.valorDe(CampoConferencia.TOTAL_CONSORCIO),
-                "Lance: " + l.valorDe(CampoConferencia.LANCE),
+                "Lance: " + l.valorDe(CampoConferencia.LANCE)
             )
             "SAC × Price" -> listOf(
                 "Parcela Price: " + l.valorDe(CampoConferencia.PARCELA_PRICE),
                 "SAC · primeira parcela: " + l.valorDe(CampoConferencia.SAC_PRIMEIRA),
-                "SAC · última parcela: " + l.valorDe(CampoConferencia.SAC_ULTIMA),
+                "SAC · última parcela: " + l.valorDe(CampoConferencia.SAC_ULTIMA)
             )
             "Capital de giro" -> listOf(
                 "Parcela estimada: " + l.valorDe(CampoConferencia.PARCELA_GIRO),
                 "Total: " + l.valorDe(CampoConferencia.TOTAL_GIRO),
-                "Juros no prazo: " + l.valorDe(CampoConferencia.JUROS_GIRO),
+                "Juros no prazo: " + l.valorDe(CampoConferencia.JUROS_GIRO)
             )
             else -> listOf(
                 "Valor líquido: " + l.valorDe(CampoConferencia.LIQUIDO),
-                "Desconto: " + l.valorDe(CampoConferencia.DESCONTO),
+                "Desconto: " + l.valorDe(CampoConferencia.DESCONTO)
             )
         }
     } ?: listOfNotNull(o.optString("valor").toBigDecimalOrNull()?.let { "Valor de referência: " + reais(it.toDouble()) })
@@ -156,7 +158,7 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
     fun premissasDe(c: JSONObject) = listOf(
         c.optString("valor").toBigDecimalOrNull()?.let { reais(it.toDouble()) } ?: "—",
         c.optString("prazo").ifBlank { "—" },
-        c.optString("taxa").toBigDecimalOrNull()?.let { percentual(it.toDouble()) } ?: "—",
+        c.optString("taxa").toBigDecimalOrNull()?.let { percentual(it.toDouble()) } ?: "—"
     )
 
     val premissas = mutableListOf(listOf("Premissa", "Valor"))
@@ -179,19 +181,25 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
         else -> null
     }
     val campo = campoDoResultado(produto)
-    fun linhaDe(nome: String, c: JSONObject, l: LaudoConferencia?) =
-        listOf(nome) + premissasDe(c) + listOfNotNull(coluna?.let { l!!.valorDe(campo!!) })
+    fun linhaDe(nome: String, c: JSONObject, l: LaudoConferencia?) = listOf(nome) + premissasDe(c) + listOfNotNull(coluna?.let { l!!.valorDe(campo!!) })
     val tabela = mutableListOf(listOf("Cenário", "Valor", "Meses", rotuloTaxa) + listOfNotNull(coluna))
     if (base || cenarios.isEmpty()) tabela += linhaDe("Valores aprovados", o, principal)
     cenarios.forEach { tabela += linhaDe(it.optString("nome"), it, laudo(it, declarado = false)) }
-    val larguras = if (coluna == null) listOf(4_877_600, 2_800_000, 1_600_000, 2_000_000)
-        else listOf(3_877_600, 2_200_000, 1_100_000, 1_900_000, 2_200_000)
+    val larguras = if (coluna == null) {
+        listOf(4_877_600, 2_800_000, 1_600_000, 2_000_000)
+    } else {
+        listOf(3_877_600, 2_200_000, 1_100_000, 1_900_000, 2_200_000)
+    }
 
     val barras = barrasDoGrafico(o)
     val maximo = barras.maxOfOrNull { it.valor } ?: 0.0
-    val legenda = if (base) "Legenda: comprimento da barra proporcional ao valor em reais."
-        else if (cenarios.isNotEmpty()) "Legenda: valor de cada cenário em reais; barra proporcional ao maior."
-        else "Legenda: valor de referência em reais."
+    val legenda = if (base) {
+        "Legenda: comprimento da barra proporcional ao valor em reais."
+    } else if (cenarios.isNotEmpty()) {
+        "Legenda: valor de cada cenário em reais; barra proporcional ao maior."
+    } else {
+        "Legenda: valor de referência em reais."
+    }
     val grafico = barras.chunked(BARRAS_POR_SLIDE).mapIndexed { i, b ->
         SlidePptx(continuacao("Gráfico", i), BlocoPptx.Grafico(b, maximo, legenda))
     }
@@ -227,8 +235,7 @@ private fun montarSlides(f: Ficha, cenario: Int?, fuso: ZoneId): List<SlidePptx>
 }
 
 /** Recusa rascunho e número que diverge do recálculo. Devolve o arquivo .pptx inteiro. */
-fun gerarPowerPoint(f: Ficha, cenario: Int? = null, fuso: ZoneId = ZoneId.systemDefault()): ByteArray =
-    empacotarPptx(montarSlides(f, cenario, fuso).map(::xmlDoSlide))
+fun gerarPowerPoint(f: Ficha, cenario: Int? = null, fuso: ZoneId = ZoneId.systemDefault()): ByteArray = empacotarPptx(montarSlides(f, cenario, fuso).map(::xmlDoSlide))
 
 // ---- XML ----
 
@@ -258,25 +265,21 @@ private fun xmlSeguro(s: String): String {
     return sb.toString()
 }
 
-private fun paragrafo(texto: String, tamanho: Int, negrito: Boolean = false, cor: String = "0F1F38") =
-    "<a:p><a:r><a:rPr lang=\"pt-BR\" sz=\"$tamanho\" b=\"${if (negrito) 1 else 0}\">" +
-        "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></a:rPr><a:t>${xmlSeguro(texto)}</a:t></a:r></a:p>"
+private fun paragrafo(texto: String, tamanho: Int, negrito: Boolean = false, cor: String = "0F1F38") = "<a:p><a:r><a:rPr lang=\"pt-BR\" sz=\"$tamanho\" b=\"${if (negrito) 1 else 0}\">" +
+    "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></a:rPr><a:t>${xmlSeguro(texto)}</a:t></a:r></a:p>"
 
 private fun posicao(x: Int, y: Int, cx: Int, cy: Int) = "<a:off x=\"$x\" y=\"$y\"/><a:ext cx=\"$cx\" cy=\"$cy\"/>"
 
-private fun corpo(paragrafos: String) =
-    "<p:txBody><a:bodyPr wrap=\"square\"><a:normAutofit/></a:bodyPr><a:lstStyle/>$paragrafos</p:txBody>"
+private fun corpo(paragrafos: String) = "<p:txBody><a:bodyPr wrap=\"square\"><a:normAutofit/></a:bodyPr><a:lstStyle/>$paragrafos</p:txBody>"
 
-private fun caixa(id: Int, nome: String, x: Int, y: Int, cx: Int, cy: Int, paragrafos: String, titulo: Boolean = false) =
-    "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"$nome $id\"/><p:cNvSpPr${if (titulo) "" else " txBox=\"1\""}/>" +
-        "<p:nvPr>${if (titulo) "<p:ph type=\"title\"/>" else ""}</p:nvPr></p:nvSpPr>" +
-        "<p:spPr><a:xfrm>${posicao(x, y, cx, cy)}</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr>" +
-        corpo(paragrafos) + "</p:sp>"
+private fun caixa(id: Int, nome: String, x: Int, y: Int, cx: Int, cy: Int, paragrafos: String, titulo: Boolean = false) = "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"$nome $id\"/><p:cNvSpPr${if (titulo) "" else " txBox=\"1\""}/>" +
+    "<p:nvPr>${if (titulo) "<p:ph type=\"title\"/>" else ""}</p:nvPr></p:nvSpPr>" +
+    "<p:spPr><a:xfrm>${posicao(x, y, cx, cy)}</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr>" +
+    corpo(paragrafos) + "</p:sp>"
 
-private fun retangulo(id: Int, x: Int, y: Int, cx: Int, cy: Int, cor: String) =
-    "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Barra $id\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>" +
-        "<p:spPr><a:xfrm>${posicao(x, y, cx, cy)}</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>" +
-        "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></p:spPr></p:sp>"
+private fun retangulo(id: Int, x: Int, y: Int, cx: Int, cy: Int, cor: String) = "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Barra $id\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>" +
+    "<p:spPr><a:xfrm>${posicao(x, y, cx, cy)}</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>" +
+    "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></p:spPr></p:sp>"
 
 private fun tabelaXml(id: Int, t: BlocoPptx.Tabela): String {
     val linhas = t.linhas.mapIndexed { i, linha ->
@@ -327,10 +330,9 @@ private fun xmlDoSlide(s: SlidePptx): String {
         "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
 }
 
-private fun relacoes(vararg alvos: Pair<String, String>) =
-    "$CABECA<Relationships xmlns=\"$PACOTE/relationships\">" +
-        alvos.mapIndexed { i, (tipo, alvo) -> "<Relationship Id=\"rId${i + 1}\" Type=\"$R/$tipo\" Target=\"$alvo\"/>" }.joinToString("") +
-        "</Relationships>"
+private fun relacoes(vararg alvos: Pair<String, String>) = "$CABECA<Relationships xmlns=\"$PACOTE/relationships\">" +
+    alvos.mapIndexed { i, (tipo, alvo) -> "<Relationship Id=\"rId${i + 1}\" Type=\"$R/$tipo\" Target=\"$alvo\"/>" }.joinToString("") +
+    "</Relationships>"
 
 private val PLACEHOLDER_TITULO =
     "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Título 1\"/><p:cNvSpPr/><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr>" +
@@ -351,7 +353,7 @@ private val LEIAUTE =
 private val TEMA: String get() {
     val cores = listOf(
         "dk1" to "000000", "lt1" to "FFFFFF", "dk2" to "0F1F38", "lt2" to "EAF0FA", "accent1" to "1954A6", "accent2" to "D97706",
-        "accent3" to "0EA5E9", "accent4" to "0D3B7A", "accent5" to "4A5568", "accent6" to "60A5FA", "hlink" to "1954A6", "folHlink" to "4A5568",
+        "accent3" to "0EA5E9", "accent4" to "0D3B7A", "accent5" to "4A5568", "accent6" to "60A5FA", "hlink" to "1954A6", "folHlink" to "4A5568"
     ).joinToString("") { (nome, cor) -> "<a:$nome><a:srgbClr val=\"$cor\"/></a:$nome>" }
     val fonte = "<a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>"
     val cheio = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>"
@@ -397,7 +399,7 @@ private fun empacotarPptx(slides: List<String>): ByteArray {
         gravar("ppt/slideMasters/slideMaster1.xml", MESTRE)
         gravar(
             "ppt/slideMasters/_rels/slideMaster1.xml.rels",
-            relacoes("slideLayout" to "../slideLayouts/slideLayout1.xml", "theme" to "../theme/theme1.xml"),
+            relacoes("slideLayout" to "../slideLayouts/slideLayout1.xml", "theme" to "../theme/theme1.xml")
         )
         gravar("ppt/slideLayouts/slideLayout1.xml", LEIAUTE)
         gravar("ppt/slideLayouts/_rels/slideLayout1.xml.rels", relacoes("slideMaster" to "../slideMasters/slideMaster1.xml"))

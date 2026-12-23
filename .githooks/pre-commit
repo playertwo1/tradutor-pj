@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+run_ktlint() {
+  case "$(uname -s 2>/dev/null || echo unknown)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [ -f "./gradlew.bat" ]; then
+        cmd.exe //c gradlew.bat ktlintCheck
+      else
+        ./gradlew ktlintCheck
+      fi
+      ;;
+    *)
+      ./gradlew ktlintCheck
+      ;;
+  esac
+}
+
+if ! run_ktlint; then
+  echo ""
+  echo "Falha na verificação de estilo Kotlin (ktlintCheck)."
+  echo "Formate automaticamente com './gradlew ktlintFormat' (Unix) ou '.\\gradlew.bat ktlintFormat' (Windows) e tente novamente."
+  exit 1
+fi

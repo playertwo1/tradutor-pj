@@ -1,9 +1,5 @@
 package br.com.notefael.tradutorpj
 
-import org.w3c.dom.Document
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import org.xml.sax.InputSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
@@ -20,6 +16,10 @@ import java.util.Locale
 import java.util.zip.ZipInputStream
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
 
 /**
  * Word e planilha (M32, H8). Lógica pura: não envia, não chama a IA e não abre vínculo externo.
@@ -39,8 +39,11 @@ class LimitesDocumento(
 ) {
     init {
         require(
-            tamanhoMaximoBytes > 0 && celulasMaximas > 0 && linhasMaximas > 0 &&
-                entradasZipMaximas > 0 && descompactadoMaximoBytes > 0
+            tamanhoMaximoBytes > 0 &&
+                celulasMaximas > 0 &&
+                linhasMaximas > 0 &&
+                entradasZipMaximas > 0 &&
+                descompactadoMaximoBytes > 0
         ) { "Limites inválidos" }
     }
 
@@ -151,8 +154,7 @@ sealed class LeituraDocumento {
     data class Recusado(val recusa: RecusaDocumento) : LeituraDocumento()
 }
 
-fun extensaoAceita(nome: String): Boolean =
-    nome.substringAfterLast('.', "").lowercase() in LimitesDocumento.EXTENSOES
+fun extensaoAceita(nome: String): Boolean = nome.substringAfterLast('.', "").lowercase() in LimitesDocumento.EXTENSOES
 
 /** Escolhe docx, xlsx ou csv pelo nome. Não envia o conteúdo. */
 fun lerDocumento(
@@ -453,15 +455,19 @@ private fun abrirPacote(bytes: ByteArray, limites: LimitesDocumento): PacoteAber
     return PacoteAberto(arquivos, ativos)
 }
 
-private fun ole(bytes: ByteArray): Boolean =
-    bytes.size >= 4 &&
-        bytes[0] == 0xD0.toByte() && bytes[1] == 0xCF.toByte() &&
-        bytes[2] == 0x11.toByte() && bytes[3] == 0xE0.toByte()
+private fun ole(bytes: ByteArray): Boolean = bytes.size >= 4 &&
+    bytes[0] == 0xD0.toByte() &&
+    bytes[1] == 0xCF.toByte() &&
+    bytes[2] == 0x11.toByte() &&
+    bytes[3] == 0xE0.toByte()
 
 private fun ehAtivo(nome: String): Boolean {
     val n = nome.lowercase()
-    return n.endsWith("vbaproject.bin") || n.endsWith("vbadata.xml") ||
-        "/embeddings/" in "/$n" || "oleobject" in n || "activex" in n
+    return n.endsWith("vbaproject.bin") ||
+        n.endsWith("vbadata.xml") ||
+        "/embeddings/" in "/$n" ||
+        "oleobject" in n ||
+        "activex" in n
 }
 
 private fun alertasDoPacote(pacote: PacoteAberto): List<AlertaDocumento> {
@@ -517,7 +523,8 @@ private fun xml(bytes: ByteArray): Document {
             f.setFeature(chave, valor)
         } catch (e: Exception) {
             val essencial = chave.endsWith("disallow-doctype-decl") ||
-                "external-general-entities" in chave || "external-parameter-entities" in chave
+                "external-general-entities" in chave ||
+                "external-parameter-entities" in chave
             if (essencial) throw RecusaException(RecusaDocumento.XML)
         }
     }
@@ -694,8 +701,7 @@ private fun codigoDeData(codigo: String): Boolean {
 
 private fun codigoDeMoeda(codigo: String): Boolean = "r$" in codigo.lowercase().replace("\"", "")
 
-private fun textosCompartilhados(doc: Document): List<String> =
-    filhos(doc.documentElement, "si").map { textoNos(it) }
+private fun textosCompartilhados(doc: Document): List<String> = filhos(doc.documentElement, "si").map { textoNos(it) }
 
 private fun lerFolha(
     meta: MetaFolha,
@@ -861,8 +867,7 @@ private fun interpretar(
 
 private fun origemDe(formula: String?) = if (formula == null) OrigemCelula.ARMAZENADO else OrigemCelula.FORMULA
 
-private fun vazia(linha: Int, coluna: Int, ref: String = "${letraColuna(coluna)}$linha") =
-    Bruta(linha, coluna, ref, OrigemCelula.VAZIO, null, null, null, null, false, false, false, false)
+private fun vazia(linha: Int, coluna: Int, ref: String = "${letraColuna(coluna)}$linha") = Bruta(linha, coluna, ref, OrigemCelula.VAZIO, null, null, null, null, false, false, false, false)
 
 private fun texto(
     linha: Int,
@@ -1024,7 +1029,9 @@ private fun decodificar(bytes: ByteArray): String {
     if (bytes.any { it == 0.toByte() }) throw RecusaException(RecusaDocumento.CODIFICACAO)
     val semBom = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
         bytes.copyOfRange(3, bytes.size)
-    } else bytes
+    } else {
+        bytes
+    }
     return try {
         Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
@@ -1050,7 +1057,9 @@ private fun contarForaDeAspas(linha: String, alvo: Char): Int {
         val c = linha[i]
         if (c == '"') {
             if (aspas && i + 1 < linha.length && linha[i + 1] == '"') i++ else aspas = !aspas
-        } else if (!aspas && c == alvo) n++
+        } else if (!aspas && c == alvo) {
+            n++
+        }
         i++
     }
     return n

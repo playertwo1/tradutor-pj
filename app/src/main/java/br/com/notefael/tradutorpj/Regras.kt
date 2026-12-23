@@ -73,8 +73,7 @@ private val protecoes = listOf(
     """\b(?:envi|compartilh|apresent|mand|public)[a-z]*\b.{0,40}?\b(?:rascunho|(?:direto|imediatamente) (?:ao|para o|pro) cliente)"""
 ).map { Regex(it) }
 
-private fun textoSimples(s: String) =
-    Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
+private fun textoSimples(s: String) = Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
 
 private fun termos(s: String): List<String> = Regex("""[\p{L}\p{N}]+""").findAll(textoSimples(s)).map { it.value }.toList()
 
@@ -119,11 +118,17 @@ data class EstadoRegras(
         val t = aceito(texto)
         val chave = chaveDaRegra(t)
         val existente = regras.firstOrNull { it.destino == destino && chaveDaRegra(it.texto) == chave }
-        val novas = if (existente == null) regras + Regra(id, t, destino)
-        else regras.map { if (it.id == existente.id) it.copy(texto = t, ativa = true) else it }
-        return copy(regras = novas, recusadas = recusadas.filterNot {
-            it.chave == chave && (destino.escopo == Escopo.GLOBAL || it.assunto == destino.assunto)
-        }.toSet())
+        val novas = if (existente == null) {
+            regras + Regra(id, t, destino)
+        } else {
+            regras.map { if (it.id == existente.id) it.copy(texto = t, ativa = true) else it }
+        }
+        return copy(
+            regras = novas,
+            recusadas = recusadas.filterNot {
+                it.chave == chave && (destino.escopo == Escopo.GLOBAL || it.assunto == destino.assunto)
+            }.toSet()
+        )
     }
 
     fun editar(id: String, texto: String, destino: Destino? = null): EstadoRegras {
@@ -148,8 +153,12 @@ data class EstadoRegras(
         if (!confirmado) return this
         val regra = regras.firstOrNull { it.id == id } ?: return this
         val chave = chaveDaRegra(regra.texto)
-        val restantes = if (regra.destino.escopo == Escopo.CONVERSA) correcoes else correcoes.filterNot {
-            chaveDaRegra(it.texto) == chave && regra.destino.vale(it.produto, null)
+        val restantes = if (regra.destino.escopo == Escopo.CONVERSA) {
+            correcoes
+        } else {
+            correcoes.filterNot {
+                chaveDaRegra(it.texto) == chave && regra.destino.vale(it.produto, null)
+            }
         }
         return copy(regras = regras - regra, correcoes = restantes)
     }
@@ -161,35 +170,35 @@ data class EstadoRegras(
     }
 
     /** Uma sugestão por correção e assunto. A UI pode trocar o destino antes de chamar [memorizar]. */
-    fun sugestoes(): List<Sugestao> =
-        correcoes.groupBy { chaveDaRegra(it.texto) to it.produto }.mapNotNull { (grupo, itens) ->
-            val (chave, produto) = grupo
-            val texto = itens.last().texto
-            val recusada = recusadas.any { it.chave == chave && (it.assunto == null || it.assunto == produto) }
-            val coberta = regras.any {
-                it.destino.escopo != Escopo.CONVERSA && it.destino.vale(produto, null) && chaveDaRegra(it.texto) == chave
-            }
-            if (itens.size < CORRECOES_PARA_SUGERIR || recusada || coberta || impedimentoDaRegra(texto) != null) null
-            else Sugestao(texto, Destino.assunto(produto), itens.map { it.texto }.distinct(), itens.size)
+    fun sugestoes(): List<Sugestao> = correcoes.groupBy { chaveDaRegra(it.texto) to it.produto }.mapNotNull { (grupo, itens) ->
+        val (chave, produto) = grupo
+        val texto = itens.last().texto
+        val recusada = recusadas.any { it.chave == chave && (it.assunto == null || it.assunto == produto) }
+        val coberta = regras.any {
+            it.destino.escopo != Escopo.CONVERSA && it.destino.vale(produto, null) && chaveDaRegra(it.texto) == chave
         }
+        if (itens.size < CORRECOES_PARA_SUGERIR || recusada || coberta || impedimentoDaRegra(texto) != null) {
+            null
+        } else {
+            Sugestao(texto, Destino.assunto(produto), itens.map { it.texto }.distinct(), itens.size)
+        }
+    }
 
     /** Só deixa de sugerir. Regras e pedidos futuros ficam como estavam. */
-    fun recusar(sugestao: Sugestao): EstadoRegras =
-        copy(recusadas = recusadas + SugestaoRecusada(chaveDaRegra(sugestao.texto), sugestao.destino.assunto))
+    fun recusar(sugestao: Sugestao): EstadoRegras = copy(recusadas = recusadas + SugestaoRecusada(chaveDaRegra(sugestao.texto), sugestao.destino.assunto))
 
     /**
      * Regras ativas que valem para este pedido, da mais geral para a mais específica.
      * Serve também para mostrar quais memórias foram usadas.
      */
-    fun regrasAplicaveis(produto: String, conversa: String? = null): List<Regra> =
-        regras.filter { it.ativa && it.destino.vale(produto, conversa) && impedimentoDaRegra(it.texto) == null }
-            .sortedBy {
-                when (it.destino.escopo) {
-                    Escopo.GLOBAL -> 0
-                    Escopo.ASSUNTO -> 1
-                    Escopo.CONVERSA -> 2
-                }
+    fun regrasAplicaveis(produto: String, conversa: String? = null): List<Regra> = regras.filter { it.ativa && it.destino.vale(produto, conversa) && impedimentoDaRegra(it.texto) == null }
+        .sortedBy {
+            when (it.destino.escopo) {
+                Escopo.GLOBAL -> 0
+                Escopo.ASSUNTO -> 1
+                Escopo.CONVERSA -> 2
             }
+        }
 
     /** Trecho a acrescentar ao pedido. Vazio quando não há regra. */
     fun textoParaPedido(
@@ -207,10 +216,15 @@ data class EstadoRegras(
     /** Orientações de conversa ficam só na memória do app e não entram no JSON. */
     fun paraJson(): String = JSONObject()
         .put("versao", 1)
-        .put("regras", JSONArray(regras.filter { it.destino.escopo != Escopo.CONVERSA }.map {
-            JSONObject().put("id", it.id).put("texto", it.texto).put("escopo", it.destino.escopo.name)
-                .put("assunto", it.destino.assunto).put("ativa", it.ativa)
-        }))
+        .put(
+            "regras",
+            JSONArray(
+                regras.filter { it.destino.escopo != Escopo.CONVERSA }.map {
+                    JSONObject().put("id", it.id).put("texto", it.texto).put("escopo", it.destino.escopo.name)
+                        .put("assunto", it.destino.assunto).put("ativa", it.ativa)
+                }
+            )
+        )
         .put("correcoes", JSONArray(correcoes.map { JSONObject().put("texto", it.texto).put("produto", it.produto) }))
         .put("recusadas", JSONArray(recusadas.map { JSONObject().put("chave", it.chave).put("assunto", it.assunto) }))
         .toString()

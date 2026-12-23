@@ -3,11 +3,18 @@ plugins {
  id 'org.jetbrains.kotlin.android' version '2.2.10'
  id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10'
  id 'com.google.devtools.ksp' version '2.2.10-2.0.2'
+ id 'org.jlleitschuh.gradle.ktlint' version '12.2.0'
 }
+def envKeystorePath = System.getenv('KEYSTORE_PATH')
+def envKeystorePassword = System.getenv('KEYSTORE_PASSWORD')
+def envKeyAlias = System.getenv('KEY_ALIAS')
+def envKeyPassword = System.getenv('KEY_PASSWORD')
+def hasEnvSigning = envKeystorePath && envKeystorePassword && envKeyAlias && envKeyPassword
 def credentialsDir = new File(System.getProperty('user.home'),'.android/tradutor-pj-release')
 def signing = new Properties()
 def configFile = new File(credentialsDir,'signing.properties')
-if(configFile.exists()) configFile.withInputStream { signing.load(it) }
+if(!hasEnvSigning && configFile.exists()) configFile.withInputStream { signing.load(it) }
+def hasLocalSigning = !hasEnvSigning && configFile.exists() && signing.storeFile && signing.storePassword && signing.keyAlias && signing.keyPassword
 android {
  namespace 'br.com.notefael.tradutorpj'
  compileSdk 36
@@ -21,7 +28,12 @@ android {
  }
  signingConfigs {
   release {
-   if(configFile.exists()){
+   if(hasEnvSigning){
+    storeFile file(envKeystorePath)
+    storePassword envKeystorePassword
+    keyAlias envKeyAlias
+    keyPassword envKeyPassword
+   } else if(hasLocalSigning){
     storeFile new File(credentialsDir,signing.storeFile)
     storePassword signing.storePassword
     keyAlias signing.keyAlias
@@ -31,10 +43,25 @@ android {
  }
  buildTypes {
   debug { applicationIdSuffix '.qa'; versionNameSuffix '-qa' }
-  release { signingConfig signingConfigs.release } }
+  release {
+   if(hasEnvSigning || hasLocalSigning){
+    signingConfig signingConfigs.release
+   }
+  }
+ }
  buildFeatures { compose true }
+ lint {
+  abortOnError = true
+  checkReleaseBuilds = true
+ }
+ testOptions { unitTests { includeAndroidResources = true } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget='17' }
+}
+ktlint {
+ version.set("1.5.0")
+ android.set(true)
+ ignoreFailures.set(false)
 }
 dependencies {
  implementation platform('androidx.compose:compose-bom:2025.09.00')
@@ -46,6 +73,11 @@ dependencies {
  testImplementation 'org.json:json:20240303'
  testImplementation 'junit:junit:4.13.2'
  testImplementation 'org.robolectric:robolectric:4.16.1'
+ testImplementation platform('androidx.compose:compose-bom:2025.09.00')
+ testImplementation 'androidx.compose.ui:ui-test-junit4'
+ debugImplementation 'androidx.compose.ui:ui-test-manifest'
+ androidTestImplementation platform('androidx.compose:compose-bom:2025.09.00')
+ androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
  androidTestImplementation 'androidx.test:core:1.6.1'
  androidTestImplementation 'androidx.test:runner:1.6.2'
  androidTestImplementation 'androidx.test.ext:junit:1.2.1'

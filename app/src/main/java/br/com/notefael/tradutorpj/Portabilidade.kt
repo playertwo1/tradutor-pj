@@ -15,7 +15,9 @@ import org.json.JSONObject
 
 data class ArquivoListado(val caminho: String, val bytes: Long)
 
-fun interface ListagemArquivos { fun arquivos(): List<ArquivoListado> }
+fun interface ListagemArquivos {
+    fun arquivos(): List<ArquivoListado>
+}
 
 enum class CategoriaEspaco(val rotulo: String, val recriavel: Boolean, val explicacao: String) {
     HTML_CONGELADO("Explicadores aprovados", false, "Cópia congelada na aprovação. Não é gerada de novo igual."),
@@ -43,8 +45,7 @@ fun medirEspaco(listagem: ListagemArquivos, fichas: List<Ficha>): MedicaoEspaco 
     val nomes = arquivos.map { it.caminho.replace('\\', '/').substringAfterLast('/') }.toSet()
     val porId = fichas.associateBy { it.id }
     val ultima = fichas.groupBy { it.grupo }.mapValues { g -> g.value.maxOf { it.versao } }
-    fun doHtml(f: Ficha?) =
-        if (f != null && f.versao < ultima.getValue(f.grupo)) CategoriaEspaco.VERSOES else CategoriaEspaco.HTML_CONGELADO
+    fun doHtml(f: Ficha?) = if (f != null && f.versao < ultima.getValue(f.grupo)) CategoriaEspaco.VERSOES else CategoriaEspaco.HTML_CONGELADO
 
     fun categoria(caminho: String): CategoriaEspaco {
         val partes = caminho.replace('\\', '/').split('/')
@@ -67,10 +68,12 @@ fun medirEspaco(listagem: ListagemArquivos, fichas: List<Ficha>): MedicaoEspaco 
     }
 
     val grupos = arquivos.groupBy { categoria(it.caminho) }
-    return MedicaoEspaco(CategoriaEspaco.values().map { c ->
-        val itens = grupos[c].orEmpty()
-        UsoEspaco(c, itens.size, itens.sumOf { it.bytes })
-    })
+    return MedicaoEspaco(
+        CategoriaEspaco.values().map { c ->
+            val itens = grupos[c].orEmpty()
+            UsoEspaco(c, itens.size, itens.sumOf { it.bytes })
+        }
+    )
 }
 
 /** Listagem real da área do app: `files/`, `cache/` e `databases/`. */
@@ -94,7 +97,7 @@ private val soDigitos = Regex("""\d{11,}""")
 data class AcervoLocal(
     val fichas: List<Ficha> = emptyList(),
     val colecoes: EstadoColecoes = EstadoColecoes(),
-    val favoritos: Set<String> = emptySet(),
+    val favoritos: Set<String> = emptySet()
 )
 
 /** `recusadas` conta fichas aprovadas que ficaram de fora. */
@@ -103,18 +106,16 @@ data class PacotePortavel(
     val fichas: Int,
     val colecoes: Int,
     val favoritos: Int,
-    val recusadas: Int,
+    val recusadas: Int
 )
 
-private fun resumo(s: String) =
-    MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+private fun resumo(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
 private fun resumoDoConjunto(esquema: Int, itens: List<JSONObject>) = resumo(
     "$esquema\n" + itens.joinToString("\n") { "${it.getString("tipo")}\u0000${it.getString("id")}\u0000${it.getString("sha256")}" }
 )
 
-private fun itemDoPacote(tipo: String, id: String, conteudo: String) =
-    JSONObject().put("tipo", tipo).put("id", id).put("sha256", resumo(conteudo)).put("conteudo", conteudo)
+private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObject().put("tipo", tipo).put("id", id).put("sha256", resumo(conteudo)).put("conteudo", conteudo)
 
 /**
  * Só fichas aprovadas (D7), fora de [gruposTemporarios],
@@ -155,7 +156,10 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         .toString()
     require(texto.toByteArray(Charsets.UTF_8).size <= LIMITE_PACOTE_BYTES) { "Acervo grande demais para um pacote" }
     return PacotePortavel(
-        texto, fichas.size, colecoes.colecoes.size, favoritos.size,
+        texto,
+        fichas.size,
+        colecoes.colecoes.size,
+        favoritos.size,
         recusadas = permitidas.size - fichas.size
     )
 }
@@ -180,15 +184,17 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
     require(raiz.optInt("esquema") == ESQUEMA_PORTAVEL) { "Formato ou versão de pacote desconhecido" }
     val inventario = raiz.getJSONArray("inventario")
     val itens = (0 until inventario.length()).map { inventario.getJSONObject(it) }
-    require(itens.all { resumo(it.getString("conteudo")) == it.getString("sha256") } &&
-        resumoDoConjunto(ESQUEMA_PORTAVEL, itens) == raiz.getString("sha256")) { "Arquivo corrompido ou alterado" }
+    require(
+        itens.all { resumo(it.getString("conteudo")) == it.getString("sha256") } &&
+            resumoDoConjunto(ESQUEMA_PORTAVEL, itens) == raiz.getString("sha256")
+    ) { "Arquivo corrompido ou alterado" }
     fun unico(tipo: String) = requireNotNull(itens.singleOrNull { it.getString("tipo") == tipo }) {
         "Arquivo incompleto ou ilegível"
     }.getString("conteudo")
     return ConteudoPortavel(
         itens.filter { it.getString("tipo") == TIPO_FICHA }.map { JSONObject(it.getString("conteudo")) },
         lerColecoes(unico(TIPO_COLECOES)),
-        lerFavoritos(unico(TIPO_FAVORITOS)),
+        lerFavoritos(unico(TIPO_FAVORITOS))
     )
 }
 
@@ -197,13 +203,12 @@ class PreviaRestauracao internal constructor(
     internal val texto: String,
     val acervo: AnaliseAcervo,
     val colecoes: List<Colecao>,
-    val favoritos: Int,
+    val favoritos: Int
 ) {
     val podeRestaurar get() = acervo.rejeitados.isEmpty()
 }
 
-private fun analisarConteudo(c: ConteudoPortavel, locais: List<Ficha>) =
-    analisarAcervo(JSONArray().apply { c.fichas.forEach { put(it) } }.toString(), locais)
+private fun analisarConteudo(c: ConteudoPortavel, locais: List<Ficha>) = analisarAcervo(JSONArray().apply { c.fichas.forEach { put(it) } }.toString(), locais)
 
 fun previaRestauracao(texto: String, locais: List<Ficha>): PreviaRestauracao {
     val conteudo = abrirPacote(texto)
@@ -217,14 +222,17 @@ interface DestinoRestauracao {
     fun gravar(ficha: Ficha)
     fun definir(preferencia: Preferencia)
     fun excluirAprovacao(grupo: String)
+
     /** Chamado só depois da transação concluída. */
     fun apagarCongelado(ficha: Ficha)
 }
 
 sealed class ResultadoRestauracao {
     object NaoConfirmada : ResultadoRestauracao()
+
     /** `gravadas` entram como rascunho, para revisão. */
     data class Restaurada(val gravadas: List<Ficha>) : ResultadoRestauracao()
+
     /** O acervo anterior continua como estava. */
     data class Falhou(val motivo: String) : ResultadoRestauracao()
 }
@@ -237,7 +245,7 @@ fun restaurarPortavel(
     previa: PreviaRestauracao,
     destino: DestinoRestauracao,
     confirmado: Boolean,
-    substituirConflitos: Boolean = false,
+    substituirConflitos: Boolean = false
 ): ResultadoRestauracao {
     if (!confirmado) return ResultadoRestauracao.NaoConfirmada
     if (!previa.podeRestaurar) return ResultadoRestauracao.Falhou("Há registros recusados no pacote")
@@ -247,8 +255,10 @@ fun restaurarPortavel(
             val local = destino.ler()
             val conteudo = abrirPacote(previa.texto)
             val analise = analisarConteudo(conteudo, local.fichas)
-            check(analise.rejeitados.isEmpty() &&
-                analise.conflitos.map { it.local.id }.toSet() == previa.acervo.conflitos.map { it.local.id }.toSet()) {
+            check(
+                analise.rejeitados.isEmpty() &&
+                    analise.conflitos.map { it.local.id }.toSet() == previa.acervo.conflitos.map { it.local.id }.toSet()
+            ) {
                 "mudou"
             }
             val trocas = if (substituirConflitos) analise.conflitos.distinctBy { it.local.id } else emptyList()
@@ -263,12 +273,16 @@ fun restaurarPortavel(
                 val cliente = o.getString("cliente")
                 val produto = o.getString("produto")
                 val alvo = analise.novos.find { it.id == id }?.grupo
-                    ?: (analise.conflitos.find { it.importada.id == id }?.local
-                        ?: local.fichas.find { it.id == id }
-                        ?: local.fichas.find {
-                            it.cliente == cliente && it.produto == produto &&
-                                it.versao == o.getInt("versao") && it.dados == o.getString("dados")
-                        })?.takeIf { it.cliente == cliente && it.produto == produto }?.grupo
+                    ?: (
+                        analise.conflitos.find { it.importada.id == id }?.local
+                            ?: local.fichas.find { it.id == id }
+                            ?: local.fichas.find {
+                                it.cliente == cliente &&
+                                    it.produto == produto &&
+                                    it.versao == o.getInt("versao") &&
+                                    it.dados == o.getString("dados")
+                            }
+                        )?.takeIf { it.cliente == cliente && it.produto == produto }?.grupo
                 if (alvo != null) vinculos.getOrPut(o.getString("grupo")) { mutableSetOf() } += alvo
             }
             fun mapear(grupos: Set<String>) = grupos.flatMap { vinculos[it].orEmpty() }.toSet()
@@ -277,11 +291,17 @@ fun restaurarPortavel(
             conteudo.colecoes.colecoes.forEach { vinda ->
                 val existente = colecoes.find { it.id == vinda.id }
                     ?: colecoes.find { it.nome.equals(vinda.nome, ignoreCase = true) }
-                colecoes = if (existente == null) colecoes + vinda.copy(grupos = mapear(vinda.grupos))
-                    else colecoes.map {
-                        if (it === existente) it.copy(grupos = it.grupos + mapear(vinda.grupos))
-                        else it
+                colecoes = if (existente == null) {
+                    colecoes + vinda.copy(grupos = mapear(vinda.grupos))
+                } else {
+                    colecoes.map {
+                        if (it === existente) {
+                            it.copy(grupos = it.grupos + mapear(vinda.grupos))
+                        } else {
+                            it
+                        }
                     }
+                }
             }
             destino.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(EstadoColecoes(colecoes))))
             destino.definir(Preferencia(CHAVE_FAVORITOS, gravarFavoritos(local.favoritos + mapear(conteudo.favoritos))))
@@ -295,8 +315,11 @@ fun restaurarPortavel(
         }
     } catch (e: Exception) {
         return ResultadoRestauracao.Falhou(
-            if (e.message == "mudou") "O acervo mudou. Refaça a prévia."
-            else "Não foi possível gravar. Confira o espaço livre; o acervo anterior foi mantido."
+            if (e.message == "mudou") {
+                "O acervo mudou. Refaça a prévia."
+            } else {
+                "Não foi possível gravar. Confira o espaço livre; o acervo anterior foi mantido."
+            }
         )
     }
     substituidas.forEach { runCatching { destino.apagarCongelado(it) } }
@@ -310,7 +333,9 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     override fun gravar(ficha: Ficha) = dao.gravar(ficha)
     override fun definir(preferencia: Preferencia) = dao.definir(preferencia)
     override fun excluirAprovacao(grupo: String) = db.revisoes().excluirAprovacao(grupo)
-    override fun apagarCongelado(ficha: Ficha) { arquivo(ficha).delete() }
+    override fun apagarCongelado(ficha: Ficha) {
+        arquivo(ficha).delete()
+    }
 }
 
 fun Biblioteca.acervoLocal(): AcervoLocal {

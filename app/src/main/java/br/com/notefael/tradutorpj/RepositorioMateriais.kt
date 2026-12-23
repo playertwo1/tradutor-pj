@@ -158,16 +158,14 @@ class RepositorioMateriais(private val raiz: File) {
     }
 
     /** Cópias da pasta do atendimento que nenhum anexo em [referenciadas] usa. Só listadas: nada é apagado. */
-    fun copiasSemVinculo(atendimentoId: String, referenciadas: Collection<String>): List<String> =
-        noFundo { copiasSemVinculoSync(atendimentoId, referenciadas) }
+    fun copiasSemVinculo(atendimentoId: String, referenciadas: Collection<String>): List<String> = noFundo { copiasSemVinculoSync(atendimentoId, referenciadas) }
 
     /** Área privada dos anexos: a mesma raiz dos materiais. */
     fun armazenamento(): ArmazenamentoAnexos = ArmazenamentoArquivos(raiz)
 
     // ---- Tudo abaixo roda dentro da fila e nunca chama [noFundo] (a fila é de uma thread só).
 
-    private fun rascunhoSync(): String =
-        lerJsonSync(arquivoRascunho())?.optString("atendimentoId", "")?.takeIf { it.isNotBlank() } ?: novoRascunhoSync()
+    private fun rascunhoSync(): String = lerJsonSync(arquivoRascunho())?.optString("atendimentoId", "")?.takeIf { it.isNotBlank() } ?: novoRascunhoSync()
 
     private fun novoRascunhoSync(): String {
         val id = "atendimento-" + UUID.randomUUID()
@@ -305,17 +303,23 @@ class RepositorioMateriais(private val raiz: File) {
         val id = o.getString("id")
         val caminho = textoOpcional(o, "caminho")
         val hash = textoOpcional(o, "hash")
-        if (caminho == null || hash == null || !id.matches(Regex("[A-Za-z0-9_-]+")) ||
+        if (caminho == null ||
+            hash == null ||
+            !id.matches(Regex("[A-Za-z0-9_-]+")) ||
             caminho != "${pastaDeAnexos(atendimentoId)}/$id"
-        ) null else Anexo(
-            id = id, atendimentoId = atendimentoId, nome = o.getString("nome"),
-            mime = textoOpcional(o, "mime"),
-            tipo = textoOpcional(o, "tipo")?.let { TipoAnexo.valueOf(it) },
-            origem = OrigemAnexo.valueOf(o.getString("origem")),
-            tamanho = if (o.isNull("tamanho")) null else o.getLong("tamanho"),
-            estado = EstadoAnexo.PreviaPronta(textoOpcional(o, "texto")),
-            caminho = caminho, hash = hash
-        )
+        ) {
+            null
+        } else {
+            Anexo(
+                id = id, atendimentoId = atendimentoId, nome = o.getString("nome"),
+                mime = textoOpcional(o, "mime"),
+                tipo = textoOpcional(o, "tipo")?.let { TipoAnexo.valueOf(it) },
+                origem = OrigemAnexo.valueOf(o.getString("origem")),
+                tamanho = if (o.isNull("tamanho")) null else o.getLong("tamanho"),
+                estado = EstadoAnexo.PreviaPronta(textoOpcional(o, "texto")),
+                caminho = caminho, hash = hash
+            )
+        }
     }
 
     private fun lerLinhas(o: JSONObject): Map<String, Set<Int>> = o.keys().asSequence().map { it.toString() }.associateWith { chave ->
@@ -323,20 +327,17 @@ class RepositorioMateriais(private val raiz: File) {
         (0 until numeros.length()).map { numeros.getInt(it) }.toSet()
     }
 
-    private fun lerTrechos(o: JSONObject): Map<String, List<TrechoCitavel>> =
-        o.keys().asSequence().map { it.toString() }.associateWith { chave ->
-            objetos(o.getJSONArray(chave)).map { trechoDeJson(it) }
-        }
+    private fun lerTrechos(o: JSONObject): Map<String, List<TrechoCitavel>> = o.keys().asSequence().map { it.toString() }.associateWith { chave ->
+        objetos(o.getJSONArray(chave)).map { trechoDeJson(it) }
+    }
 
-    private fun lerIncluidos(a: JSONArray): List<TrechoIncluido> =
-        objetos(a).map { TrechoIncluido(it.getString("chave"), it.getString("origem"), it.getString("texto")) }
+    private fun lerIncluidos(a: JSONArray): List<TrechoIncluido> = objetos(a).map { TrechoIncluido(it.getString("chave"), it.getString("origem"), it.getString("texto")) }
 
     private fun objetos(a: JSONArray): List<JSONObject> = (0 until a.length()).map { a.getJSONObject(it) }
 
     private fun textoOpcional(o: JSONObject, chave: String): String? = if (o.isNull(chave)) null else o.getString(chave)
 
-    private fun sha256(texto: String): String =
-        MessageDigest.getInstance("SHA-256").digest(texto.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun sha256(texto: String): String = MessageDigest.getInstance("SHA-256").digest(texto.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** Grava num arquivo temporário do próprio app e troca pelo destino. O destino anterior só some se a troca der certo. */
     private fun gravarSeguro(destino: File, conteudo: String) {

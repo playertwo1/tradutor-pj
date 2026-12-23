@@ -21,7 +21,7 @@ class LeitorCapitulosTest {
     private fun payload(
         e: EstadoCapitulos = estado,
         operacao: OperacaoTemporal? = null,
-        cenarios: Comparador = cenariosDePrazo(e),
+        cenarios: Comparador = cenariosDePrazo(e)
     ) = payloadLeitor(e, roteiro, "Caso solar fictício", PosicaoLeitor.padrao(e.modelo), operacao, cenarios)
 
     private fun lista(a: JSONArray) = (0 until a.length()).map { a.get(it).toString() }
@@ -50,9 +50,13 @@ class LeitorCapitulosTest {
             for (campo in listOf("custos", "riscos", "limitacoes", "referencias")) {
                 assertEquals("$nome/$campo", lista(base.getJSONArray(campo)), lista(f.getJSONArray(campo)))
             }
-            assertEquals(nome, modelo.capitulos.map { it.id }, (0 until f.getJSONArray("secoes").length()).map {
-                f.getJSONArray("secoes").getJSONObject(it).getString("id")
-            })
+            assertEquals(
+                nome,
+                modelo.capitulos.map { it.id },
+                (0 until f.getJSONArray("secoes").length()).map {
+                    f.getJSONArray("secoes").getJSONObject(it).getString("id")
+                }
+            )
         }
         assertTrue(lista(base.getJSONArray("riscos")).isNotEmpty())
         // O relatório traz o texto; o resumo, não.
@@ -79,7 +83,7 @@ class LeitorCapitulosTest {
         assertEquals("72 meses (editado)", jsonDepois.getJSONObject(1).getString("rotulo"))
         assertEquals(
             UnidadeCapitulo.REAL_MES.formatar(parcelaTabela("30000", "1.50", 72), 2),
-            texto(jsonDepois.getJSONObject(1), "parcela"),
+            texto(jsonDepois.getJSONObject(1), "parcela")
         )
     }
 
@@ -89,7 +93,7 @@ class LeitorCapitulosTest {
         assertEquals("R$ 45.000,50", editado.leitura.valores.getValue("investimento").texto)
         assertNotEquals(
             texto(payload(editado).getJSONArray("cenarios").getJSONObject(1), "parcela"),
-            texto(payload().getJSONArray("cenarios").getJSONObject(1), "parcela"),
+            texto(payload().getJSONArray("cenarios").getJSONObject(1), "parcela")
         )
         // Recusa com motivo e sem mudar o estado.
         val negada = editado.definirTexto("investimento", "999") as Edicao.Negada

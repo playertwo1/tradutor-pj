@@ -1,15 +1,15 @@
 package br.com.notefael.tradutorpj
 
+import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.math.BigDecimal
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 /** Dados fictícios. Os pacotes nascem em memória, sem rede e sem macro executada. */
 class DocumentosTest {
@@ -188,13 +188,17 @@ class DocumentosTest {
 
     @Test
     fun xmlExternoEZipInseguroSaoRecusados() {
-        val xxe = lerWord(zip("word/document.xml" to """
+        val xxe = lerWord(
+            zip(
+                "word/document.xml" to """
             <?xml version="1.0"?>
             <!DOCTYPE foo [<!ENTITY xxe "ENTIDADE_EXTERNA_FICTICIA">]>
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
               <w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body>
             </w:document>
-        """.trimIndent()))
+                """.trimIndent()
+            )
+        )
         assertEquals(RecusaDocumento.XML, xxe.recusa)
         assertTrue(xxe.partes.isEmpty())
         assertFalse(textoParaRevisao(xxe).contains("ENTIDADE_EXTERNA_FICTICIA"))
@@ -218,13 +222,11 @@ class DocumentosTest {
 
     private fun LeituraPlanilha.valor(ref: String) = folhas.flatMap { it.valores }.single { it.referencia == ref }
 
-    private fun LeituraCsv.na(linha: Int, cabecalho: String) =
-        valores.single { it.linhaCsv == linha && it.cabecalho == cabecalho }
+    private fun LeituraCsv.na(linha: Int, cabecalho: String) = valores.single { it.linhaCsv == linha && it.cabecalho == cabecalho }
 
     private fun utf(texto: String) = texto.trimIndent().toByteArray(Charsets.UTF_8)
 
-    private fun zip(vararg itens: Pair<String, String>): ByteArray =
-        zipBytes(itens.map { it.first to utf(it.second) })
+    private fun zip(vararg itens: Pair<String, String>): ByteArray = zipBytes(itens.map { it.first to utf(it.second) })
 
     private fun zipBytes(itens: List<Pair<String, ByteArray>>): ByteArray {
         val saida = ByteArrayOutputStream()
@@ -238,8 +240,10 @@ class DocumentosTest {
         return saida.toByteArray()
     }
 
-    private fun docxFicticio(): ByteArray = zipBytes(listOf(
-        "word/document.xml" to utf("""
+    private fun docxFicticio(): ByteArray = zipBytes(
+        listOf(
+            "word/document.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
               <w:body>
@@ -262,17 +266,22 @@ class DocumentosTest {
                 </w:tbl>
               </w:body>
             </w:document>
-        """),
-        "word/_rels/document.xml.rels" to utf("""
+        """
+            ),
+            "word/_rels/document.xml.rels" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://exemplo.invalid/padaria" TargetMode="External"/>
             </Relationships>
-        """),
-        "word/vbaProject.bin" to "MACRO_FICTICIA".toByteArray()
-    ))
+        """
+            ),
+            "word/vbaProject.bin" to "MACRO_FICTICIA".toByteArray()
+        )
+    )
 
-    private fun estilos(): ByteArray = utf("""
+    private fun estilos(): ByteArray = utf(
+        """
         <?xml version="1.0" encoding="UTF-8"?>
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
           <numFmts count="1">
@@ -284,10 +293,13 @@ class DocumentosTest {
             <xf numFmtId="164"/>
           </cellXfs>
         </styleSheet>
-    """)
+    """
+    )
 
-    private fun planilhaFicticia(): ByteArray = zipBytes(listOf(
-        "xl/workbook.xml" to utf("""
+    private fun planilhaFicticia(): ByteArray = zipBytes(
+        listOf(
+            "xl/workbook.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
               <sheets>
@@ -295,23 +307,29 @@ class DocumentosTest {
                 <sheet name="Detalhe" sheetId="2" r:id="rId2"/>
               </sheets>
             </workbook>
-        """),
-        "xl/_rels/workbook.xml.rels" to utf("""
+        """
+            ),
+            "xl/_rels/workbook.xml.rels" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
               <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
               <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="externalLinks/externalLink1.xml"/>
             </Relationships>
-        """),
-        "xl/styles.xml" to estilos(),
-        "xl/sharedStrings.xml" to utf("""
+        """
+            ),
+            "xl/styles.xml" to estilos(),
+            "xl/sharedStrings.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
               <si><t>Oficina Modelo</t></si>
             </sst>
-        """),
-        "xl/worksheets/sheet1.xml" to utf("""
+        """
+            ),
+            "xl/worksheets/sheet1.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
               <sheetData>
@@ -331,8 +349,10 @@ class DocumentosTest {
                 </row>
               </sheetData>
             </worksheet>
-        """),
-        "xl/worksheets/sheet2.xml" to utf("""
+        """
+            ),
+            "xl/worksheets/sheet2.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
               <sheetData>
@@ -350,13 +370,17 @@ class DocumentosTest {
                 </row>
               </sheetData>
             </worksheet>
-        """),
-        "xl/externalLinks/externalLink1.xml" to "NAO_BUSCAR_EXTERNO".toByteArray(),
-        "xl/vbaProject.bin" to "MACRO_FICTICIA".toByteArray()
-    ))
+        """
+            ),
+            "xl/externalLinks/externalLink1.xml" to "NAO_BUSCAR_EXTERNO".toByteArray(),
+            "xl/vbaProject.bin" to "MACRO_FICTICIA".toByteArray()
+        )
+    )
 
-    private fun planilhaComAbaQuebrada(): ByteArray = zipBytes(listOf(
-        "xl/workbook.xml" to utf("""
+    private fun planilhaComAbaQuebrada(): ByteArray = zipBytes(
+        listOf(
+            "xl/workbook.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
               <sheets>
@@ -364,22 +388,28 @@ class DocumentosTest {
                 <sheet name="Quebrada" sheetId="2" r:id="rId2"/>
               </sheets>
             </workbook>
-        """),
-        "xl/_rels/workbook.xml.rels" to utf("""
+        """
+            ),
+            "xl/_rels/workbook.xml.rels" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
               <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
             </Relationships>
-        """),
-        "xl/worksheets/sheet1.xml" to utf("""
+        """
+            ),
+            "xl/worksheets/sheet1.xml" to utf(
+                """
             <?xml version="1.0" encoding="UTF-8"?>
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
               <sheetData>
                 <row r="1"><c r="A1" t="inlineStr"><is><t>Padaria Exemplo</t></is></c></row>
               </sheetData>
             </worksheet>
-        """),
-        "xl/worksheets/sheet2.xml" to "<<QUEBRA_PARCIAL".toByteArray()
-    ))
+        """
+            ),
+            "xl/worksheets/sheet2.xml" to "<<QUEBRA_PARCIAL".toByteArray()
+        )
+    )
 }

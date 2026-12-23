@@ -48,47 +48,45 @@ private val CAMPOS_DE_TEXTO = setOf(
 private val chaveDeNota = Regex("(?i)coment|interno|observa|anota|hist[oó]ric|rascunho|laudo|diagn|^notas?$")
 // ---- M52.1 · Sugestões ----
 
-private fun camposDaEstrutura(f: Ficha): Set<String> {
-    return JSONObject(f.dadosDoLeitor()).keys().asSequence().filter { k ->
-        k !in CAMPOS_DE_TEXTO && !chaveDeNota.containsMatchIn(k)
-    }.toSortedSet()
-}
+private fun camposDaEstrutura(f: Ficha): Set<String> = JSONObject(f.dadosDoLeitor()).keys().asSequence().filter { k ->
+    k !in CAMPOS_DE_TEXTO && !chaveDeNota.containsMatchIn(k)
+}.toSortedSet()
 
 /**
  * Só aprovados, a última versão de cada atendimento, do mesmo produto.
  * Com a memória desligada, apenas o próprio atendimento (`grupoAtual`); sem ele, nada.
  */
-fun sugerirEstruturas(fichas: List<Ficha>, pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null): List<EstruturaSugerida> =
-    fichas.filter { it.aprovada && it.produto == pedido.produto && (memoriaLigada || it.grupo == grupoAtual) }
-        .groupBy { it.grupo }.values.map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
-        .mapNotNull { f ->
-            runCatching {
-                val campos = camposDaEstrutura(f)
-                val hibrido = visualEmbutido(f.dados) != null
-                val comuns = campos.intersect(pedido.campos)
-                val porques = mutableListOf("Mesmo produto: ${f.produto}")
-                if (comuns.isNotEmpty()) porques += "Campos em comum: ${comuns.joinToString()}"
-                else if (campos.isNotEmpty()) porques += "Campos da estrutura: ${campos.joinToString()}"
-                val formato = if (hibrido) "híbrido, com interação própria" else "padrão do app"
-                porques += if (pedido.hibrido == hibrido) "Mesmo formato pedido: $formato" else "Formato: $formato"
-                EstruturaSugerida(f, campos, hibrido, porques)
-            }.getOrNull()
-        }
-        .sortedWith(
-            compareByDescending<EstruturaSugerida> { it.campos.intersect(pedido.campos).size }
-                .thenByDescending { it.hibrido == pedido.hibrido }
-                .thenByDescending { it.origem.data }
-        )
+fun sugerirEstruturas(fichas: List<Ficha>, pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null): List<EstruturaSugerida> = fichas.filter { it.aprovada && it.produto == pedido.produto && (memoriaLigada || it.grupo == grupoAtual || ehModeloInicial(it)) }
+    .groupBy { it.grupo }.values.map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
+    .mapNotNull { f ->
+        runCatching {
+            val campos = camposDaEstrutura(f)
+            val hibrido = visualEmbutido(f.dados) != null
+            val comuns = campos.intersect(pedido.campos)
+            val porques = mutableListOf("Mesmo produto: ${f.produto}")
+            if (comuns.isNotEmpty()) {
+                porques += "Campos em comum: ${comuns.joinToString()}"
+            } else if (campos.isNotEmpty()) {
+                porques += "Campos da estrutura: ${campos.joinToString()}"
+            }
+            val formato = if (hibrido) "híbrido, com interação própria" else "padrão do app"
+            porques += if (pedido.hibrido == hibrido) "Mesmo formato pedido: $formato" else "Formato: $formato"
+            EstruturaSugerida(f, campos, hibrido, porques)
+        }.getOrNull()
+    }
+    .sortedWith(
+        compareByDescending<EstruturaSugerida> { it.campos.intersect(pedido.campos).size }
+            .thenByDescending { it.hibrido == pedido.hibrido }
+            .thenByDescending { it.origem.data }
+    )
 
-fun Biblioteca.sugerirEstruturas(pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null) =
-    sugerirEstruturas(dao.todas(), pedido, memoriaLigada, grupoAtual)
+fun Biblioteca.sugerirEstruturas(pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null) = sugerirEstruturas(dao.todas(), pedido, memoriaLigada, grupoAtual)
 
 // ---- M52.3 · Revalidação ----
 
 private val DIA_BR = DateTimeFormatter.ofPattern("dd/MM/uuuu")
 
-private fun lerDia(s: String): LocalDate? =
-    runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_BR) }.getOrNull()
+private fun lerDia(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_BR) }.getOrNull()
 
 /** Confere a origem antes de gerar de novo. Não altera a origem nem consulta a rede. */
 fun revalidarReuso(
@@ -112,8 +110,11 @@ fun revalidarReuso(
         val fontes = visualEmbutido(origem.dados)?.optJSONArray("fontes")
         for (i in 0 until (fontes?.length() ?: 0)) {
             val dia = lerDia(fontes!!.getJSONObject(i).optString("data"))
-            if (dia == null) referencias += "Atualizar fonte ${i + 1} do visual: sem data legível"
-            else if (ChronoUnit.DAYS.between(dia, hoje) > DIAS_FONTE) referencias += "Atualizar fonte ${i + 1} do visual: ${dia.format(DIA_BR)}"
+            if (dia == null) {
+                referencias += "Atualizar fonte ${i + 1} do visual: sem data legível"
+            } else if (ChronoUnit.DAYS.between(dia, hoje) > DIAS_FONTE) {
+                referencias += "Atualizar fonte ${i + 1} do visual: ${dia.format(DIA_BR)}"
+            }
         }
         if (observacoes.isEmpty() && (fontes == null || fontes.length() == 0)) referencias += "Referências sem data: atualizar antes de gerar"
 
@@ -140,9 +141,10 @@ private fun semComentariosJs(js: String): String {
     while (i < js.length) {
         val c = js[i]
         val proximo = js.getOrNull(i + 1)
-        val abreRegex = c == '/' && saida.trimEnd().let { antes ->
-            antes.isEmpty() || antes.last() in "(,=:[!&|?{};+-*%<>~^" || antes.endsWith("return")
-        }
+        val abreRegex = c == '/' &&
+            saida.trimEnd().let { antes ->
+                antes.isEmpty() || antes.last() in "(,=:[!&|?{};+-*%<>~^" || antes.endsWith("return")
+            }
         if (c == '/' && proximo == '/') {
             i = js.indexOf('\n', i).let { if (it < 0) js.length else it }
         } else if (c == '/' && proximo == '*') {
@@ -153,11 +155,20 @@ private fun semComentariosJs(js: String): String {
             var classe = false
             while (j < js.length) {
                 val x = js[j]
-                if (x == '\\') { j += 2; continue }
+                if (x == '\\') {
+                    j += 2
+                    continue
+                }
                 if (c == '/') {
-                    if (x == '[') classe = true else if (x == ']') classe = false
+                    if (x == '[') {
+                        classe = true
+                    } else if (x == ']') {
+                        classe = false
+                    }
                     if ((x == '/' && !classe) || x == '\n') break
-                } else if (x == c || (x == '\n' && c != '`')) break
+                } else if (x == c || (x == '\n' && c != '`')) {
+                    break
+                }
                 j++
             }
             val fim = minOf(j + 1, js.length)
@@ -204,8 +215,7 @@ private fun numeros(valor: Any?): Sequence<Double> = when (valor) {
 
 private fun plano(n: Double) = BigDecimal.valueOf(n).stripTrailingZeros().toPlainString().removePrefix("-")
 
-private fun distintivo(n: Double) =
-    n.isFinite() && n !in numerosGenericos && (Math.abs(n) >= 1000 || (n % 1.0 != 0.0 && plano(n).count { it.isDigit() } >= 3))
+private fun distintivo(n: Double) = n.isFinite() && n !in numerosGenericos && (Math.abs(n) >= 1000 || (n % 1.0 != 0.0 && plano(n).count { it.isDigit() } >= 3))
 
 /** Aceita 137911, 137.911, 137911,00 e 1,37. */
 private fun formas(n: Double): String {
@@ -218,9 +228,11 @@ private fun formas(n: Double): String {
 private fun isolado(n: Double) = Regex("""(?<![\p{L}\p{N}_#.,])${formas(n)}(?![\p{L}\p{N}_]|[.,]\d)""")
 
 /** Para a conferência final: número longo conta mesmo colado em identificador. */
-private fun restou(n: Double, texto: String) =
-    if (plano(n).count { it.isDigit() } >= 5) Regex("""(?<!\d)${formas(n)}(?!\d)""").containsMatchIn(texto)
-    else isolado(n).containsMatchIn(texto)
+private fun restou(n: Double, texto: String) = if (plano(n).count { it.isDigit() } >= 5) {
+    Regex("""(?<!\d)${formas(n)}(?!\d)""").containsMatchIn(texto)
+} else {
+    isolado(n).containsMatchIn(texto)
+}
 
 private fun json(n: Double): Any = if (n % 1.0 == 0.0 && Math.abs(n) < 1e15) n.toLong() else n
 
@@ -325,17 +337,22 @@ private class Limpeza(
             saida.put("controles", JSONArray().also { a -> for (i in 0 until l.length()) a.put(controle(l.getJSONObject(i))) })
         }
         v.optJSONArray("resultados")?.let { l ->
-            saida.put("resultados", JSONArray().also { a ->
-                for (i in 0 until l.length()) {
-                    val r = JSONObject(l.getJSONObject(i).toString())
-                    a.put(r.put("valorInicial", 0).put("formula", semNumeros(r.optString("formula"))))
+            saida.put(
+                "resultados",
+                JSONArray().also { a ->
+                    for (i in 0 until l.length()) {
+                        val r = JSONObject(l.getJSONObject(i).toString())
+                        a.put(r.put("valorInicial", 0).put("formula", semNumeros(r.optString("formula"))))
+                    }
                 }
-            })
+            )
         }
-        if (v.has("fontes")) saida.put(
-            "fontes",
-            JSONArray().put(JSONObject().put("orgao", "A revalidar").put("referencia", FONTE_NEUTRA).put("data", "a revalidar"))
-        )
+        if (v.has("fontes")) {
+            saida.put(
+                "fontes",
+                JSONArray().put(JSONObject().put("orgao", "A revalidar").put("referencia", FONTE_NEUTRA).put("data", "a revalidar"))
+            )
+        }
         v.optJSONObject("limites")?.let { saida.put("limites", JSONObject(it.toString())) }
         return saida
     }
@@ -401,8 +418,9 @@ fun reusar(
                 r.keys().asSequence().toList().forEach { if (r.optString(it) == PIXEL) r.remove(it) }
             }
         }.toString().replace("\\/", "/")
-        if (particulares.any { restou(it, conferir) })
+        if (particulares.any { restou(it, conferir) }) {
             return ResultadoReuso.Recusado(RECUSA_VISUAL)
+        }
 
         val ficha = base.copy(dados = dados.toString())
         val avisos = mutableListOf("Rascunho independente: revise textos, números e fonte antes de aprovar.")
@@ -412,7 +430,11 @@ fun reusar(
         val motivo = e.message.orEmpty()
         ResultadoReuso.Recusado(
             if (motivo == "Nome de cliente inválido" || motivo == "O cliente é o mesmo"
-            ) motivo else "Não foi possível montar uma cópia limpa desta estrutura. Crie do zero."
+            ) {
+                motivo
+            } else {
+                "Não foi possível montar uma cópia limpa desta estrutura. Crie do zero."
+            }
         )
     }
 }

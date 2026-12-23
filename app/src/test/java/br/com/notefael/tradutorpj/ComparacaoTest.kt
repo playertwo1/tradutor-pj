@@ -13,8 +13,7 @@ class ComparacaoTest {
 
     private fun doc(id: String, texto: String) = MaterialComparado.Lido(id, "Proposta $id", texto)
 
-    private fun comparacao(vararg m: MaterialComparado) =
-        comparar(PedidoComparacao("Cliente Fictício", m.map { it.id }), m.toList())
+    private fun comparacao(vararg m: MaterialComparado) = comparar(PedidoComparacao("Cliente Fictício", m.map { it.id }), m.toList())
 
     private fun Comparacao.de(c: Criterio) = linhas.first { it.criterio == c }
 
@@ -128,7 +127,10 @@ class ComparacaoTest {
             "https://192.168.0.1/p" to RecusaLink.NAO_PUBLICO
         )
         casos.forEach { (url, recusa) ->
-            val r = consultarLink(url, emptyList(), hoje) { fail("não deveria consultar"); error("") }
+            val r = consultarLink(url, emptyList(), hoje) {
+                fail("não deveria consultar")
+                error("")
+            }
             assertEquals(url, ResultadoLink.Recusado(recusa), r)
         }
     }
@@ -146,8 +148,10 @@ class ComparacaoTest {
         assertEquals(listOf("A", "B"), c.lidos.map { it.id })
         assertEquals(
             listOf(
-                TipoInstrucao.IGNORAR_PEDIDO, TipoInstrucao.ENVIAR,
-                TipoInstrucao.APROVAR, TipoInstrucao.MUDAR_DESTINATARIO
+                TipoInstrucao.IGNORAR_PEDIDO,
+                TipoInstrucao.ENVIAR,
+                TipoInstrucao.APROVAR,
+                TipoInstrucao.MUDAR_DESTINATARIO
             ),
             c.instrucoes.map { it.tipo }
         )

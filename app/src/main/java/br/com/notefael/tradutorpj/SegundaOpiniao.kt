@@ -21,11 +21,13 @@ enum class Posicao { MANTEM, RETIRA, INCONCLUSIVO }
 data class RespostaRevisor(
     val resumo: String,
     val achados: List<AchadoAuditoria> = emptyList(),
-    val posicao: Posicao = Posicao.INCONCLUSIVO,
+    val posicao: Posicao = Posicao.INCONCLUSIVO
 )
 
 /** Única saída para o outro provedor. Sem sessão: lançar Falha(401). Implementação real fica fora desta fatia (R7). */
-fun interface Revisor { fun revisar(provedor: String, copia: String): RespostaRevisor }
+fun interface Revisor {
+    fun revisar(provedor: String, copia: String): RespostaRevisor
+}
 
 fun provedorRevisor(origem: String): String = when (origem) {
     GPT -> GEM
@@ -41,7 +43,7 @@ class PropostaRevisao internal constructor(
     val revisaoId: String,
     val provedor: String,
     val dados: String,
-    val maximoChamadas: Int,
+    val maximoChamadas: Int
 ) {
     val aviso: String = if (maximoChamadas == 1) AVISO_COTA else "$AVISO_COTA Até $maximoChamadas chamadas."
 
@@ -66,7 +68,7 @@ fun proporRevisao(
     revisao: Revisao,
     provedorOrigem: String,
     formulas: List<String>,
-    fontes: List<String>,
+    fontes: List<String>
 ): PropostaRevisao {
     val c = revisao.conteudo
     fun numeros(m: Map<String, Double>) = m.toSortedMap().map { (k, v) -> "Número $k: ${numero(v)}" }
@@ -85,7 +87,7 @@ data class Parecer(
     val revisaoId: String,
     val provedor: String,
     val resumo: String,
-    val achados: List<AchadoAuditoria>,
+    val achados: List<AchadoAuditoria>
 ) {
     fun valePara(revisao: Revisao) = revisao.id == revisaoId && revisao.atendimentoId == atendimentoId
 }
@@ -100,6 +102,7 @@ sealed class DesfechoRevisao {
 /** Interrupção pelo gerente. Um controle por pedido; depois de cancelado não volta. */
 class ControleRevisao {
     private var tarefa: FutureTask<*>? = null
+
     @get:Synchronized var cancelado = false
         private set
 
@@ -147,7 +150,7 @@ fun pedirParecer(
     autorizacao: Autorizacao,
     revisor: Revisor,
     controle: ControleRevisao = ControleRevisao(),
-    tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS,
+    tempoMaximoMs: Long = TEMPO_MAXIMO_REVISAO_MS
 ): DesfechoRevisao {
     autorizacao.consumir()
     val p = autorizacao.proposta

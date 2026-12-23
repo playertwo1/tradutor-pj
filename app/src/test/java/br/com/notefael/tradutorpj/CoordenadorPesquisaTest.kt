@@ -24,7 +24,11 @@ class CoordenadorPesquisaTest {
     private val hoje = LocalDate.of(2026, 12, 14)
 
     private val selic = LeituraOficial(
-        BigDecimal("14.90"), SerieOficial.SELIC.orgao, SerieOficial.SELIC, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2),
+        BigDecimal("14.90"),
+        SerieOficial.SELIC.orgao,
+        SerieOficial.SELIC,
+        LocalDate.of(2026, 12, 1),
+        LocalDate.of(2026, 12, 2)
     )
 
     private val dados = JSONObject()
@@ -33,8 +37,14 @@ class CoordenadorPesquisaTest {
         .put("resultado", 945.6).put("indices", textoDosIndices(listOf(ResultadoIndice.Confirmado(selic)))).toString()
 
     private val ficha = Ficha(
-        id = "f1", grupo = "g", produto = "Capital de giro", cliente = "Padaria Aurora Fictícia",
-        versao = 1, dados = dados, data = 1000L, aprovada = true,
+        id = "f1",
+        grupo = "g",
+        produto = "Capital de giro",
+        cliente = "Padaria Aurora Fictícia",
+        versao = 1,
+        dados = dados,
+        data = 1000L,
+        aprovada = true
     )
 
     private fun repositorio(): RepositorioMemoria = RepositorioMemoria().also {
@@ -45,12 +55,15 @@ class CoordenadorPesquisaTest {
         busca: BuscaPublica = BuscaPublica { emptyList() },
         sgs: TransporteSgs = TransporteSgs { throw IOException("sem rede") },
         revisor: Revisor = Revisor { _, _ -> RespostaRevisor("ok") },
-        repo: RepositorioRevisoes = repositorio(),
+        repo: RepositorioRevisoes = repositorio()
     ) = CoordenadorPesquisa(busca, sgs, revisor, repo, { hoje })
 
     private fun achado(titulo: String, url: String, projecao: Boolean = false) = AchadoBruto(
-        titulo, url, publicadaEm = LocalDate.of(2024, 12, 1),
-        cobertura = Intervalo(LocalDate.of(2021, 1, 1), LocalDate.of(2024, 12, 31)), projecao = projecao,
+        titulo,
+        url,
+        publicadaEm = LocalDate.of(2024, 12, 1),
+        cobertura = Intervalo(LocalDate.of(2021, 1, 1), LocalDate.of(2024, 12, 31)),
+        projecao = projecao
     )
 
     // ---------- M24 ----------
@@ -61,7 +74,7 @@ class CoordenadorPesquisaTest {
             chamadas.incrementAndGet()
             listOf(
                 achado("Série SGS 12", "https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados"),
-                achado("Blog de mercado", "https://blog.exemplo.com/cdi"),
+                achado("Blog de mercado", "https://blog.exemplo.com/cdi")
             )
         }
         val r = coordenador(busca = busca).pesquisarPedido("CDI histórico entre 2020 e 2024, só fontes oficiais, sem projeções")
@@ -79,7 +92,12 @@ class CoordenadorPesquisaTest {
 
     @Test fun pedidoVazioOuSemQuestaoNaoChamaABusca() {
         val chamadas = AtomicInteger()
-        val c = coordenador(busca = BuscaPublica { chamadas.incrementAndGet(); emptyList() })
+        val c = coordenador(
+            busca = BuscaPublica {
+                chamadas.incrementAndGet()
+                emptyList()
+            }
+        )
         assertTrue(c.pesquisarPedido("   ").aviso.isNotEmpty())
         assertTrue(c.pesquisarPedido("bom dia, tudo bem").questoes.isEmpty())
         assertEquals(0, chamadas.get())
@@ -87,7 +105,10 @@ class CoordenadorPesquisaTest {
 
     @Test fun buscaIndisponivelViraAvisoENaoDadoInventado() {
         val chamadas = AtomicInteger()
-        val busca = BuscaPublica { chamadas.incrementAndGet(); throw IOException("sem rede") }
+        val busca = BuscaPublica {
+            chamadas.incrementAndGet()
+            throw IOException("sem rede")
+        }
         val r = coordenador(busca = busca).pesquisarPedido("CDI histórico entre 2020 e 2024")
         assertTrue(chamadas.get() >= 1)
         assertTrue(r.questoes.all { q -> q.incluidas.isEmpty() && q.avisos.any { it.contains("Busca indisponível") } })
@@ -160,8 +181,8 @@ class CoordenadorPesquisaTest {
         val sgs = SgsSimulado(
             mapOf(
                 urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]""",
-                urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]""",
-            ),
+                urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]"""
+            )
         )
         val c = coordenador(sgs = sgs)
         val copia = ficha.copy()
@@ -184,7 +205,7 @@ class CoordenadorPesquisaTest {
     @Test fun atualizacaoIncompletaEManterNaoSubstituemNadaEContamChamadas() {
         val sgs = SgsSimulado(
             mapOf(urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]"""),
-            falhas = setOf(urlSelicDataAntiga),
+            falhas = setOf(urlSelicDataAntiga)
         )
         val c = coordenador(sgs = sgs)
         val copia = ficha.copy()
@@ -209,7 +230,7 @@ class CoordenadorPesquisaTest {
         val busca = BuscaPublica {
             listOf(
                 achado("Série SGS 12", "https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados"),
-                achado("Projeção de mercado", "https://api.bcb.gov.br/expectativas", projecao = true),
+                achado("Projeção de mercado", "https://api.bcb.gov.br/expectativas", projecao = true)
             )
         }
         val r = coordenador(busca = busca).pesquisarPedido("CDI histórico entre 2020 e 2024")
@@ -222,7 +243,12 @@ class CoordenadorPesquisaTest {
 
     @Test fun manterNaoConsultaEAtualizacaoSemAcessoNaoSubstituiNada() {
         val chamadas = AtomicInteger()
-        val c = coordenador(sgs = TransporteSgs { chamadas.incrementAndGet(); throw IOException("sem rede") })
+        val c = coordenador(
+            sgs = TransporteSgs {
+                chamadas.incrementAndGet()
+                throw IOException("sem rede")
+            }
+        )
         val copia = ficha.copy()
 
         val manter = c.atualizarIndicadores(ficha, DecisaoReabertura.MANTER)
@@ -246,7 +272,12 @@ class CoordenadorPesquisaTest {
     @Test fun semPedidoZeroChamadasEComAutorizacaoUmaEmCadaDirecao() {
         for ((origem, outro) in listOf(GPT to GEM, GEM to GPT)) {
             val chamadas = AtomicInteger()
-            val c = coordenador(revisor = Revisor { provedor, _ -> chamadas.incrementAndGet(); RespostaRevisor("ok de $provedor") })
+            val c = coordenador(
+                revisor = Revisor { provedor, _ ->
+                    chamadas.incrementAndGet()
+                    RespostaRevisor("ok de $provedor")
+                }
+            )
             val previa = c.preverSegundaOpiniao(ficha, origem) as Previa.Pronta
             assertEquals(outro, previa.proposta.provedor)
             assertTrue(previa.proposta.aviso.contains("cota"))
@@ -283,11 +314,17 @@ class CoordenadorPesquisaTest {
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.INDISPONIVEL), desfecho(SemAcesso.revisor))
 
         val trava = CountDownLatch(1)
-        val lento = Revisor { _, _ -> trava.await(5, TimeUnit.SECONDS); RespostaRevisor("tarde") }
+        val lento = Revisor { _, _ ->
+            trava.await(5, TimeUnit.SECONDS)
+            RespostaRevisor("tarde")
+        }
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.DEMOROU), desfecho(lento, tempo = 50L))
 
         val controle = ControleRevisao()
-        Thread { Thread.sleep(50); controle.cancelar() }.start()
+        Thread {
+            Thread.sleep(50)
+            controle.cancelar()
+        }.start()
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.CANCELADO), desfecho(lento, tempo = 5000L, controle = controle))
         trava.countDown()
         assertEquals("Explicação fictícia", JSONObject(ficha.dados).getString("explicacao"))
@@ -302,7 +339,7 @@ class CoordenadorPesquisaTest {
         AchadoAuditoria("a", Gravidade.ALTO, "Premissa sem prova", "Sem fonte", "Fonte"),
         AchadoAuditoria("m", Gravidade.MEDIO, "Risco omitido", "Inadimplência", "Norma"),
         AchadoAuditoria("b", Gravidade.BAIXO, "Texto longo", "Melhor clareza", "Estilo", Mudanca("explicacao", "a", "curto")),
-        AchadoAuditoria("i", Gravidade.INFORMATIVO, "Outra explicação", "Alternativa", "Estilo"),
+        AchadoAuditoria("i", Gravidade.INFORMATIVO, "Outra explicação", "Alternativa", "Estilo")
     )
 
     @Test fun cincoGravidadesTemCincoTratamentosELoteNaoResolveCritico() {
@@ -327,7 +364,12 @@ class CoordenadorPesquisaTest {
 
     @Test fun debateRespeitaLimiteECancelamentoENaoDecideNada() {
         val chamadas = AtomicInteger()
-        val c = coordenador(revisor = Revisor { _, _ -> chamadas.incrementAndGet(); RespostaRevisor("sem conclusão") })
+        val c = coordenador(
+            revisor = Revisor { _, _ ->
+                chamadas.incrementAndGet()
+                RespostaRevisor("sem conclusão")
+            }
+        )
         val auditoria = c.auditar(parecer(*cinco), ficha)!!
         val proposta = (c.preverSegundaOpiniao(ficha, GPT) as Previa.Pronta).proposta
         val ponto = auditoria.achados.first { it.id == "c" }
@@ -339,7 +381,12 @@ class CoordenadorPesquisaTest {
         assertTrue(auditoria.divergencias().any { it.id == "c" })
 
         chamadas.set(0)
-        val retira = coordenador(revisor = Revisor { _, _ -> chamadas.incrementAndGet(); RespostaRevisor("retiro", posicao = Posicao.RETIRA) })
+        val retira = coordenador(
+            revisor = Revisor { _, _ ->
+                chamadas.incrementAndGet()
+                RespostaRevisor("retiro", posicao = Posicao.RETIRA)
+            }
+        )
         val d2 = retira.debaterPonto(proporDebate(proposta, ponto).autorizar())
         assertEquals(1, chamadas.get())
         assertEquals(Posicao.RETIRA, d2.posicao)
@@ -361,7 +408,10 @@ class CoordenadorPesquisaTest {
 
     @Test fun revisorSemSessaoNaoChamaAIaEFalhaComMotivo() {
         val chamadas = AtomicInteger()
-        val revisor = revisorPelaIa(tokenDo = { null }, chamarIa = { _, _, _ -> chamadas.incrementAndGet(); respostaValida })
+        val revisor = revisorPelaIa(tokenDo = { null }, chamarIa = { _, _, _ ->
+            chamadas.incrementAndGet()
+            respostaValida
+        })
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.SEM_SESSAO), desfechoComRevisor(revisor))
         assertEquals(0, chamadas.get())
     }
@@ -370,8 +420,11 @@ class CoordenadorPesquisaTest {
         val chamadas = AtomicInteger()
         val revisor = revisorPelaIa(
             tokenDo = { "token-ficticio" },
-            chamarIa = { _, _, _ -> chamadas.incrementAndGet(); respostaValida },
-            verificarConta = { _, _ -> throw ContaExcluida() },
+            chamarIa = { _, _, _ ->
+                chamadas.incrementAndGet()
+                respostaValida
+            },
+            verificarConta = { _, _ -> throw ContaExcluida() }
         )
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.SEM_SESSAO), desfechoComRevisor(revisor))
         assertEquals(0, chamadas.get())
@@ -387,7 +440,7 @@ class CoordenadorPesquisaTest {
                 enviados += "$provedor|$token|$texto"
                 respostaValida
             },
-            verificarConta = { _, _ -> },
+            verificarConta = { _, _ -> }
         )
         val d = desfechoComRevisor(revisor) as DesfechoRevisao.Recebido
         assertEquals(1, chamadas.get())
@@ -409,7 +462,7 @@ class CoordenadorPesquisaTest {
             """{"resumo":"ok","achados":[{"id":"a","gravidade":"GRAVISSIMO","achado":"x","justificativa":"y","referencia":"z"}]}""",
             """{"resumo":"ok","achados":[
                 {"id":"a","gravidade":"BAIXO","achado":"x","justificativa":"y","referencia":"z"},
-                {"id":"a","gravidade":"BAIXO","achado":"x","justificativa":"y","referencia":"z"}]}""",
+                {"id":"a","gravidade":"BAIXO","achado":"x","justificativa":"y","referencia":"z"}]}"""
         )) {
             assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.INDISPONIVEL), desfechoComRevisor(com(ruim)))
         }
@@ -462,7 +515,7 @@ class CoordenadorPesquisaTest {
         // Correção que quebra o formato (campo vazio) não passa nas validações repetidas.
         val vazio = c.auditar(
             parecer(AchadoAuditoria("v", Gravidade.BAIXO, "Apagar fonte", "teste", "teste", Mudanca("fonte", "BCB", " "))),
-            fichaSemLaudo,
+            fichaSemLaudo
         )!!
         vazio.aceitar("v")
         assertFalse(vazio.validacao().passou)
@@ -475,7 +528,9 @@ class CoordenadorPesquisaTest {
     /** Repositório que anota em que thread foi tocado e falha sob comando. A falha acontece antes de qualquer escrita. */
     private class RepositorioRastreado(private val base: RepositorioRevisoes) : RepositorioRevisoes {
         val threads = ConcurrentLinkedQueue<Thread>()
+
         @Volatile var falharAoGravar = false
+
         @Volatile var falharAoListar = false
 
         override fun gravar(revisao: Revisao) {
@@ -497,8 +552,7 @@ class CoordenadorPesquisaTest {
     private val sugestaoBaixa = AchadoAuditoria("b", Gravidade.BAIXO, "Texto longo", "Clareza", "Estilo", Mudanca("explicacao", "a", "curto"))
 
     /** Cópia de trabalho com uma diferença aceita, sobre [f]. */
-    private fun auditoriaComDiferenca(c: CoordenadorPesquisa, f: Ficha = fichaSemLaudo): Auditoria =
-        c.auditar(parecer(sugestaoBaixa), f)!!.also { it.aceitarEmLote() }
+    private fun auditoriaComDiferenca(c: CoordenadorPesquisa, f: Ficha = fichaSemLaudo): Auditoria = c.auditar(parecer(sugestaoBaixa), f)!!.also { it.aceitarEmLote() }
 
     @Test fun telasSoTocamORepositorioForaDaThreadDoChamador() {
         val executor = Executors.newSingleThreadExecutor { Thread(it, "io-teste") }
@@ -506,8 +560,12 @@ class CoordenadorPesquisaTest {
             val repo = RepositorioRastreado(repositorio())
             val revisor = Revisor { _, _ -> RespostaRevisor("ok", listOf(sugestaoBaixa)) }
             val c = CoordenadorPesquisa(
-                BuscaPublica { emptyList() }, TransporteSgs { throw IOException("sem rede") }, revisor, repo, { hoje },
-                io = executor.asCoroutineDispatcher(),
+                BuscaPublica { emptyList() },
+                TransporteSgs { throw IOException("sem rede") },
+                revisor,
+                repo,
+                { hoje },
+                io = executor.asCoroutineDispatcher()
             )
             val threadIo = executor.submit<Thread> { Thread.currentThread() }.get()
             assertTrue(Thread.currentThread() !== threadIo)
@@ -578,7 +636,12 @@ class CoordenadorPesquisaTest {
         val auditoria = auditoriaComDiferenca(c)
         val largada = CountDownLatch(1)
         val resultados = ConcurrentLinkedQueue<Gravacao>()
-        val threads = List(4) { Thread { largada.await(); resultados.add(c.gravarCopiaComoRascunho(fichaSemLaudo, auditoria)) } }
+        val threads = List(4) {
+            Thread {
+                largada.await()
+                resultados.add(c.gravarCopiaComoRascunho(fichaSemLaudo, auditoria))
+            }
+        }
         threads.forEach { it.start() }
         largada.countDown()
         threads.forEach { it.join(5000) }
@@ -603,8 +666,8 @@ class CoordenadorPesquisaTest {
         val sgs = SgsSimulado(
             mapOf(
                 urlUltimo(SerieOficial.SELIC) to """[{"data":"15/12/2026","valor":"14.65"}]""",
-                urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]""",
-            ),
+                urlSelicDataAntiga to """[{"data":"01/12/2026","valor":"14.90"}]"""
+            )
         )
         val repo = repositorio()
         registrarRevisao(repo, "g", "f9", JSONObject(dados).put("risco", "Risco novo").toString())
@@ -636,9 +699,9 @@ class CoordenadorPesquisaTest {
             parecer(
                 AchadoAuditoria("v", Gravidade.BAIXO, "Valor", "Conferência", "Contrato", Mudanca("valor", "10000", "12000")),
                 AchadoAuditoria("r", Gravidade.BAIXO, "Resultado", "Conferência", "Contrato", Mudanca("resultado", "945.6", "1134.72")),
-                AchadoAuditoria("f", Gravidade.BAIXO, "Cálculo", "Clareza", "Contrato", Mudanca("calculo", "original", "12000 ÷ 12 + juros")),
+                AchadoAuditoria("f", Gravidade.BAIXO, "Cálculo", "Clareza", "Contrato", Mudanca("calculo", "original", "12000 ÷ 12 + juros"))
             ),
-            fichaSemLaudo,
+            fichaSemLaudo
         )!!
         assertEquals(listOf("v", "r", "f"), auditoria.aceitarEmLote())
 
@@ -664,8 +727,11 @@ class CoordenadorPesquisaTest {
         val repo = RepositorioMemoria().also { registrarRevisao(it, "g-caso", original.id, original.dados) }
         val c = coordenador(repo = repo)
         val parecerCaso = Parecer(
-            "g-caso", "caso1", GEM, "Resumo do revisor",
-            listOf(AchadoAuditoria("b", Gravidade.BAIXO, "Texto longo", "Clareza", "Estilo", Mudanca("explicacao", "a", "texto mais curto"))),
+            "g-caso",
+            "caso1",
+            GEM,
+            "Resumo do revisor",
+            listOf(AchadoAuditoria("b", Gravidade.BAIXO, "Texto longo", "Clareza", "Estilo", Mudanca("explicacao", "a", "texto mais curto")))
         )
         val auditoria = c.auditar(parecerCaso, original)!!
         assertEquals(listOf("b"), auditoria.aceitarEmLote())

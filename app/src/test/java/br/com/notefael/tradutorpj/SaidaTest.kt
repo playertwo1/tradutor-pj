@@ -15,8 +15,7 @@ class SaidaTest {
         .put("comentarioInterno", "segredo interno").put("historico", "segredo antigo")
         .put("cenarios", JSONArray().put(cenario("Base", 1000)).put(cenario("Alto", 2000)))
 
-    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Investimento", cliente: String = "Padaria Exemplo") =
-        Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 2, dados = o.toString(), aprovada = aprovada)
+    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Investimento", cliente: String = "Padaria Exemplo") = Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 2, dados = o.toString(), aprovada = aprovada)
 
     @Test fun rascunhoRecusado() {
         val f = ficha(aprovada = false)
@@ -44,8 +43,10 @@ class SaidaTest {
         assertTrue(cenariosDeExportacao("Consórcio", f.dados).isEmpty())
     }
 
-    private fun visual(html: String) = dados().put("extraDoPacote", 7).put("visual",
-        JSONObject().put("html", html).put("css", "/* segredo */p{}").put("js", "var a=1;").put("recursos", JSONObject()))
+    private fun visual(html: String) = dados().put("extraDoPacote", 7).put(
+        "visual",
+        JSONObject().put("html", html).put("css", "/* segredo */p{}").put("js", "var a=1;").put("recursos", JSONObject())
+    )
 
     @Test fun pacoteVisualSemComentarioNemRede() {
         val h = htmlDoCliente(ficha(visual("<!-- segredo --><p>ok</p>")))

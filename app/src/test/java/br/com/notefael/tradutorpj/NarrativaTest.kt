@@ -69,7 +69,7 @@ class NarrativaTest {
             roteiro.copy(secoes = roteiro.secoes.map { it.copy(idDestaque = "lucro") }),
             roteiro.copy(secoes = roteiro.secoes.map { it.copy(transicao = " ") }),
             roteiro.copy(riscos = emptyList()),
-            roteiro.copy(idsCusto = emptyList()),
+            roteiro.copy(idsCusto = emptyList())
         )) {
             assertThrows(IllegalArgumentException::class.java) { gerarNarrativa(estado, ruim, FormatoNarrativa.SLIDES) }
         }

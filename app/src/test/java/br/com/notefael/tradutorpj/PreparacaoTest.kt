@@ -11,8 +11,7 @@ class PreparacaoTest {
         .put("fonte", "Banco Central, série 4390 10/12/2026").put("indices", "Selic referência 10/12/2026")
         .put("formula", "credito").put("calculo", "parcela").put("comentarioInterno", "segredo interno")
 
-    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Consórcio") =
-        Ficha(id = "f1", grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 2, dados = o.toString(), aprovada = aprovada)
+    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Consórcio") = Ficha(id = "f1", grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 2, dados = o.toString(), aprovada = aprovada)
 
     private fun explorados() = listOf(36, 48, 60).map { Explorado("$it meses", JSONObject().put("prazo", it).toString()) }
 

@@ -51,7 +51,7 @@ fun PainelVideoExport(
     cenario: Int?,
     selecionados: Set<CapituloVideo>,
     aoAlterarSelecionados: (Set<CapituloVideo>) -> Unit,
-    aoTrocarFormato: (String) -> Unit,
+    aoTrocarFormato: (String) -> Unit
 ) {
     if (!ficha.aprovada) return
 
@@ -72,17 +72,17 @@ fun PainelVideoExport(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = "Capítulos do vídeo",
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.SemiBold
         )
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             disponiveis.forEach { cap ->
                 val ativo = cap in selecionados
@@ -96,7 +96,7 @@ fun PainelVideoExport(
                         }
                     },
                     label = { Text(cap.rotulo) },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 )
             }
         }
@@ -107,13 +107,13 @@ fun PainelVideoExport(
             Text(
                 text = "${r.cenas.size} cenas (inclui aviso obrigatório no fim) · ~${segundos}s · ~$mb",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }.onFailure { falha ->
             Text(
                 text = falha.message ?: "Selecione ao menos um capítulo válido.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.error
             )
         }
 
@@ -121,7 +121,7 @@ fun PainelVideoExport(
             val atual = progresso
             LinearProgressIndicator(
                 progress = { atual?.fracao ?: 0f },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
                 text = when {
@@ -129,7 +129,7 @@ fun PainelVideoExport(
                     atual != null -> "${atual.percentual}% · Cena ${atual.cenaAtual} de ${atual.totalCenas}: ${atual.tituloCena}"
                     else -> "Preparando roteiro do vídeo..."
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(
                 enabled = !cancelando,
@@ -138,7 +138,7 @@ fun PainelVideoExport(
                     sinalCancelamento?.set(true)
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Text(if (cancelando) "Cancelando..." else "Cancelar exportação")
             }
@@ -147,23 +147,23 @@ fun PainelVideoExport(
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                     ),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Não foi possível gerar o vídeo",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = motivo,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { aoTrocarFormato("PDF") }) {
@@ -207,7 +207,7 @@ fun PainelVideoExport(
                                                         if (emAndamento && !flagCancelado.get()) progresso = p
                                                     }
                                                 }
-                                            },
+                                            }
                                         )
                                     }.getOrElse { e ->
                                         if (e is CancellationException) throw e
@@ -225,7 +225,7 @@ fun PainelVideoExport(
                                         totalCenas = resultado.roteiro.cenas.size,
                                         tituloCena = resultado.roteiro.cenas.lastOrNull()?.titulo.orEmpty(),
                                         quadroAtual = resultado.roteiro.totalQuadros,
-                                        totalQuadros = resultado.roteiro.totalQuadros,
+                                        totalQuadros = resultado.roteiro.totalQuadros
                                     )
                                     runCatching { abrirFolhaCompartilhamento(ctx, resultado.arquivo, MIME_VIDEO_MP4) }
                                         .onFailure { erro = "Vídeo pronto, mas não foi possível abrir o compartilhamento." }
@@ -263,7 +263,7 @@ fun PainelVideoExport(
                           const t=id=>el(id).textContent;
                           const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
                           return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
-                        })()""",
+                        })()"""
                     ) { raw ->
                         if (flagCancelado.get()) {
                             emAndamento = false
@@ -283,7 +283,7 @@ fun PainelVideoExport(
                                 dados.getString(2),
                                 dados.getString(3),
                                 dados.getString(4),
-                                dados.getString(5),
+                                dados.getString(5)
                             )
                         }.getOrElse { e ->
                             emAndamento = false

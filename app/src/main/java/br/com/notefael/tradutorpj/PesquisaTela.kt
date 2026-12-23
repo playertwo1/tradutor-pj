@@ -4,12 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,9 +47,17 @@ private enum class Janela { NENHUMA, PESQUISA, AUDITORIA }
 fun AcessoPesquisaAuditoria(ficha: Ficha, repositorio: RepositorioRevisoes, cofre: Cofre, aoCriarRascunho: (Ficha) -> Unit) {
     val coordenador = remember(repositorio, cofre) { CoordenadorPesquisa.nesteAparelho(repositorio, cofre) }
     var janela by remember { mutableStateOf(Janela.NENHUMA) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { janela = Janela.PESQUISA }) { Text("Pesquisar fontes") }
-        TextButton(onClick = { janela = Janela.AUDITORIA }) { Text("Segunda opinião e auditoria") }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TextButton(onClick = { janela = Janela.PESQUISA }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Pesquisar fontes")
+        }
+        TextButton(onClick = { janela = Janela.AUDITORIA }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Segunda opinião e auditoria")
+        }
     }
     when (janela) {
         Janela.NENHUMA -> Unit
@@ -66,7 +75,7 @@ fun AcessoPesquisaAuditoria(ficha: Ficha, repositorio: RepositorioRevisoes, cofr
 private fun TelaCheia(titulo: String, onFechar: () -> Unit, conteudo: @Composable () -> Unit) {
     Dialog(
         onDismissRequest = onFechar,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -76,9 +85,9 @@ private fun TelaCheia(titulo: String, onFechar: () -> Unit, conteudo: @Composabl
                     title = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     actions = {
                         TextButton(onClick = onFechar) { Text("Fechar") }
-                    },
+                    }
                 )
-            },
+            }
         ) { innerPadding ->
             Column(
                 Modifier
@@ -88,7 +97,7 @@ private fun TelaCheia(titulo: String, onFechar: () -> Unit, conteudo: @Composabl
                     .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 conteudo()
             }
@@ -103,7 +112,7 @@ fun TituloSecao(texto: String) {
         texto,
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Bold
     )
 }
 
@@ -145,6 +154,7 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
     var ocupado by remember { mutableStateOf(false) }
     var taxa by remember { mutableStateOf("") }
     var atualizacao by remember { mutableStateOf<Reabertura?>(null) }
+
     /** Id do rascunho já entregue: o mesmo rascunho não é criado duas vezes. */
     var criadoId by remember { mutableStateOf<String?>(null) }
 
@@ -191,7 +201,7 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
         r.questoes.forEach { Text("• ${it.questao.texto}") }
         Text(
             "Só fontes oficiais: ${simNao(r.restricoes.soOficiais)} · Sem projeções: ${simNao(r.restricoes.semProjecoes)} · " +
-                "Período: ${r.restricoes.periodo?.let { "${it.inicio.year} a ${it.fim.year}" } ?: "não informado"}",
+                "Período: ${r.restricoes.periodo?.let { "${it.inicio.year} a ${it.fim.year}" } ?: "não informado"}"
         )
         val separacao = separarHistoricoEProjecoes(r.questoes)
         TituloSecao("Histórico encontrado (fontes oficiais)")
@@ -205,8 +215,11 @@ fun PesquisaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho
         r.questoes.forEach { q ->
             if (q.questao.normativa) {
                 Text(
-                    "Vigência: " + if (q.vigenciaConfirmada) "confirmada por fonte oficial."
-                    else "não confirmada. Não afirmar que a norma está em vigor.",
+                    "Vigência: " + if (q.vigenciaConfirmada) {
+                        "confirmada por fonte oficial."
+                    } else {
+                        "não confirmada. Não afirmar que a norma está em vigor."
+                    }
                 )
             }
             q.avisos.forEach { Text("Aviso: $it") }

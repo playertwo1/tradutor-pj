@@ -11,13 +11,27 @@ class IntegracaoTest {
 
     private fun gerarCom(respostas: List<String>, opcoes: Opcoes = Opcoes(), envios: MutableList<String> = mutableListOf()): String {
         var i = 0
-        return solicitar("Explique o consórcio", "Consórcio", "teste", Ia { texto, _ -> envios += texto; respostas[minOf(i++, respostas.lastIndex)] }, opcoes) { indices }
+        return solicitar(
+            "Explique o consórcio",
+            "Consórcio",
+            "teste",
+            Ia { texto, _ ->
+                envios += texto
+                respostas[minOf(i++, respostas.lastIndex)]
+            },
+            opcoes
+        ) { indices }
     }
 
     private fun visual(formula: String, margem: Int = 30) = JSONObject()
         .put("dadosIniciais", JSONObject().put("margem", margem))
-        .put("controles", JSONArray().put(JSONObject().put("id", "producao").put("tipo", "numero").put("unidade", "un")
-            .put("minimo", 0).put("maximo", 500).put("valorInicial", 0)))
+        .put(
+            "controles",
+            JSONArray().put(
+                JSONObject().put("id", "producao").put("tipo", "numero").put("unidade", "un")
+                    .put("minimo", 0).put("maximo", 500).put("valorInicial", 0)
+            )
+        )
         .put("resultados", JSONArray().put(JSONObject().put("id", "retorno").put("unidade", "reais").put("formula", formula)))
         .put("fontes", JSONArray().put(JSONObject().put("orgao", "BCB").put("referencia", "SGS fictícia").put("data", "2026-12-12")))
 
@@ -76,8 +90,16 @@ class IntegracaoTest {
         val outro = exemplo.replace("\"lance\":20", "\"lance\":30")
         val novo = exemplo.replace("\"Exemplo\"", "\"Mais simples\"")
         var i = 0
-        val dados = solicitar(historico.contextoDoAjuste(origem, ajuste), "Consórcio", "teste",
-            Ia { texto, _ -> envios += texto; if (i++ == 0) outro else novo }, opcoes) { indices }
+        val dados = solicitar(
+            historico.contextoDoAjuste(origem, ajuste),
+            "Consórcio",
+            "teste",
+            Ia { texto, _ ->
+                envios += texto
+                if (i++ == 0) outro else novo
+            },
+            opcoes
+        ) { indices }
         assertTrue(envios[0].contains("Não altere:"))
         assertFalse(envios[0].contains("236000/120"))
         assertTrue(envios[1].contains("CALCULO em valor"))

@@ -22,8 +22,7 @@ private val REGEX_URL_EXTERNA = Regex("""(?i)(?:https?://|(?<!:)//|@import\b|jav
 // para o selo offline em data:image/svg+xml não ser tomado por URL externa.
 private val NAMESPACE_SVG = Regex("""http(?:%3A|:)//www\.w3\.org/2000/svg(?=%27|%22|['"\s>])""", RegexOption.IGNORE_CASE)
 
-internal fun temUrlExterna(texto: String): Boolean =
-    REGEX_URL_EXTERNA.containsMatchIn(texto.replace(NAMESPACE_SVG, ""))
+internal fun temUrlExterna(texto: String): Boolean = REGEX_URL_EXTERNA.containsMatchIn(texto.replace(NAMESPACE_SVG, ""))
 private val REGEX_ACAO_FORA_DOCUMENTO = Regex(
     """\b(?:location|fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|cookie|eval|localStorage|sessionStorage|indexedDB)\b""" +
         """|\.\s*(?:href|action|formAction|submit)\b|\.\s*open\s*\(|(?<![\w$.])open\s*\(|\bimport\s*\(|\bFunction\s*\(""" +
@@ -37,7 +36,7 @@ enum class FormatoApresentacao(
     val rotulo: String,
     val fatia: String,
     val arquivoCodigo: String,
-    val arquivoProva: String,
+    val arquivoProva: String
 ) {
     INFOGRAFICO_VERTICAL("Infográfico vertical", "M38", "Narrativa.kt", "NarrativaTest.kt"),
     SLIDES_INTERATIVOS("Slides interativos", "M38", "Narrativa.kt", "NarrativaTest.kt"),
@@ -48,14 +47,14 @@ enum class FormatoApresentacao(
     LINHA_DO_TEMPO("Linha do tempo", "M40", "LinhaDoTempo.kt", "LinhaDoTempoTest.kt"),
     ESTUDO_DE_CASO("Estudo de caso", "M41", "EstudoCaso.kt", "EstudoCasoTest.kt"),
     MINIAPLICATIVO("Miniaplicativo", "M41", "EstudoCaso.kt", "EstudoCasoTest.kt"),
-    RELATORIO_EXECUTIVO("Relatório executivo", "M38", "Narrativa.kt", "NarrativaTest.kt"),
+    RELATORIO_EXECUTIVO("Relatório executivo", "M38", "Narrativa.kt", "NarrativaTest.kt")
 }
 
 data class HipoteseCaso(
     val id: String,
     val descricao: String,
     val controleId: String,
-    val referencia: String,
+    val referencia: String
 ) {
     init {
         require(ID_CASO.matches(id)) { "ID de hipótese inválido: $id" }
@@ -70,7 +69,7 @@ data class ControleCaso(
     val rotulo: String,
     val dica: String,
     val passo: Double = 1.0,
-    val opcoesSelecao: List<String> = emptyList(),
+    val opcoesSelecao: List<String> = emptyList()
 ) {
     init {
         require(rotulo.isNotBlank()) { "Rótulo do controle obrigatório" }
@@ -85,7 +84,7 @@ data class ControleCaso(
 data class ResultadoCaso(
     val resultado: Resultado,
     val rotulo: String,
-    val formatoNumero: String = "moeda",
+    val formatoNumero: String = "moeda"
 ) {
     init {
         require(rotulo.isNotBlank()) { "Rótulo do resultado obrigatório" }
@@ -105,7 +104,7 @@ data class RegraConsequencia(
     val desfechoSeVerdadeiro: String,
     val desfechoSeFalso: String,
     val impactoPositivo: String,
-    val impactoNegativo: String,
+    val impactoNegativo: String
 ) {
     init {
         require(ID_CASO.matches(id)) { "ID de consequência inválido: $id" }
@@ -122,7 +121,7 @@ data class RecursoLocalCaso(
     val id: String,
     val mime: String,
     val conteudoDataUri: String,
-    val descricaoAcessivel: String,
+    val descricaoAcessivel: String
 ) {
     init {
         require(id.matches(Regex("[A-Za-z][A-Za-z0-9._-]{0,63}"))) { "ID de recurso local inválido: $id" }
@@ -139,7 +138,7 @@ data class ConsequenciaAvaliada(
     val favoravel: Boolean?,
     val desfecho: String,
     val impacto: String,
-    val valorReferencia: Double?,
+    val valorReferencia: Double?
 )
 
 data class ResumoCaso(
@@ -152,18 +151,18 @@ data class ResumoCaso(
     val memoria: List<String>,
     val riscos: List<String>,
     val fontes: List<FonteDado>,
-    val aviso: String,
+    val aviso: String
 )
 
 data class AchadoRevisaoCaso(
     val categoria: String,
     val gravidade: String,
-    val mensagem: String,
+    val mensagem: String
 )
 
 data class RelatorioRevisaoCaso(
     val aprovado: Boolean,
-    val achados: List<AchadoRevisaoCaso>,
+    val achados: List<AchadoRevisaoCaso>
 )
 
 data class ModeloEstudoCaso(
@@ -183,7 +182,7 @@ data class ModeloEstudoCaso(
     val recursos: List<RecursoLocalCaso> = emptyList(),
     val aviso: String = ExemploCnc.AVISO,
     val versaoPrompt: Int = VERSAO_PROMPT_INEDITO,
-    val versaoModelo: Int = VERSAO_MODELO_INEDITO,
+    val versaoModelo: Int = VERSAO_MODELO_INEDITO
 ) {
     init {
         require(ID_CASO.matches(id)) { "ID do estudo de caso inválido: $id" }
@@ -218,17 +217,15 @@ class EstudoCaso private constructor(
     val modelo: ModeloEstudoCaso,
     val valores: Map<String, Double>,
     val aprovada: Boolean = false,
-    val historicoTransformacoes: List<String> = emptyList(),
+    val historicoTransformacoes: List<String> = emptyList()
 ) {
     companion object {
-        fun criar(modelo: ModeloEstudoCaso): EstudoCaso =
-            EstudoCaso(modelo, modelo.controles.associate { it.controle.id to it.controle.inicial }, aprovada = false)
+        fun criar(modelo: ModeloEstudoCaso): EstudoCaso = EstudoCaso(modelo, modelo.controles.associate { it.controle.id to it.controle.inicial }, aprovada = false)
     }
 
-    private fun montarPainel(): Painel =
-        Painel(modelo.controles.map { it.controle }, modelo.constantes, modelo.resultados.map { it.resultado }).also { p ->
-            for ((k, v) in valores) p.definir(k, v)
-        }
+    private fun montarPainel(): Painel = Painel(modelo.controles.map { it.controle }, modelo.constantes, modelo.resultados.map { it.resultado }).also { p ->
+        for ((k, v) in valores) p.definir(k, v)
+    }
 
     fun definir(idControle: String, valor: Double): EstudoCaso {
         val painel = montarPainel()
@@ -238,8 +235,7 @@ class EstudoCaso private constructor(
         return EstudoCaso(modelo, novos, aprovada = false, historicoTransformacoes = historicoTransformacoes)
     }
 
-    fun restaurar(): EstudoCaso =
-        EstudoCaso(modelo, modelo.controles.associate { it.controle.id to it.controle.inicial }, aprovada = false, historicoTransformacoes = historicoTransformacoes)
+    fun restaurar(): EstudoCaso = EstudoCaso(modelo, modelo.controles.associate { it.controle.id to it.controle.inicial }, aprovada = false, historicoTransformacoes = historicoTransformacoes)
 
     fun leitura(): LeituraPainel = montarPainel().leitura()
 
@@ -261,7 +257,7 @@ class EstudoCaso private constructor(
                     favoravel = null,
                     desfecho = "${regra.titulo}: cálculo indefinido com os parâmetros atuais.",
                     impacto = "Ajuste os controles para obter um valor finito.",
-                    valorReferencia = null,
+                    valorReferencia = null
                 )
                 aval > 0.0 -> ConsequenciaAvaliada(
                     id = regra.id,
@@ -269,7 +265,7 @@ class EstudoCaso private constructor(
                     favoravel = true,
                     desfecho = regra.desfechoSeVerdadeiro,
                     impacto = regra.impactoPositivo,
-                    valorReferencia = valorRef,
+                    valorReferencia = valorRef
                 )
                 else -> ConsequenciaAvaliada(
                     id = regra.id,
@@ -277,7 +273,7 @@ class EstudoCaso private constructor(
                     favoravel = false,
                     desfecho = regra.desfechoSeFalso,
                     impacto = regra.impactoNegativo,
-                    valorReferencia = valorRef,
+                    valorReferencia = valorRef
                 )
             }
         }
@@ -304,7 +300,7 @@ class EstudoCaso private constructor(
             memoria = memoria,
             riscos = modelo.riscos,
             fontes = modelo.fontes,
-            aviso = modelo.aviso,
+            aviso = modelo.aviso
         )
     }
 
@@ -323,7 +319,7 @@ class EstudoCaso private constructor(
                 c.controle.id to (valores[c.controle.id]?.coerceIn(c.controle.minimo, c.controle.maximo) ?: c.controle.inicial)
             },
             aprovada = false,
-            historicoTransformacoes = historicoTransformacoes + limpo,
+            historicoTransformacoes = historicoTransformacoes + limpo
         )
         val relatorio = revisarComponenteCaso(atualizado.paraPacoteHibrido().getJSONObject("visual"))
         require(relatorio.aprovado) {
@@ -348,7 +344,7 @@ class EstudoCaso private constructor(
     fun paraPacoteHibrido(
         atendimentoId: String = modelo.id,
         revisaoOrigem: String = "rev-${historicoTransformacoes.size + 1}",
-        modo: String = "estudo-de-caso",
+        modo: String = "estudo-de-caso"
     ): JSONObject {
         val l = leitura()
         val res = resumo()
@@ -448,7 +444,7 @@ class EstudoCaso private constructor(
         grupo: String,
         versao: Int = 1,
         id: String = UUID.randomUUID().toString(),
-        data: Long = System.currentTimeMillis(),
+        data: Long = System.currentTimeMillis()
     ): Ficha = Ficha(
         id = id,
         grupo = grupo,
@@ -459,7 +455,7 @@ class EstudoCaso private constructor(
         data = data,
         prompt = modelo.versaoPrompt,
         modelo = modelo.versaoModelo,
-        aprovada = aprovada,
+        aprovada = aprovada
     )
 
     private fun gerarHtmlCaso(res: ResumoCaso): String = buildString {
@@ -526,12 +522,11 @@ class EstudoCaso private constructor(
         append("</main>")
     }
 
-    private fun gerarCssCaso(): String =
-        ".caso-container{max-width:44rem;margin:0 auto;display:grid;gap:1rem}" +
-            ".caso-selo{width:2.5rem;height:2.5rem}" +
-            ".caso-campo{display:grid;gap:0.35rem;margin-bottom:0.75rem}" +
-            ".caso-campo input,.caso-campo select,#caso-restaurar{width:100%;min-height:48px;font-size:1rem;padding:0.5rem;box-sizing:border-box}" +
-            ".consequencia{border-left:4px solid #1954a6;padding:0.5rem 0.75rem;margin-bottom:0.5rem}"
+    private fun gerarCssCaso(): String = ".caso-container{max-width:44rem;margin:0 auto;display:grid;gap:1rem}" +
+        ".caso-selo{width:2.5rem;height:2.5rem}" +
+        ".caso-campo{display:grid;gap:0.35rem;margin-bottom:0.75rem}" +
+        ".caso-campo input,.caso-campo select,#caso-restaurar{width:100%;min-height:48px;font-size:1rem;padding:0.5rem;box-sizing:border-box}" +
+        ".consequencia{border-left:4px solid #1954a6;padding:0.5rem 0.75rem;margin-bottom:0.5rem}"
 
     private fun gerarJsCaso(): String {
         val regrasJson = JSONArray()
@@ -700,8 +695,7 @@ sincronizar();
     }
 }
 
-private fun escHtml(s: String): String =
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+private fun escHtml(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 private fun formatarValorCaso(valor: Double?, formato: String, unidade: String): String {
     if (valor == null || !valor.isFinite()) return "indefinido"
@@ -723,7 +717,7 @@ private fun interpretarTransformacaoNatural(modelo: ModeloEstudoCaso, pedido: St
     // "opção booleana X" vem antes de "opção X" para o identificador não ser a palavra "booleana".
     val matchBool = Regex(
         """(?:op[cç][aã]o\s+(?:booleana|booleano)|booleano|booleana|toggle|op[cç][aã]o)\s+(?:de\s+)?([A-Za-z][A-Za-z0-9_]{1,40})""",
-        RegexOption.IGNORE_CASE,
+        RegexOption.IGNORE_CASE
     ).find(pedido)
     if (matchBool != null) {
         val idNovo = matchBool.groupValues[1]
@@ -732,18 +726,18 @@ private fun interpretarTransformacaoNatural(modelo: ModeloEstudoCaso, pedido: St
             controle = Controle(idNovo, TipoControle.BOOLEANO, "opção", 0.0, 1.0, 0.0),
             rotulo = idNovo.replace('_', ' ').replaceFirstChar { it.uppercase() },
             dica = "Ativar ou desativar conforme pedido: $pedido",
-            passo = 1.0,
+            passo = 1.0
         )
         return modelo.copy(
             controles = modelo.controles + novoControle,
-            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Avaliar efeito de $idNovo ($pedido)", idNovo, "Interação em linguagem natural"),
+            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Avaliar efeito de $idNovo ($pedido)", idNovo, "Interação em linguagem natural")
         )
     }
 
     // Caso 2: controle numérico com limites (ex.: "permitir alterar reserva de 0 a 20 % inicial 5")
     val matchNum = Regex(
         """([A-Za-z][A-Za-z0-9_]{1,40})\s+de\s+(-?\d+(?:[.,]\d+)?)\s+a\s+(-?\d+(?:[.,]\d+)?)(?:\s+([^\d\s]+))?(?:\s+inicial\s+(-?\d+(?:[.,]\d+)?))?""",
-        RegexOption.IGNORE_CASE,
+        RegexOption.IGNORE_CASE
     ).find(pedido)
     if (matchNum != null) {
         val idNovo = matchNum.groupValues[1]
@@ -756,11 +750,11 @@ private fun interpretarTransformacaoNatural(modelo: ModeloEstudoCaso, pedido: St
             controle = Controle(idNovo, TipoControle.NUMERO, unidade, min, max, inicial),
             rotulo = idNovo.replace('_', ' ').replaceFirstChar { it.uppercase() },
             dica = "Controle inédito criado por pedido: $pedido",
-            passo = if (max - min <= 20) 0.5 else 1.0,
+            passo = if (max - min <= 20) 0.5 else 1.0
         )
         return modelo.copy(
             controles = modelo.controles + novoControle,
-            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Explorar variação de $idNovo ($min a $max $unidade)", idNovo, "Interação em linguagem natural"),
+            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Explorar variação de $idNovo ($min a $max $unidade)", idNovo, "Interação em linguagem natural")
         )
     }
 
@@ -776,11 +770,11 @@ private fun interpretarTransformacaoNatural(modelo: ModeloEstudoCaso, pedido: St
             rotulo = idNovo.replace('_', ' ').replaceFirstChar { it.uppercase() },
             dica = "Escolha entre: ${opcoes.joinToString(", ")}",
             passo = 1.0,
-            opcoesSelecao = opcoes,
+            opcoesSelecao = opcoes
         )
         return modelo.copy(
             controles = modelo.controles + novoControle,
-            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Comparar opções de $idNovo (${opcoes.joinToString("/")})", idNovo, "Interação em linguagem natural"),
+            hipoteses = modelo.hipoteses + HipoteseCaso("hip_$idNovo", "Comparar opções de $idNovo (${opcoes.joinToString("/")})", idNovo, "Interação em linguagem natural")
         )
     }
 
@@ -788,7 +782,7 @@ private fun interpretarTransformacaoNatural(modelo: ModeloEstudoCaso, pedido: St
     if ("risco" in normalizado || "resumo" in normalizado || "decis" in normalizado) {
         return modelo.copy(
             decisao = "${modelo.decisao} · Ênfase solicitada: $pedido",
-            riscos = (modelo.riscos + "Ponto destacado na conversa: $pedido").distinct(),
+            riscos = (modelo.riscos + "Ponto destacado na conversa: $pedido").distinct()
         )
     }
 
@@ -870,20 +864,20 @@ object CasoSinteticoEstudo {
             hipoteses = listOf(
                 HipoteseCaso("hip_prod", "Volume mensal estável de peças produzidas internamente", "producao", "Histórico fictício da oficina"),
                 HipoteseCaso("hip_margem", "Ganho líquido por peça em relação ao preço terceirizado", "margem", "Cotação fictícia de fornecedores"),
-                HipoteseCaso("hip_prazo", "Horizonte máximo aceito para recuperação do capital", "prazo_meses", "Política interna fictícia"),
+                HipoteseCaso("hip_prazo", "Horizonte máximo aceito para recuperação do capital", "prazo_meses", "Política interna fictícia")
             ),
             controles = listOf(
                 ControleCaso(Controle("investimento", TipoControle.NUMERO, "R$", 50000.0, 500000.0, 180000.0), "Investimento no equipamento", "Valor fictício de aquisição", passo = 5000.0),
                 ControleCaso(Controle("producao", TipoControle.NUMERO, "peças/mês", 0.0, 600.0, 120.0), "Produção mensal", "Quantidade estimada de peças", passo = 10.0),
                 ControleCaso(Controle("margem", TipoControle.NUMERO, "R$/peça", 10.0, 500.0, 150.0), "Economia por peça", "Diferença entre terceirizar e produzir", passo = 5.0),
                 ControleCaso(Controle("custo_fixo", TipoControle.NUMERO, "R$/mês", 0.0, 25000.0, 6000.0), "Custo fixo adicional", "Energia, manutenção e operador", passo = 500.0),
-                ControleCaso(Controle("prazo_meses", TipoControle.NUMERO, "meses", 6.0, 60.0, 24.0), "Prazo limite de retorno", "Meses desejados para payback", passo = 1.0),
+                ControleCaso(Controle("prazo_meses", TipoControle.NUMERO, "meses", 6.0, 60.0, 24.0), "Prazo limite de retorno", "Meses desejados para payback", passo = 1.0)
             ),
             constantes = emptyMap(),
             resultados = listOf(
                 ResultadoCaso(Resultado("ganho_liquido", "R$/mês", "producao * margem - custo_fixo", "BCB / IBGE (dados fictícios de referência) · 2026-12-14"), "Ganho líquido mensal", "moeda"),
                 ResultadoCaso(Resultado("payback", "meses", "investimento / ganho_liquido", "BCB / IBGE (dados fictícios de referência) · 2026-12-14"), "Prazo de retorno (payback)", "meses"),
-                ResultadoCaso(Resultado("sobra_prazo", "R$", "ganho_liquido * prazo_meses - investimento", "BCB / IBGE (dados fictícios de referência) · 2026-12-14"), "Resultado acumulado no prazo", "moeda"),
+                ResultadoCaso(Resultado("sobra_prazo", "R$", "ganho_liquido * prazo_meses - investimento", "BCB / IBGE (dados fictícios de referência) · 2026-12-14"), "Resultado acumulado no prazo", "moeda")
             ),
             consequencias = listOf(
                 RegraConsequencia(
@@ -894,7 +888,7 @@ object CasoSinteticoEstudo {
                     desfechoSeVerdadeiro = "O equipamento se paga dentro do prazo limite e gera excedente positivo.",
                     desfechoSeFalso = "O investimento não se paga no prazo limite; terceirizar ou reduzir o desembolso é mais seguro.",
                     impactoPositivo = "Fluxo mensal positivo cobre a compra antes do limite.",
-                    impactoNegativo = "Capital fica imobilizado além do horizonte desejado.",
+                    impactoNegativo = "Capital fica imobilizado além do horizonte desejado."
                 ),
                 RegraConsequencia(
                     id = "cons_operacao",
@@ -904,12 +898,12 @@ object CasoSinteticoEstudo {
                     desfechoSeVerdadeiro = "A produção cobre o custo fixo adicional todos os meses.",
                     desfechoSeFalso = "A receita incremental não cobre o custo fixo adicional; há prejuízo mensal.",
                     impactoPositivo = "Margem operacional positiva.",
-                    impactoNegativo = "Operação aumenta a saída mensal de caixa.",
-                ),
+                    impactoNegativo = "Operação aumenta a saída mensal de caixa."
+                )
             ),
             riscos = listOf(
                 "Queda na demanda reduz a produção mensal e alonga o retorno.",
-                "Manutenção corretiva pode elevar o custo fixo acima do estimado.",
+                "Manutenção corretiva pode elevar o custo fixo acima do estimado."
             ),
             fontes = listOf(fonte),
             recursos = listOf(
@@ -917,9 +911,9 @@ object CasoSinteticoEstudo {
                     id = "selo_caso",
                     mime = "image/svg+xml",
                     conteudoDataUri = SELO_SVG_DATA_URI,
-                    descricaoAcessivel = "Selo ilustrativo do estudo de caso",
+                    descricaoAcessivel = "Selo ilustrativo do estudo de caso"
                 )
-            ),
+            )
         )
         return EstudoCaso.criar(modelo)
     }

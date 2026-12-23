@@ -28,7 +28,7 @@ fun ehRetornoOAuthApp(url: String?, redirectBase: String = REDIRECT_URI_OAUTH_AP
 
 class SessaoWebAndroid(
     private val activity: ComponentActivity,
-    private val aoConcluir: (callbackUrl: String?, mensagemErro: String?) -> Unit,
+    private val aoConcluir: (callbackUrl: String?, mensagemErro: String?) -> Unit
 ) {
     private val authTabLauncher: ActivityResultLauncher<Intent> =
         AuthTabIntent.registerActivityResultLauncher(activity) { result ->
@@ -52,14 +52,12 @@ class SessaoWebAndroid(
             !esquema.equals("https", ignoreCase = true)
     }
 
-    private fun suportaAuthTab(): Boolean =
-        authTabSuportadoOverride
-            ?: CustomTabsClient.getPackageName(activity, emptyList())
-                ?.let { CustomTabsClient.isAuthTabSupported(activity, it) }
-            ?: false
+    private fun suportaAuthTab(): Boolean = authTabSuportadoOverride
+        ?: CustomTabsClient.getPackageName(activity, emptyList())
+            ?.let { CustomTabsClient.isAuthTabSupported(activity, it) }
+        ?: false
 
-    internal fun usaAuthTabPara(redirectUrl: String): Boolean =
-        esquemaCustomizado(redirectUrl) && suportaAuthTab()
+    internal fun usaAuthTabPara(redirectUrl: String): Boolean = esquemaCustomizado(redirectUrl) && suportaAuthTab()
 
     fun abrir(signInUrl: String, redirectUrl: String) {
         try {
@@ -134,13 +132,13 @@ object OAuthDoProcesso {
         fabricaSessaoWeb = sessaoWeb.fabrica,
         servicoOAuth = ServicoOAuthHttp(
             clientId = CLIENTE_OAUTH_CODEX,
-            tokenEndpoint = ENDPOINT_TOKEN_OPENAI,
+            tokenEndpoint = ENDPOINT_TOKEN_OPENAI
         ),
         authorizationEndpoint = ENDPOINT_AUTORIZACAO_OPENAI,
         redirectUrl = REDIRECT_URI_OAUTH_APP,
         escopoAplicacao = escopo,
         escopos = ESCOPOS_OAUTH_CODEX,
-        parametrosExtras = mapOf("codex_cli_simplified_flow" to "true"),
+        parametrosExtras = mapOf("codex_cli_simplified_flow" to "true")
     )
 
     fun vincular(activity: ComponentActivity) {

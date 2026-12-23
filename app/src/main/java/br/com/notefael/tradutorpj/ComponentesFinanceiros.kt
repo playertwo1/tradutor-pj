@@ -33,7 +33,7 @@ object Expressao {
         "abs" to "valor absoluto",
         "sqrt" to "raiz quadrada",
         "pow" to "potência: pow(base, expoente)",
-        "pmt" to "prestação Price: pmt(valor, taxaMensalEmPercentual, prazoEmMesesInteiroMaiorQueZero)",
+        "pmt" to "prestação Price: pmt(valor, taxaMensalEmPercentual, prazoEmMesesInteiroMaiorQueZero)"
     )
 
     const val TAMANHO_MAXIMO = 300
@@ -212,7 +212,7 @@ data class Controle(
     val unidade: String,
     val minimo: Double,
     val maximo: Double,
-    val inicial: Double,
+    val inicial: Double
 ) {
     init {
         require(IDENTIFICADOR_COMPONENTE.matches(id)) { "Identificador de controle inválido" }
@@ -245,7 +245,7 @@ data class Resultado(val id: String, val unidade: String, val formula: String, v
 class Painel(
     controles: List<Controle>,
     constantes: Map<String, Double>,
-    private val resultados: List<Resultado>,
+    private val resultados: List<Resultado>
 ) {
     private val porId: Map<String, Controle>
     private val constantes: Map<String, Double>
@@ -290,7 +290,7 @@ class Painel(
         memoria = resultados.associate { r ->
             val v = calculados[r.id]?.let { String.format(java.util.Locale.ROOT, "%.2f", it) } ?: "indefinido"
             r.id to "${r.formula} = $v ${r.unidade}. Fonte: ${r.fonte}"
-        },
+        }
     )
 
     private fun recalcular() {
@@ -328,7 +328,7 @@ data class LeituraPainel(
     val controles: Map<String, Double>,
     val valores: Map<String, Double?>,
     val indefinidos: Set<String>,
-    val memoria: Map<String, String>,
+    val memoria: Map<String, String>
 )
 
 /** Fonte de dado oficial ou de exemplo, enviada com a data e a referência. */

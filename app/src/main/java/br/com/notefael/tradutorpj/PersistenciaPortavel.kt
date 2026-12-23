@@ -14,6 +14,7 @@ import java.io.OutputStream
  */
 
 const val LIMITE_PACOTE_BYTES = 5_000_000
+
 /** Folga de espaço exigida além do dobro do pacote antes de começar a exportação. */
 const val MARGEM_ESPACO_BYTES = 1_048_576L
 const val MENSAGEM_ESPACO_FALHA = "Espaço insuficiente ou falha de escrita. O arquivo escolhido pode estar incompleto: apague-o e exporte de novo. O acervo do app não foi alterado."
@@ -32,8 +33,7 @@ fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String {
 }
 
 /** Mede o que o app ocupa, por categoria. Não apaga nada. */
-fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco =
-    medirEspaco(listagemDoApp(contexto), bib.dao.todas())
+fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas())
 
 sealed class ResultadoExportacao {
     data class Exportada(val pacote: PacotePortavel) : ResultadoExportacao()
@@ -49,19 +49,17 @@ sealed class PreparoExportacao {
 const val MENSAGEM_TEMPORARIO_DESCONHECIDO =
     "O app ainda não consegue confirmar quais fichas vieram de conversa temporária, então não exporta"
 
-private fun recusaTemporarioDesconhecido(): Result<PacotePortavel> =
-    Result.failure(IllegalArgumentException(MENSAGEM_TEMPORARIO_DESCONHECIDO))
+private fun recusaTemporarioDesconhecido(): Result<PacotePortavel> = Result.failure(IllegalArgumentException(MENSAGEM_TEMPORARIO_DESCONHECIDO))
 
 /**
  * Lê os grupos marcados como conversa temporária em [repositorio].
  * Devolve `null` se o arquivo de vínculos estiver ilegível ou inválido, preservando a recusa segura na exportação.
  */
-fun gruposTemporariosPersistidos(repositorio: RepositorioMateriais): Set<String>? =
-    try {
-        repositorio.gruposTemporarios()
-    } catch (_: Exception) {
-        null
-    }
+fun gruposTemporariosPersistidos(repositorio: RepositorioMateriais): Set<String>? = try {
+    repositorio.gruposTemporarios()
+} catch (_: Exception) {
+    null
+}
 
 /**
  * Monta o pacote a partir do acervo local. Não grava nada e não altera o acervo.
@@ -70,14 +68,18 @@ fun gruposTemporariosPersistidos(repositorio: RepositorioMateriais): Set<String>
  * favoritos e coleções. `null` quer dizer que a origem temporária não pôde ser confirmada (não informada ou vínculos
  * ilegíveis) e recusa a exportação como falha segura. Fichas aprovadas fora do conjunto continuam saindo normalmente.
  */
-fun montarPacote(bib: Biblioteca, gruposTemporarios: Set<String>?): Result<PacotePortavel> =
-    if (gruposTemporarios == null) recusaTemporarioDesconhecido()
-    else runCatching { exportarPortavel(bib.acervoLocal(), gruposTemporarios) }
+fun montarPacote(bib: Biblioteca, gruposTemporarios: Set<String>?): Result<PacotePortavel> = if (gruposTemporarios == null) {
+    recusaTemporarioDesconhecido()
+} else {
+    runCatching { exportarPortavel(bib.acervoLocal(), gruposTemporarios) }
+}
 
 /** Mesma regra de [montarPacote], sobre um acervo já lido (sem Room). */
-fun montarPacoteDoAcervo(local: AcervoLocal, gruposTemporarios: Set<String>?): Result<PacotePortavel> =
-    if (gruposTemporarios == null) recusaTemporarioDesconhecido()
-    else runCatching { exportarPortavel(local, gruposTemporarios) }
+fun montarPacoteDoAcervo(local: AcervoLocal, gruposTemporarios: Set<String>?): Result<PacotePortavel> = if (gruposTemporarios == null) {
+    recusaTemporarioDesconhecido()
+} else {
+    runCatching { exportarPortavel(local, gruposTemporarios) }
+}
 
 private fun validarPacoteAntesDeAbrirDestino(pacote: PacotePortavel, espacoLivre: Long): String? {
     val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
@@ -100,7 +102,7 @@ private fun validarPacoteAntesDeAbrirDestino(pacote: PacotePortavel, espacoLivre
 fun prepararExportacaoDoAcervo(
     local: AcervoLocal,
     gruposTemporarios: Set<String>?,
-    espacoLivre: Long,
+    espacoLivre: Long
 ): PreparoExportacao {
     val pacote = montarPacoteDoAcervo(local, gruposTemporarios)
         .getOrElse { return PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
@@ -113,11 +115,11 @@ fun prepararExportacaoBiblioteca(
     contexto: Context,
     bib: Biblioteca,
     repositorio: RepositorioMateriais = repositorioDeMateriais(contexto),
-    espacoLivre: Long = contexto.filesDir.usableSpace,
+    espacoLivre: Long = contexto.filesDir.usableSpace
 ): PreparoExportacao = prepararExportacaoDoAcervo(
     local = bib.acervoLocal(),
     gruposTemporarios = gruposTemporariosPersistidos(repositorio),
-    espacoLivre = espacoLivre,
+    espacoLivre = espacoLivre
 )
 
 /**
@@ -129,7 +131,7 @@ fun gravarPacoteSeguro(
     pacote: PacotePortavel,
     espacoLivre: Long,
     abrirSaida: () -> OutputStream?,
-    reler: () -> String?,
+    reler: () -> String?
 ): ResultadoExportacao {
     validarPacoteAntesDeAbrirDestino(pacote, espacoLivre)?.let { return ResultadoExportacao.Falhou(it) }
     val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
@@ -141,8 +143,11 @@ fun gravarPacoteSeguro(
         return ResultadoExportacao.Falhou(MENSAGEM_ESPACO_FALHA)
     }
     val lido = runCatching { reler() }.getOrNull()
-    return if (lido == pacote.texto) ResultadoExportacao.Exportada(pacote)
-    else ResultadoExportacao.Falhou("O arquivo gravado não confere com o pacote. Exporte de novo em outro local.")
+    return if (lido == pacote.texto) {
+        ResultadoExportacao.Exportada(pacote)
+    } else {
+        ResultadoExportacao.Falhou("O arquivo gravado não confere com o pacote. Exporte de novo em outro local.")
+    }
 }
 
 /**
@@ -153,7 +158,7 @@ fun exportarBibliotecaPara(
     contexto: Context,
     bib: Biblioteca,
     uri: Uri,
-    gruposTemporarios: Set<String>? = gruposTemporariosPersistidos(repositorioDeMateriais(contexto)),
+    gruposTemporarios: Set<String>? = gruposTemporariosPersistidos(repositorioDeMateriais(contexto))
 ): ResultadoExportacao {
     val pacote = montarPacote(bib, gruposTemporarios).getOrElse { return ResultadoExportacao.Falhou(mensagemFalhaExportacao(it)) }
     val resolver = contexto.contentResolver
@@ -161,7 +166,7 @@ fun exportarBibliotecaPara(
         pacote,
         espacoLivre = contexto.filesDir.usableSpace,
         abrirSaida = { resolver.openOutputStream(uri, "wt") },
-        reler = { resolver.openInputStream(uri)?.use { lerPacote(it) } },
+        reler = { resolver.openInputStream(uri)?.use { lerPacote(it) } }
     )
 }
 
@@ -177,6 +182,5 @@ fun restaurarNaBiblioteca(
     bib: Biblioteca,
     previa: PreviaRestauracao,
     confirmado: Boolean,
-    substituirConflitos: Boolean,
-): ResultadoRestauracao =
-    restaurarPortavel(previa, bib.destinoDeRestauracao(), confirmado = confirmado, substituirConflitos = substituirConflitos)
+    substituirConflitos: Boolean
+): ResultadoRestauracao = restaurarPortavel(previa, bib.destinoDeRestauracao(), confirmado = confirmado, substituirConflitos = substituirConflitos)

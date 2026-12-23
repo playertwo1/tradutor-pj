@@ -30,9 +30,10 @@ class MateriaisAtendimentoTest {
                 super.close()
             }
         }
-        override fun abrir(caminho: String): InputStream =
-            ByteArrayInputStream(arquivos[caminho] ?: throw IOException("Arquivo ausente"))
-        override fun apagar(caminho: String) { arquivos.remove(caminho) }
+        override fun abrir(caminho: String): InputStream = ByteArrayInputStream(arquivos[caminho] ?: throw IOException("Arquivo ausente"))
+        override fun apagar(caminho: String) {
+            arquivos.remove(caminho)
+        }
     }
 
     private class FonteFalsa(
@@ -45,11 +46,9 @@ class MateriaisAtendimentoTest {
         override fun abrir(): InputStream = ByteArrayInputStream(bytes)
     }
 
-    private fun atendimento(id: String, memoria: MemoriaAnexos = MemoriaAnexos()) =
-        AnexosAtendimento(id, memoria, extrator = ExtratorDeMateriais())
+    private fun atendimento(id: String, memoria: MemoriaAnexos = MemoriaAnexos()) = AnexosAtendimento(id, memoria, extrator = ExtratorDeMateriais())
 
-    private fun texto(nome: String, conteudo: String) =
-        FonteFalsa(nome, "text/plain", conteudo.toByteArray(Charsets.UTF_8))
+    private fun texto(nome: String, conteudo: String) = FonteFalsa(nome, "text/plain", conteudo.toByteArray(Charsets.UTF_8))
 
     @Test
     fun arquivosHomonimosEmDoisAtendimentosFicamSeparados() {
@@ -91,7 +90,9 @@ class MateriaisAtendimentoTest {
     fun trechoDaBaseEntraNaPreviaSemOsDemaisTrechos() {
         val sessao = SessaoConhecimento("atend-a")
         val aceito = BaseConhecimento().cadastrar(
-            sessao, MaterialNovo("Tabela", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"), id = "m1"
+            sessao,
+            MaterialNovo("Tabela", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"),
+            id = "m1"
         ) as ResultadoCadastro.Aceito
         val trechos = aceito.base.consultar(sessao, "taxa").trechos
         val previa = previaDoPedido(emptyList(), emptyMap(), aceito.base, sessao, mapOf("m1" to trechos))
@@ -114,7 +115,10 @@ class MateriaisAtendimentoTest {
     fun arquivoRecusadoPelaLeituraLocalNaoEntregaTextoParcial() {
         val falhou = runCatching {
             ExtratorDeMateriais().extrair(
-                TipoAnexo.PLANILHA, ByteArrayInputStream("não é um pacote".toByteArray()), 1000, Cancelamento()
+                TipoAnexo.PLANILHA,
+                ByteArrayInputStream("não é um pacote".toByteArray()),
+                1000,
+                Cancelamento()
             )
         }.isFailure
         assertTrue(falhou)
@@ -219,8 +223,7 @@ class MateriaisAtendimentoTest {
     private fun repositorio() = RepositorioMateriais(File(tmp.root, "materiais"))
 
     /** Abre o atendimento como o app faz: lê o disco e aplica o que estava salvo. */
-    private fun abrir(repo: RepositorioMateriais, id: String): MateriaisAtendimentoEstado =
-        MateriaisAtendimentoEstado(repo, id).also { it.aplicar(it.carregarDoDisco()) }
+    private fun abrir(repo: RepositorioMateriais, id: String): MateriaisAtendimentoEstado = MateriaisAtendimentoEstado(repo, id).also { it.aplicar(it.carregarDoDisco()) }
 
     /** Escolhe os arquivos e lê cada um, como a tela faz. Devolve os ids na ordem. */
     private fun ler(estado: MateriaisAtendimentoEstado, vararg fontes: FonteAnexo): List<String> {
@@ -239,7 +242,9 @@ class MateriaisAtendimentoTest {
         val anexoId = ler(estado, texto("proposta.txt", "Padaria Exemplo\nprazo 12 meses\ntaxa 1%")).single()
         val sessao = SessaoConhecimento(id)
         val cadastro = BaseConhecimento().cadastrar(
-            sessao, MaterialNovo("Guia", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"), id = "m1"
+            sessao,
+            MaterialNovo("Guia", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"),
+            id = "m1"
         ) as ResultadoCadastro.Aceito
         estado.alterarBase(cadastro.base)
         estado.alternarLinha(anexoId, 2)
@@ -452,7 +457,9 @@ class MateriaisAtendimentoTest {
         val estado = abrir(repositorio(), id)
         estado.alterarSessao(SessaoConhecimento(id, temporaria = true))
         val cadastro = BaseConhecimento().cadastrar(
-            estado.sessao, MaterialNovo("Guia", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"), id = "t1"
+            estado.sessao,
+            MaterialNovo("Guia", "Taxas", "Documento fictício", "Taxa 1%\nPrazo 36"),
+            id = "t1"
         ) as ResultadoCadastro.Aceito
         estado.alterarBase(cadastro.base)
         estado.alternarTrecho(estado.base.consultar(estado.sessao, "taxa").trechos.first())

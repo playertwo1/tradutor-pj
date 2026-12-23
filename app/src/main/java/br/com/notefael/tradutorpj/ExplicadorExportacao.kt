@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:standard:filename")
+
 package br.com.notefael.tradutorpj
 
 import org.json.JSONObject
@@ -23,7 +25,7 @@ internal data class ExplicadorExtraido(
     val barras: List<Barra>,
     val formula: String,
     val calculo: String,
-    val indices: String,
+    val indices: String
 )
 
 private fun rotuloPrincipalDoProduto(produto: String): String = when (produto) {
@@ -45,7 +47,7 @@ internal fun extrairExplicador(
     cenario: Int?,
     cenarioPadrao: String,
     incluirTaxaVazia: Boolean,
-    erroValorPrazo: String,
+    erroValorPrazo: String
 ): ExplicadorExtraido {
     val o = JSONObject(fichaParaCliente(f, cenario).dados)
     fun t(k: String) = o.optString(k).trim()
@@ -67,7 +69,9 @@ internal fun extrairExplicador(
     // Mesma conta do leitor: nos quatro produtos o destaque é calculado; nos demais vem do registro.
     val calculado = if (base) {
         resultadoEsperado(f.produto, valor, prazo, o.optDouble("taxa", 0.0), o.optDouble("reserva", 0.0))
-    } else null
+    } else {
+        null
+    }
     val valorPrincipal = calculado ?: o.optDouble(if (o.has("resultado")) "resultado" else "valor", valor)
     val rotuloPrincipal = rotuloPrincipalDoProduto(f.produto)
     val rotuloTaxa = rotuloTaxaDoProduto(f.produto, base)
@@ -98,6 +102,6 @@ internal fun extrairExplicador(
         barras = barrasDoGrafico(o),
         formula = t("formula"),
         calculo = t("calculo"),
-        indices = t("indices"),
+        indices = t("indices")
     )
 }

@@ -32,13 +32,16 @@ object ExemploCnc {
         val prazoMeses: Int,
         val produtividadePecasMes: Double,
         val lucroPorPeca: Double,
-        val custoOperacionalMes: Double,
+        val custoOperacionalMes: Double
     ) {
         init {
             require(entradaPercentual.isFinite() && entradaPercentual in 0.0..100.0) { "Entrada fora de 0 a 100" }
             require(taxaMensalPercentual.isFinite() && taxaMensalPercentual in 0.0..20.0) { "Taxa fora de 0 a 20" }
-            if (entradaPercentual == 100.0) require(prazoMeses == 0) { "Sem financiamento, o prazo é zero" }
-            else require(prazoMeses in 1..HORIZONTE_MESES) { "Com financiamento, o prazo vai de 1 a 120" }
+            if (entradaPercentual == 100.0) {
+                require(prazoMeses == 0) { "Sem financiamento, o prazo é zero" }
+            } else {
+                require(prazoMeses in 1..HORIZONTE_MESES) { "Com financiamento, o prazo vai de 1 a 120" }
+            }
             require(produtividadePecasMes.isFinite() && produtividadePecasMes in 0.0..100_000.0) { "Produtividade inválida" }
             require(lucroPorPeca.isFinite() && lucroPorPeca in 0.0..100_000.0) { "Lucro por peça inválido" }
             require(custoOperacionalMes.isFinite() && custoOperacionalMes in 0.0..10_000_000.0) { "Custo operacional inválido" }
@@ -59,14 +62,14 @@ object ExemploCnc {
         val prazoRetornoMeses: Int?,
         val fluxoAcumulado: List<Double>,
         val jurosTotais: Double,
-        val totalPago: Double,
+        val totalPago: Double
     )
 
     /** Três cenários de referência. O terceiro tem fluxo líquido negativo durante as parcelas e não recupera o aporte. */
     val CENARIOS: List<CenarioCnc> = listOf(
         CenarioCnc("À vista", EntradaCnc(100.0, 0.0, 0, 300.0, 60.0, 4_000.0)),
         CenarioCnc("Financiado em 60 meses, entrada de 20%", EntradaCnc(20.0, 1.45, 60, 300.0, 60.0, 4_000.0)),
-        CenarioCnc("Financiado com produtividade baixa", EntradaCnc(20.0, 1.45, 60, 100.0, 60.0, 4_000.0)),
+        CenarioCnc("Financiado com produtividade baixa", EntradaCnc(20.0, 1.45, 60, 100.0, 60.0, 4_000.0))
     )
 
     fun calcular(cenario: CenarioCnc): ResultadoCnc {
@@ -96,7 +99,7 @@ object ExemploCnc {
             prazoRetornoMeses = retorno,
             fluxoAcumulado = serie,
             jurosTotais = if (e.prazoMeses > 0) totalParcelas - financiado else 0.0,
-            totalPago = aporte + totalParcelas,
+            totalPago = aporte + totalParcelas
         )
     }
 
@@ -111,8 +114,7 @@ object ExemploCnc {
 
     private fun num(d: Double): String = if (d == floor(d) && kotlin.math.abs(d) < 1e15) d.toLong().toString() else d.toString()
 
-    private fun campo(i: Int, chave: String, rotulo: String, valor: Double, min: String, max: String, passo: String): String =
-        "<label>$rotulo<input id=\"c$i-$chave\" type=\"number\" inputmode=\"decimal\" min=\"$min\" max=\"$max\" step=\"$passo\" value=\"${num(valor)}\"></label>"
+    private fun campo(i: Int, chave: String, rotulo: String, valor: Double, min: String, max: String, passo: String): String = "<label>$rotulo<input id=\"c$i-$chave\" type=\"number\" inputmode=\"decimal\" min=\"$min\" max=\"$max\" step=\"$passo\" value=\"${num(valor)}\"></label>"
 
     private fun cartao(i: Int, c: CenarioCnc): String {
         val e = c.entrada
@@ -125,8 +127,14 @@ object ExemploCnc {
             append(campo(i, "margem", "Lucro por peça (R$)", e.lucroPorPeca, "0", "100000", "1"))
             append(campo(i, "custo", "Custo operacional (R$ por mês)", e.custoOperacionalMes, "0", "10000000", "100"))
             append("</div><dl aria-live=\"polite\">")
-            for ((chave, rotulo) in listOf("aporte" to "Aporte próprio (define o retorno)", "parcela" to "Parcela mensal", "lucro" to "Lucro adicional por mês",
-                "fluxo" to "Fluxo líquido com parcela", "livre" to "Fluxo líquido após as parcelas", "juros" to "Juros totais do financiamento")) {
+            for ((chave, rotulo) in listOf(
+                "aporte" to "Aporte próprio (define o retorno)",
+                "parcela" to "Parcela mensal",
+                "lucro" to "Lucro adicional por mês",
+                "fluxo" to "Fluxo líquido com parcela",
+                "livre" to "Fluxo líquido após as parcelas",
+                "juros" to "Juros totais do financiamento"
+            )) {
                 append("<dt>$rotulo</dt><dd id=\"c$i-$chave\"></dd>")
             }
             append("</dl><p class=\"retorno\" id=\"c$i-retorno\"></p></section>")

@@ -8,12 +8,17 @@ import org.junit.Test
 /** M58.3 · Instantes fictícios; nenhuma medição de aparelho. */
 class DesempenhoTest {
     @Test fun separaProvedorRenderizacaoCapturaEControle() {
-        val d = medirDuracoes(mapOf(
-            PROVEDOR_INICIO to 1_000L, PROVEDOR_FIM to 31_000L,
-            RENDER_INICIO to 31_100L, RENDER_FIM to 31_500L,
-            CONTROLE_UTILIZAVEL to 31_900L,
-            CAPTURA_INICIO to 40_000L, CAPTURA_FIM to 40_250L,
-        ))
+        val d = medirDuracoes(
+            mapOf(
+                PROVEDOR_INICIO to 1_000L,
+                PROVEDOR_FIM to 31_000L,
+                RENDER_INICIO to 31_100L,
+                RENDER_FIM to 31_500L,
+                CONTROLE_UTILIZAVEL to 31_900L,
+                CAPTURA_INICIO to 40_000L,
+                CAPTURA_FIM to 40_250L
+            )
+        )
         assertEquals(DuracoesDesempenho(30_000, 400, 250, 800), d)
     }
 

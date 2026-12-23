@@ -23,7 +23,7 @@ data class Conteudo(
     val texto: String,
     val premissas: List<String>,
     val valores: Map<String, Double>,
-    val cenarios: List<Cenario>,
+    val cenarios: List<Cenario>
 ) {
     init {
         require(texto.isNotBlank() && texto.length <= 20_000) { "Texto inválido" }
@@ -38,7 +38,7 @@ data class Revisao(
     val atendimentoId: String,
     val numero: Int,
     val origemId: String?,
-    val conteudo: Conteudo,
+    val conteudo: Conteudo
 )
 
 /** Pedido pontual de ajuste. Cada tipo define o que deve permanecer constante. */
@@ -94,7 +94,7 @@ class RepositorioMemoria : RepositorioRevisoes {
 class Historico(
     private val repositorio: RepositorioRevisoes,
     val atendimentoId: String,
-    private val novoId: () -> String = { UUID.randomUUID().toString() },
+    private val novoId: () -> String = { UUID.randomUUID().toString() }
 ) {
     init {
         require(atendimentoId.isNotBlank()) { "Atendimento inválido" }

@@ -51,7 +51,7 @@ enum class FasePortabilidade(val textoStatus: String?) {
  */
 class ControlePortabilidade(
     private val guarda: GuardaReentrada = GuardaReentrada(),
-    private val aoMudarFase: (FasePortabilidade) -> Unit = {},
+    private val aoMudarFase: (FasePortabilidade) -> Unit = {}
 ) {
     var fase: FasePortabilidade = FasePortabilidade.OCIOSA
         private set
@@ -117,7 +117,7 @@ fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
     val linhas = mutableListOf(
         "Novos: ${a.novos.size} · Em conflito: ${a.conflitos.size} · Já existentes: ${a.duplicadas}",
         "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}",
-        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada (D7).",
+        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada (D7)."
     )
     if (a.conflitos.isNotEmpty()) {
         linhas += "Conflitos ficam como estão, a menos que você marque substituir. Nada é apagado sem essa escolha."
@@ -135,9 +135,10 @@ fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
 }
 
 fun mensagemExportacao(r: ResultadoExportacao): String = when (r) {
-    is ResultadoExportacao.Exportada -> "Biblioteca exportada: ${r.pacote.fichas} explicador(es) aprovado(s), " +
-        "${r.pacote.colecoes} coleção(ões), ${r.pacote.favoritos} favorito(s)." +
-        (if (r.pacote.recusadas > 0) " ${r.pacote.recusadas} ficaram de fora por não passarem na conferência." else "")
+    is ResultadoExportacao.Exportada ->
+        "Biblioteca exportada: ${r.pacote.fichas} explicador(es) aprovado(s), " +
+            "${r.pacote.colecoes} coleção(ões), ${r.pacote.favoritos} favorito(s)." +
+            (if (r.pacote.recusadas > 0) " ${r.pacote.recusadas} ficaram de fora por não passarem na conferência." else "")
     is ResultadoExportacao.Falhou -> r.motivo
 }
 
@@ -166,7 +167,7 @@ fun PortabilidadeTela(
     onExportar: () -> Unit,
     onImportar: () -> Unit,
     onConfirmar: (substituirConflitos: Boolean) -> Unit,
-    onCancelar: () -> Unit,
+    onCancelar: () -> Unit
 ) {
     var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
     var medicaoFalhou by remember { mutableStateOf(false) }
@@ -180,7 +181,7 @@ fun PortabilidadeTela(
     val controlesHabilitados = !fase.ocupada
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Armazenamento", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Armazenamento")
         val m = medicao
         when {
             m != null -> {
@@ -188,7 +189,7 @@ fun PortabilidadeTela(
                 linhasDeEspaco(m).forEach { l ->
                     Text(
                         "${l.rotulo} · ${l.arquivos} arquivo(s) · ${formatarBytes(l.bytes)} · " +
-                            (if (l.recriavel) "recriável" else "não recriável"),
+                            (if (l.recriavel) "recriável" else "não recriável")
                     )
                     Text(l.explicacao, style = MaterialTheme.typography.bodySmall)
                 }
@@ -198,13 +199,13 @@ fun PortabilidadeTela(
             else -> Text("Medindo o espaço usado…")
         }
 
-        Text("Exportar e importar", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Exportar e importar")
         Text(
             "O pacote leva só explicadores aprovados, coleções e favoritos. Credenciais, anexos, temporários e conversas temporárias ficam de fora.",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall
         )
-        Botao("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
-        Botao("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
+        BotaoSecundario("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
+        BotaoSecundario("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
 
         val textoFase = fase.textoStatus
         if (textoFase != null) {
@@ -216,7 +217,7 @@ fun PortabilidadeTela(
 
         if (previa != null) {
             val resumo = resumoDaPrevia(previa)
-            Text(resumo.titulo, style = MaterialTheme.typography.titleMedium)
+            TituloSecao(resumo.titulo)
             resumo.linhas.forEach { Text(it) }
             if (resumo.podeConfirmar && resumo.conflitos > 0) {
                 Row(
@@ -227,21 +228,21 @@ fun PortabilidadeTela(
                             value = substituir,
                             enabled = controlesHabilitados,
                             role = Role.Checkbox,
-                            onValueChange = { substituir = it },
+                            onValueChange = { substituir = it }
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Checkbox(
                         checked = substituir,
                         onCheckedChange = null,
-                        enabled = controlesHabilitados,
+                        enabled = controlesHabilitados
                     )
                     Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
                 }
             }
             if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
-            Botao("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
+            BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
         }
     }
 }

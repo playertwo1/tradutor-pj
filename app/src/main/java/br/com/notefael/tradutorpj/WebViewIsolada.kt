@@ -22,15 +22,13 @@ const val WEBVIEW_LOAD_TIMEOUT_MS = 10_000L
 const val WEBVIEW_SCRIPT_TIMEOUT_MS = 2_000L
 const val WEBVIEW_SNAPSHOT_INTERVAL_MS = 1_000L
 
-fun webViewDocumentoCabe(html: String): Boolean =
-    html.toByteArray(StandardCharsets.UTF_8).size <= WEBVIEW_MAX_DOCUMENT_BYTES
+fun webViewDocumentoCabe(html: String): Boolean = html.toByteArray(StandardCharsets.UTF_8).size <= WEBVIEW_MAX_DOCUMENT_BYTES
 
 /** O leitor é offline e autocontido: nenhum pedido de navegação ou recurso é necessário. */
 fun webViewPermiteUrl(url: String): Boolean = false
 
 /** Após falha do leitor, só um rascunho recebe o último snapshot validado. Um aprovado mantém exatamente os dados que já tinha. */
-fun webViewDadosAposFalha(aprovada: Boolean, dadosDaFicha: String, ultimoEstavel: String): String =
-    if (aprovada) dadosDaFicha else ultimoEstavel
+fun webViewDadosAposFalha(aprovada: Boolean, dadosDaFicha: String, ultimoEstavel: String): String = if (aprovada) dadosDaFicha else ultimoEstavel
 
 /** JSON.stringify no JavaScript omite decimais terminados em zero; compare valores, não texto. */
 fun webViewJsonEquivalente(primeiro: String, segundo: String): Boolean = runCatching {
@@ -41,14 +39,16 @@ private fun valoresJsonEquivalentes(primeiro: Any?, segundo: Any?): Boolean = wh
     primeiro is Number && segundo is Number -> primeiro.toDouble() == segundo.toDouble()
     primeiro is JSONObject && segundo is JSONObject -> {
         val chaves = primeiro.keys().asSequence().toSet()
-        chaves == segundo.keys().asSequence().toSet() && chaves.all {
-            valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
-        }
+        chaves == segundo.keys().asSequence().toSet() &&
+            chaves.all {
+                valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
+            }
     }
     primeiro is JSONArray && segundo is JSONArray ->
-        primeiro.length() == segundo.length() && (0 until primeiro.length()).all {
-            valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
-        }
+        primeiro.length() == segundo.length() &&
+            (0 until primeiro.length()).all {
+                valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
+            }
     else -> primeiro == segundo
 }
 
@@ -105,15 +105,12 @@ class WebViewIsolada(context: Context) : WebView(context) {
         webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message) = false
-            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
-                callback.invoke(origin, false, false)
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) = callback.invoke(origin, false, false)
         }
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                !webViewPermiteUrl(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !webViewPermiteUrl(request.url.toString())
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (carregada || (url != "about:blank" && !url.startsWith("data:text/html", ignoreCase = true))) falhar("Navegação externa bloqueada.")

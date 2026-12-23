@@ -17,15 +17,20 @@ class EnvioMaterialTest {
 
     private val transporte = TransporteFalso()
 
-    private fun item(vararg trechos: String, id: String = "a1") =
-        ItemEnvio(id, "atendimento-1", TipoAnexo.TEXTO, trechos.toList())
+    private fun item(vararg trechos: String, id: String = "a1") = ItemEnvio(id, "atendimento-1", TipoAnexo.TEXTO, trechos.toList())
 
     private fun anexo(nome: String, texto: String, tipo: TipoAnexo = TipoAnexo.TEXTO) = Anexo(
-        "x1", "atendimento-1", nome, null, tipo, OrigemAnexo.ARQUIVOS, 10, EstadoAnexo.PreviaPronta(texto)
+        "x1",
+        "atendimento-1",
+        nome,
+        null,
+        tipo,
+        OrigemAnexo.ARQUIVOS,
+        10,
+        EstadoAnexo.PreviaPronta(texto)
     )
 
-    private fun causas(vararg itens: ItemEnvio) =
-        previaDeEnvio(itens.toList()).impedimentos.map { it.causa }
+    private fun causas(vararg itens: ItemEnvio) = previaDeEnvio(itens.toList()).impedimentos.map { it.causa }
 
     private fun naoEnvia(itens: List<ItemEnvio>) {
         assertThrows(IllegalArgumentException::class.java) { enviarMaterial(itens, "gemini", transporte) }
@@ -37,7 +42,9 @@ class EnvioMaterialTest {
         val itens = listOf(
             itemDeAnexo(origem, setOf(4, 2), mapOf(MetadadoEnvio.DATA_DE_REFERENCIA to "10/12/2026")),
             ItemEnvio(
-                "t1", null, TipoAnexo.PDF,
+                "t1",
+                null,
+                TipoAnexo.PDF,
                 tabelas = listOf(TabelaEnvio(listOf("Parcela", "Valor"), listOf(listOf("1", "R$ 1.500,00"), listOf("2", "R$ 1.480,00"))))
             )
         )
@@ -69,7 +76,14 @@ class EnvioMaterialTest {
 
     @Test fun materialDaBaseSegueSemEtapaDeAutorizacao() {
         val material = Material(
-            "m1", "atendimento-1", "Tabela fictícia", "Coleção", "Origem", "Tarifa de R$ 10,00", null, false
+            "m1",
+            "atendimento-1",
+            "Tabela fictícia",
+            "Coleção",
+            "Origem",
+            "Tarifa de R$ 10,00",
+            null,
+            false
         )
         val trechos = BaseConhecimento(porAtendimento = mapOf("atendimento-1" to listOf(material)))
             .consultar(SessaoConhecimento("atendimento-1"), "tarifa").trechos
