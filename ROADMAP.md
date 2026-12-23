@@ -18,7 +18,7 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 8. **Texto e conversa com cara de gente (23/12/2026).** M64 a M67 com código e testes locais; M68 exige IA real e o autor.
 9. **Link público (23/12/2026).** M33.1 lê páginas públicas reais no emulador e guarda o texto como material; página montada por JavaScript não é lida e o app avisa ([M33](docs/reviews/M33.md)).
 10. **Número trocado pela IA (23/12/2026).** Na primeira geração o app não comparava valor, prazo e taxa devolvidos com os confirmados pelo gerente. Agora pede correção e, se persistir, bloqueia ([M17](docs/reviews/M17.md)).
-11. **Índices do Banco Central (23/12/2026).** O SGS passou a responder 304 sem corpo para Selic e TR, e a Selic vem com data futura. O app busca os últimos dias até hoje ([M16](docs/reviews/M16.md)).
+11. **Índices do Banco Central (23/12/2026).** O SGS às vezes responde 304 sem corpo para Selic e TR, e a Selic vem com data futura. O app busca os últimos dias até hoje ([M16](docs/reviews/M16.md)).
 12. **Fontes e documentos (23/12/2026).** Origem dos números no HTML e no PDF, histórico do período na pesquisa e comparação de documentos com testes de tela ([M26](docs/reviews/M26.md), [M25](docs/reviews/M25.md), [M33](docs/reviews/M33.md)).
 
 ## Entregas e fichas
