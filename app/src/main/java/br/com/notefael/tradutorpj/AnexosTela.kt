@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +128,7 @@ fun AnexosTela(
         "PDF, foto, texto, planilha ou Word. Cada arquivo fica só neste atendimento, volta ao reabrir e nada vai para a base geral.",
         style = MaterialTheme.typography.bodyMedium
     )
-    Botao("Escolher arquivos") { seletor.launch(TIPOS_SELECIONAVEIS) }
+    BotaoSecundario("Escolher arquivos") { seletor.launch(TIPOS_SELECIONAVEIS) }
     val visiveis = itens.filter { it.estado != EstadoAnexo.Removido }
     if (visiveis.isEmpty()) Text("Nenhum arquivo neste atendimento.", style = MaterialTheme.typography.bodyMedium)
     visiveis.forEach { anexo ->
@@ -198,12 +199,12 @@ private fun CartaoAnexo(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            if (estado == EstadoAnexo.Recebido) Botao("Ler arquivo") { aoLer(anexo.id) }
+            if (estado == EstadoAnexo.Recebido) BotaoSecundario("Ler arquivo") { aoLer(anexo.id) }
             if (estado == EstadoAnexo.Recebido || estado == EstadoAnexo.Processando) {
                 TextButton(onClick = { aoCancelar(anexo.id) }) { Text("Cancelar leitura") }
             }
             if (estado is EstadoAnexo.Falha && estado.motivo.podeRepetir) {
-                Botao("Tentar de novo") { aoRepetir(anexo.id) }
+                BotaoSecundario("Tentar de novo") { aoRepetir(anexo.id) }
             }
             if (estado is EstadoAnexo.PreviaPronta) {
                 PreviaAnexo(
@@ -388,25 +389,31 @@ private fun PreviaAnexo(
     }
 
     val linhas = texto.lines()
+    var linhasAbertas by rememberSaveable(anexo.id) { mutableStateOf(false) }
     Text(
         "Linhas escolhidas: ${escolhidas.size} de ${linhas.size}. Só elas entram no pedido, ao tocar em Incluir no pedido.",
         style = MaterialTheme.typography.bodySmall
     )
-    linhas.take(LINHAS_NA_TELA).forEachIndexed { indice, linha ->
-        val numero = indice + 1
-        Surface(
-            onClick = { if (!bloqueadoOcr) aoAlternarLinha(anexo.id, numero) },
-            enabled = !bloqueadoOcr,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = numero in escolhidas, onCheckedChange = null, enabled = !bloqueadoOcr)
-                Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
+    BotaoTerciario(if (linhasAbertas) "Ocultar linhas" else "Selecionar linhas (${linhas.size})") {
+        linhasAbertas = !linhasAbertas
+    }
+    if (linhasAbertas) {
+        linhas.take(LINHAS_NA_TELA).forEachIndexed { indice, linha ->
+            val numero = indice + 1
+            Surface(
+                onClick = { if (!bloqueadoOcr) aoAlternarLinha(anexo.id, numero) },
+                enabled = !bloqueadoOcr,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = numero in escolhidas, onCheckedChange = null, enabled = !bloqueadoOcr)
+                    Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
-    }
-    if (linhas.size > LINHAS_NA_TELA) {
-        Text("Mostrando as primeiras $LINHAS_NA_TELA de ${linhas.size} linhas.", style = MaterialTheme.typography.bodySmall)
+        if (linhas.size > LINHAS_NA_TELA) {
+            Text("Mostrando as primeiras $LINHAS_NA_TELA de ${linhas.size} linhas.", style = MaterialTheme.typography.bodySmall)
+        }
     }
     TextButton(onClick = { aoGuardar(anexo) }, enabled = !bloqueadoOcr) {
         Text("Guardar na base deste atendimento")

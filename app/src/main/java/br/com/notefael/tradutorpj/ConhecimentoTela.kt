@@ -13,16 +13,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 
 /**
- * Base de conhecimento do atendimento (M35): cadastro manual, pesquisa com origem e validade,
- * escolha de trechos para o pedido (quem inclui é o botão "Incluir no pedido" de MateriaisAtendimento),
- * conversa temporária e memória controlável. A base é gravada no aparelho por RepositorioMateriais.
- * Memória geral não é oferecida: ver pendência em docs/reviews/M35.md.
+ * Base de conhecimento do atendimento (M35): pesquisa e navegação em primeiro plano, cadastro manual e
+ * inclusão de memória sob demanda, escolha de trechos para o pedido (quem inclui é o botão "Incluir no pedido"
+ * de MateriaisAtendimento), conversa temporária e memória controlável. A base é gravada no aparelho por
+ * RepositorioMateriais. Memória geral não é oferecida: ver pendência em docs/reviews/M35.md.
  */
 @Composable
 fun ConhecimentoTela(
@@ -47,6 +48,8 @@ fun ConhecimentoTela(
     var editando by remember { mutableStateOf<String?>(null) }
     var textoEditado by remember { mutableStateOf("") }
     var avisoMemoria by remember { mutableStateOf<String?>(null) }
+    var cadastroAberto by rememberSaveable { mutableStateOf(false) }
+    var novaMemoriaAberta by rememberSaveable { mutableStateOf(false) }
 
     Text("Base de conhecimento", style = MaterialTheme.typography.titleMedium)
     Text(base.persistencia(sessao).descricao, style = MaterialTheme.typography.bodyMedium)
@@ -61,62 +64,9 @@ fun ConhecimentoTela(
         label = { Text("Memória ligada") }
     )
     if (sessao.temporaria) {
-        Botao("Encerrar conversa temporária e descartar o que ela cadastrou") {
+        BotaoSecundario("Encerrar conversa temporária e descartar o que ela cadastrou") {
             aoAlterarBase(base.encerrar(sessao))
             aoAlterarSessao(SessaoConhecimento(sessao.atendimentoId, false))
-        }
-    }
-
-    Text("Cadastrar material", style = MaterialTheme.typography.titleSmall)
-    Campo("Título", titulo) { titulo = it }
-    Campo("Coleção", colecao) { colecao = it }
-    Campo("Origem (órgão, documento, data)", origem) { origem = it }
-    Campo("Texto do material", texto, true) { texto = it }
-    Campo("Validade dd/mm/aaaa (opcional)", validade) { validade = it }
-    FilterChip(
-        selected = indiceGlobal,
-        onClick = { indiceGlobal = !indiceGlobal },
-        enabled = !sessao.temporaria,
-        label = { Text("Índice global (vale para todos os atendimentos)") }
-    )
-    FilterChip(
-        selected = referencia,
-        onClick = { referencia = !referencia },
-        label = { Text("Somente referência") }
-    )
-    Botao("Cadastrar material") {
-        if (validadeInvalida(validade)) {
-            aviso = "Validade em formato inválido. Use dd/mm/aaaa."
-        } else {
-            val novo = MaterialNovo(titulo, colecao, origem, texto, validadeDigitada(validade), referencia)
-            when (val r = base.cadastrar(sessao, novo, indiceGlobal)) {
-                is ResultadoCadastro.Aceito -> {
-                    aoAlterarBase(r.base)
-                    titulo = ""
-                    colecao = ""
-                    origem = ""
-                    texto = ""
-                    validade = ""
-                    aviso = "Material cadastrado: ${r.material.titulo}."
-                }
-                is ResultadoCadastro.Recusado -> aviso = r.causa.mensagem
-            }
-        }
-    }
-    aviso?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-
-    Text("Materiais que esta conversa enxerga", style = MaterialTheme.typography.titleSmall)
-    val materiais = base.materiais(sessao)
-    if (materiais.isEmpty()) Text("Nenhum material cadastrado.", style = MaterialTheme.typography.bodyMedium)
-    materiais.forEach { m ->
-        val onde = if (m.atendimentoId == null) "global" else "deste atendimento"
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(m.titulo, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "${m.estado(LocalDate.now()).rotulo} · $onde · ${m.colecao} · ${m.origem}",
-                style = MaterialTheme.typography.bodySmall
-            )
-            TextButton(onClick = { aoRemoverFonte(m.id) }) { Text("Remover acesso a esta fonte") }
         }
     }
 
@@ -145,6 +95,64 @@ fun ConhecimentoTela(
             consulta.memoriasUsadas.forEach { Text("• ${it.texto}", style = MaterialTheme.typography.bodySmall) }
         }
     }
+
+    Text("Materiais que esta conversa enxerga", style = MaterialTheme.typography.titleSmall)
+    val materiais = base.materiais(sessao)
+    if (materiais.isEmpty()) Text("Nenhum material cadastrado.", style = MaterialTheme.typography.bodyMedium)
+    materiais.forEach { m ->
+        val onde = if (m.atendimentoId == null) "global" else "deste atendimento"
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(m.titulo, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${m.estado(LocalDate.now()).rotulo} · $onde · ${m.colecao} · ${m.origem}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(onClick = { aoRemoverFonte(m.id) }) { Text("Remover acesso a esta fonte") }
+        }
+    }
+
+    BotaoTerciario(if (cadastroAberto) "Fechar cadastro de material" else "Novo material manual") {
+        cadastroAberto = !cadastroAberto
+    }
+    if (cadastroAberto) {
+        Text("Cadastrar material", style = MaterialTheme.typography.titleSmall)
+        Campo("Título", titulo) { titulo = it }
+        Campo("Coleção", colecao) { colecao = it }
+        Campo("Origem (órgão, documento, data)", origem) { origem = it }
+        Campo("Texto do material", texto, true) { texto = it }
+        Campo("Validade dd/mm/aaaa (opcional)", validade) { validade = it }
+        FilterChip(
+            selected = indiceGlobal,
+            onClick = { indiceGlobal = !indiceGlobal },
+            enabled = !sessao.temporaria,
+            label = { Text("Índice global (vale para todos os atendimentos)") }
+        )
+        FilterChip(
+            selected = referencia,
+            onClick = { referencia = !referencia },
+            label = { Text("Somente referência") }
+        )
+        BotaoSecundario("Cadastrar material") {
+            if (validadeInvalida(validade)) {
+                aviso = "Validade em formato inválido. Use dd/mm/aaaa."
+            } else {
+                val novo = MaterialNovo(titulo, colecao, origem, texto, validadeDigitada(validade), referencia)
+                when (val r = base.cadastrar(sessao, novo, indiceGlobal)) {
+                    is ResultadoCadastro.Aceito -> {
+                        aoAlterarBase(r.base)
+                        titulo = ""
+                        colecao = ""
+                        origem = ""
+                        texto = ""
+                        validade = ""
+                        aviso = "Material cadastrado: ${r.material.titulo}."
+                    }
+                    is ResultadoCadastro.Recusado -> aviso = r.causa.mensagem
+                }
+            }
+        }
+    }
+    aviso?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
     Text("Memória", style = MaterialTheme.typography.titleSmall)
     val memorias = base.memorias(sessao)
@@ -179,15 +187,20 @@ fun ConhecimentoTela(
             }
         }
     }
-    Campo("Nova memória deste atendimento", novaMemoria, true) { novaMemoria = it }
-    Botao("Guardar memória") {
-        when (val r = base.memorizar(sessao, novaMemoria)) {
-            is ResultadoMemoria.Gravada -> {
-                aoAlterarBase(r.base)
-                novaMemoria = ""
-                avisoMemoria = "Memória guardada."
+    BotaoTerciario(if (novaMemoriaAberta) "Fechar nova memória" else "Adicionar memória") {
+        novaMemoriaAberta = !novaMemoriaAberta
+    }
+    if (novaMemoriaAberta) {
+        Campo("Nova memória deste atendimento", novaMemoria, true) { novaMemoria = it }
+        BotaoSecundario("Guardar memória") {
+            when (val r = base.memorizar(sessao, novaMemoria)) {
+                is ResultadoMemoria.Gravada -> {
+                    aoAlterarBase(r.base)
+                    novaMemoria = ""
+                    avisoMemoria = "Memória guardada."
+                }
+                is ResultadoMemoria.Recusada -> avisoMemoria = r.causa.mensagem
             }
-            is ResultadoMemoria.Recusada -> avisoMemoria = r.causa.mensagem
         }
     }
     avisoMemoria?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }

@@ -88,6 +88,9 @@ class ConhecimentoTelaTest {
     private fun sumiu(texto: String) = tela.onAllNodesWithText(texto).assertCountEquals(0)
 
     private fun cadastrar(texto: String, validade: String = "") {
+        if (tela.onAllNodesWithText("Novo material manual").fetchSemanticsNodes().isNotEmpty()) {
+            tocar("Novo material manual")
+        }
         escrever("Título", "Guia fictício")
         escrever("Coleção", "Consórcio")
         escrever("Origem (órgão, documento, data)", "Manual fictício")
@@ -96,8 +99,26 @@ class ConhecimentoTelaTest {
         tocar("Cadastrar material")
     }
 
+    private fun abrirNovaMemoria() {
+        if (tela.onAllNodesWithText("Adicionar memória").fetchSemanticsNodes().isNotEmpty()) {
+            tocar("Adicionar memória")
+        }
+    }
+
     private val frase = "O lance embutido reduz o crédito."
     private val nada = "Nada encontrado neste atendimento nem na base geral."
+
+    @Test fun formulariosComecamRecolhidosEPesquisaFicaPrimeiro() {
+        val e = novoEstado()
+        abrir(e)
+        ver("Pesquisar")
+        sumiu("Título")
+        sumiu("Nova memória deste atendimento")
+        tocar("Novo material manual")
+        ver("Título")
+        tocar("Adicionar memória")
+        ver("Nova memória deste atendimento")
+    }
 
     @Test fun cadastraPesquisaERemoveOAcesso() {
         val e = novoEstado()
@@ -121,6 +142,7 @@ class ConhecimentoTelaTest {
         abrir(e)
         tocar("Conversa temporária")
         cadastrar(frase)
+        abrirNovaMemoria()
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
         ver(RecusaMemoria.TEMPORARIA.mensagem)
@@ -161,6 +183,7 @@ class ConhecimentoTelaTest {
         val e = novoEstado()
         abrir(e)
         cadastrar(frase)
+        abrirNovaMemoria()
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
         escrever("Assunto", "lance")
