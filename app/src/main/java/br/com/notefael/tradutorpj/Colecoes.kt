@@ -58,9 +58,38 @@ data class Recente(val ficha: Ficha, val acao: AcaoContinuidade)
 /** Rótulo de busca: produto e cliente. Nunca um trecho dos dados. */
 data class SugestaoGeral(val grupo: String, val rotulo: String)
 
+enum class ErroNomeColecao(val mensagem: String) {
+    VAZIO("Informe um nome para a coleção."),
+    MUITO_LONGO("O nome deve ter no máximo 80 caracteres."),
+    CARACTERE_PROIBIDO("Evite os caracteres <, >, \", \\ ou quebras de linha."),
+    DUPLICADO("Já existe uma coleção com esse nome."),
+    SEM_ALTERACAO("Digite um nome diferente do atual.")
+}
+
 private fun semAcento(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(REGEX_ACENTOS, "").lowercase()
 
 private fun nomeValido(nome: String) = nome.isNotBlank() && nome.length <= 80 && nome.none { it in "<>\"\\\n" }
+
+/** Valida nome de coleção (criação ou renomeação) de forma pura e offline. */
+fun validarNomeColecao(
+    estado: EstadoColecoes,
+    nome: String,
+    ignorarId: String? = null
+): ErroNomeColecao? {
+    val nomeLimpo = nome.trim()
+    if (nomeLimpo.isEmpty()) return ErroNomeColecao.VAZIO
+    if (nomeLimpo.length > 80) return ErroNomeColecao.MUITO_LONGO
+    if (nomeLimpo.any { it in "<>\"\\\n" }) return ErroNomeColecao.CARACTERE_PROIBIDO
+    if (ignorarId != null) {
+        val atual = estado.colecoes.find { it.id == ignorarId }
+        if (atual != null && atual.nome == nomeLimpo) return ErroNomeColecao.SEM_ALTERACAO
+    }
+    val chave = semAcento(nomeLimpo)
+    if (estado.colecoes.any { it.id != ignorarId && semAcento(it.nome) == chave }) {
+        return ErroNomeColecao.DUPLICADO
+    }
+    return null
+}
 
 private fun lerDia(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_FILTRO) }.getOrNull()
 
@@ -76,17 +105,16 @@ fun criarColecao(
     id: String = UUID.randomUUID().toString()
 ): EstadoColecoes {
     val nomeLimpo = nome.trim()
-    if (!nomeValido(nomeLimpo) || id.isBlank()) return estado
-    if (estado.colecoes.any { it.id == id || semAcento(it.nome) == semAcento(nomeLimpo) }) return estado
+    if (id.isBlank() || estado.colecoes.any { it.id == id }) return estado
+    if (validarNomeColecao(estado, nomeLimpo) != null) return estado
     return estado.copy(colecoes = estado.colecoes + Colecao(id, nomeLimpo, emptySet()))
 }
 
 /** Só muda o nome. Os ids de grupo permanecem; nenhum arquivo entra aqui. */
 fun renomearColecao(estado: EstadoColecoes, id: String, nome: String): EstadoColecoes {
-    val atual = estado.colecoes.find { it.id == id } ?: return estado
+    if (estado.colecoes.none { it.id == id }) return estado
     val nomeLimpo = nome.trim()
-    if (!nomeValido(nomeLimpo) || atual.nome == nomeLimpo) return estado
-    if (estado.colecoes.any { it.id != id && semAcento(it.nome) == semAcento(nomeLimpo) }) return estado
+    if (validarNomeColecao(estado, nomeLimpo, ignorarId = id) != null) return estado
     return estado.copy(colecoes = estado.colecoes.map { if (it.id == id) it.copy(nome = nomeLimpo) else it })
 }
 

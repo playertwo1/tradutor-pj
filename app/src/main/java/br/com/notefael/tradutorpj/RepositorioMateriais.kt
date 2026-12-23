@@ -29,7 +29,9 @@ data class DadosAtendimento(
     val incluidos: List<TrechoIncluido>,
     /** Conversa temporária tocou este atendimento. Fica gravada; o conteúdo temporário nunca fica. */
     val origemTemporaria: Boolean,
-    val copiasSoltas: Int = 0
+    val copiasSoltas: Int = 0,
+    /** Conferência do OCR por anexo. Sem ela, um valor duvidoso voltaria liberado ao reabrir. */
+    val revisoesOcr: Map<String, RevisaoOcrAnexo> = emptyMap()
 )
 
 /**
@@ -202,9 +204,11 @@ class RepositorioMateriais(private val raiz: File) {
         return try {
             val doc = JSONObject(texto)
             require(doc.getInt("versao") == 1 && doc.getString("atendimentoId") == atendimentoId) { "Atendimento divergente" }
+            val anexos = doc.getJSONArray("anexos")
             vazio.copy(
                 origemTemporaria = doc.optBoolean("origemTemporaria", false),
-                anexos = lerAnexos(atendimentoId, doc.getJSONArray("anexos")),
+                anexos = lerAnexos(atendimentoId, anexos),
+                revisoesOcr = lerRevisoesOcr(anexos),
                 linhas = lerLinhas(doc.getJSONObject("linhas")),
                 trechos = lerTrechos(doc.getJSONObject("trechos")),
                 incluidos = lerIncluidos(doc.getJSONArray("incluidos"))
@@ -257,6 +261,7 @@ class RepositorioMateriais(private val raiz: File) {
                     .put("caminho", a.caminho ?: JSONObject.NULL)
                     .put("hash", a.hash ?: JSONObject.NULL)
                     .put("texto", previa.texto ?: JSONObject.NULL)
+                    .also { o -> d.revisoesOcr[a.id]?.let { o.put("ocr", revisaoParaJson(it)) } }
             )
         }
         val linhas = JSONObject()
@@ -281,6 +286,53 @@ class RepositorioMateriais(private val raiz: File) {
             .put("trechos", trechos)
             .put("incluidos", incluidos)
             .toString()
+    }
+
+    private fun revisaoParaJson(r: RevisaoOcrAnexo): JSONObject {
+        val linhas = JSONArray()
+        r.linhas.forEach { l ->
+            val o = JSONObject().put("numero", l.numero).put("texto", l.texto).put("origem", l.origem).put("editada", l.editada)
+            l.confianca?.let { o.put("confianca", it) }
+            l.regiao?.let {
+                val lados = JSONArray(listOf(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()))
+                o.put("regiao", lados).put("pagina", it.paginaIndex ?: JSONObject.NULL)
+            }
+            linhas.put(o)
+        }
+        return JSONObject()
+            .put("linhas", linhas)
+            .put("paginas", r.paginas)
+            .put("usouOcr", r.usouOcr)
+            .put("ilegivel", r.ilegivel)
+            .put("motivo", r.motivoIlegivel ?: JSONObject.NULL)
+            .put("naoLidas", JSONArray(r.paginasNaoLidas))
+    }
+
+    /** Anexo sem "ocr" é de antes da leitura de PDF e foto, ou não passou por ela. */
+    private fun lerRevisoesOcr(a: JSONArray): Map<String, RevisaoOcrAnexo> = objetos(a).filter { it.has("ocr") }.associate { anexo ->
+        val r = anexo.getJSONObject("ocr")
+        val naoLidas = r.getJSONArray("naoLidas")
+        anexo.getString("id") to RevisaoOcrAnexo(
+            linhas = objetos(r.getJSONArray("linhas")).map { l ->
+                val lados = l.optJSONArray("regiao")
+                LinhaExtraida(
+                    numero = l.getInt("numero"),
+                    texto = l.getString("texto"),
+                    origem = l.getString("origem"),
+                    confianca = if (l.has("confianca")) l.getDouble("confianca") else null,
+                    regiao = lados?.let {
+                        fun lado(i: Int) = it.getDouble(i).toFloat()
+                        RegiaoOcr(lado(0), lado(1), lado(2), lado(3), if (l.isNull("pagina")) null else l.getInt("pagina"))
+                    },
+                    editada = l.getBoolean("editada")
+                )
+            },
+            paginas = r.getInt("paginas"),
+            usouOcr = r.getBoolean("usouOcr"),
+            ilegivel = r.getBoolean("ilegivel"),
+            motivoIlegivel = textoOpcional(r, "motivo"),
+            paginasNaoLidas = (0 until naoLidas.length()).map { naoLidas.getInt(it) }
+        )
     }
 
     private fun trechoParaJson(t: TrechoCitavel) = JSONObject()

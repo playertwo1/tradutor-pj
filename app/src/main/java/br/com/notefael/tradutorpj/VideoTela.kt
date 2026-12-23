@@ -103,7 +103,7 @@ fun PainelVideoExport(
 
         previaRoteiro.onSuccess { r ->
             val segundos = (r.duracaoTotalMs / 1000L).coerceAtLeast(1L)
-            val mb = String.format(java.util.Locale("pt", "BR"), "%.1f MB", r.tamanhoEstimadoBytes / (1024.0 * 1024.0))
+            val mb = String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1f MB", r.tamanhoEstimadoBytes / (1024.0 * 1024.0))
             Text(
                 text = "${r.cenas.size} cenas (inclui aviso obrigatório no fim) · ~${segundos}s · ~$mb",
                 style = MaterialTheme.typography.bodySmall,

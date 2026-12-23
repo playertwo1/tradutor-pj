@@ -115,4 +115,40 @@ class RevisoesTest {
         assertFalse(p.aceitar(p4))
         assertThrows(IllegalStateException::class.java) { Pedidos().iniciar() }
     }
+
+    @Test fun restaurarComoRascunhoCriaNovaRevisaoSemAlterarHistoricoNemAprovada() {
+        val h = historico()
+        val r1 = h.iniciar(base)
+        val r2 = h.ajustar(r1, Ajuste.SoLinguagem("Mais direto"), base.copy(texto = "Versão 2 mais direta."))
+        h.aprovar(r2.id)
+        val r3 = h.ajustar(r2, Ajuste.SoLinguagem("Outro tom"), base.copy(texto = "Versão 3 indesejada."))
+
+        // Reabrir continua somente leitura e não muda ultimaValida
+        val vista = vistaReaberta(h, r2.id)
+        assertEquals(r2.id, vista.id)
+        assertEquals(r2.numero, vista.numero)
+        assertEquals(r3.numero, vista.atualNumero)
+        assertFalse(vista.atual)
+        assertTrue(vista.aprovada)
+        assertEquals(r3, h.ultimaValida())
+
+        // Restaurar r2 cria r4 com origemId = r2.id, mesmo conteúdo, sem alterar aprovada()
+        val r4 = h.restaurarComoRascunho(r2.id)
+        assertEquals(4, r4.numero)
+        assertEquals(r2.id, r4.origemId)
+        assertEquals(r2.conteudo, r4.conteudo)
+        assertEquals(r2, h.aprovada())
+        assertEquals(4, h.revisoes().size)
+        assertEquals(r4, h.ultimaValida())
+
+        // linhasDoHistorico rotula r4 como restaurada da revisão 2
+        val linhas = linhasDoHistorico(h.revisoes(), emptyMap(), h.aprovada()?.id)
+        val linha4 = linhas.last()
+        assertEquals("Restaurada da revisão 2", linha4.motivo)
+        assertTrue(linha4.atual)
+        assertFalse(linha4.aprovada)
+
+        // Revisão atual reaberta marca atual = true
+        assertTrue(vistaReaberta(h, r4.id).atual)
+    }
 }

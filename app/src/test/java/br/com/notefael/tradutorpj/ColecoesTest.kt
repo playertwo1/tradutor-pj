@@ -381,4 +381,26 @@ class ColecoesTest {
             tempoConsultasNs < tempoBaselineNs
         )
     }
+
+    @Test
+    fun validarNomeColecaoCobreTodosOsErrosDeCriacaoERenomeacao() {
+        val estado = criarColecao(EstadoColecoes(), "Máquinas", id = "c1")
+
+        assertEquals(ErroNomeColecao.VAZIO, validarNomeColecao(estado, ""))
+        assertEquals(ErroNomeColecao.VAZIO, validarNomeColecao(estado, "   "))
+        assertEquals(ErroNomeColecao.MUITO_LONGO, validarNomeColecao(estado, "a".repeat(81)))
+        assertEquals(ErroNomeColecao.CARACTERE_PROIBIDO, validarNomeColecao(estado, "Proposta <A>"))
+        assertEquals(ErroNomeColecao.CARACTERE_PROIBIDO, validarNomeColecao(estado, "Proposta \"B\""))
+        assertEquals(ErroNomeColecao.CARACTERE_PROIBIDO, validarNomeColecao(estado, "Linha1\nLinha2"))
+        assertEquals(ErroNomeColecao.CARACTERE_PROIBIDO, validarNomeColecao(estado, "Pasta\\Cliente"))
+        assertEquals(ErroNomeColecao.DUPLICADO, validarNomeColecao(estado, "maquinas"))
+        assertEquals(ErroNomeColecao.DUPLICADO, validarNomeColecao(estado, "  MÁQUINAS  "))
+        assertEquals(null, validarNomeColecao(estado, "Capital de giro"))
+
+        // Renomeação: mesmo nome exato retorna SEM_ALTERACAO; mudar caixa/acento da própria coleção é permitido.
+        assertEquals(ErroNomeColecao.SEM_ALTERACAO, validarNomeColecao(estado, "Máquinas", ignorarId = "c1"))
+        assertEquals(null, validarNomeColecao(estado, "Maquinas", ignorarId = "c1"))
+        val comSegunda = criarColecao(estado, "Agro", id = "c2")
+        assertEquals(ErroNomeColecao.DUPLICADO, validarNomeColecao(comSegunda, "agro", ignorarId = "c1"))
+    }
 }

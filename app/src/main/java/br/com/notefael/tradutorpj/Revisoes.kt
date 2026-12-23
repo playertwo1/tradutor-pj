@@ -158,6 +158,15 @@ class Historico(
         return Revisao(novoId(), atendimentoId, numero, origem.id, proposta).also { repositorio.gravar(it) }
     }
 
+    /**
+     * Cria uma nova revisão como cópia de uma revisão anterior, sem alterar nenhuma existente nem a aprovada.
+     */
+    fun restaurarComoRascunho(id: String): Revisao {
+        val origem = reabrir(id)
+        val numero = revisoes().maxOf { it.numero } + 1
+        return Revisao(novoId(), atendimentoId, numero, origem.id, origem.conteudo).also { repositorio.gravar(it) }
+    }
+
     fun aprovar(id: String) {
         reabrir(id)
         repositorio.marcarAprovada(atendimentoId, id)
