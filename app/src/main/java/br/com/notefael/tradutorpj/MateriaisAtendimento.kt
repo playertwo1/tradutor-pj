@@ -4,11 +4,24 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -20,10 +33,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -36,6 +58,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -440,8 +463,17 @@ private fun emUmaLinha(texto: String) = texto.replace(Regex("""[\r\n\u2028\u2029
 
 // ---------- M33.1 link público ----------
 
-/** [instrucoes]: ordens achadas na página, só para avisar. [procurou]: o gerente escreveu o que procurar. */
-data class LeituraDeLink(val resultado: ResultadoLink, val instrucoes: List<InstrucaoEmbutida>, val procurou: Boolean)
+/**
+ * [instrucoes]: ordens achadas na página, só para avisar.
+ * [procurou]: o gerente escreveu o que procurar.
+ * [previa]: abertura do texto isolado da página, para prévia imediata quando a busca estiver vazia.
+ */
+data class LeituraDeLink(
+    val resultado: ResultadoLink,
+    val instrucoes: List<InstrucaoEmbutida>,
+    val procurou: Boolean,
+    val previa: String = ""
+)
 
 /** Palavras de "O que procurar". As curtas ("de", "a") casariam com tudo; só valem se não houver outras. */
 fun termosProcurados(texto: String): List<String> {
@@ -460,21 +492,41 @@ class ConsultaDeLink(
         private set
     private var leitor: LeitorDePagina? = null
     private var trabalho: Job? = null
+    private var enderecoConsultado: String? = null
+    private var dadosIsolados: List<Citacao> = emptyList()
+
+    @Volatile
+    private var ultimoProcurar: String = ""
 
     /** Chame na thread principal. Toque repetido durante a leitura não abre outra. */
     fun ler(escopo: CoroutineScope, endereco: String, procurar: String, hoje: LocalDate = LocalDate.now()) {
-        if (carregando || endereco.isBlank()) return
+        val limpo = endereco.trim()
+        if (carregando || limpo.isBlank()) return
         carregando = true
         leitura = null
+        enderecoConsultado = null
+        dadosIsolados = emptyList()
+        ultimoProcurar = procurar
         val desta = novoLeitor()
         leitor = desta
         trabalho = escopo.launch {
             try {
-                leitura = withContext(emSegundoPlano) {
-                    val termos = termosProcurados(procurar)
-                    val resultado = consultarLink(endereco, termos, hoje, desta)
-                    val instrucoes = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto).instrucoes }
-                    LeituraDeLink(resultado, instrucoes.orEmpty(), termos.isNotEmpty())
+                val resposta = withContext(emSegundoPlano) {
+                    val resultado = consultarLink(limpo, emptyList(), hoje, desta)
+                    val isolado = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto) }
+                    resultado to isolado
+                }
+                if (!isActive) return@launch
+                val (resultado, isolado) = resposta
+                val termos = termosProcurados(ultimoProcurar)
+                if (resultado is ResultadoLink.Lido && isolado != null) {
+                    enderecoConsultado = limpo
+                    dadosIsolados = isolado.dados
+                    val trecho = trechoParaTermos(isolado.dados, termos)
+                    val previa = isolado.dados.joinToString(" ") { it.texto }.trim()
+                    leitura = LeituraDeLink(resultado.copy(trecho = trecho), isolado.instrucoes, termos.isNotEmpty(), previa)
+                } else {
+                    leitura = LeituraDeLink(resultado, emptyList(), termos.isNotEmpty())
                 }
             } finally {
                 carregando = false
@@ -482,9 +534,22 @@ class ConsultaDeLink(
         }
     }
 
+    /** Recomputa o trecho localmente no texto já baixado do mesmo endereço, sem nova chamada HTTP. */
+    fun filtrarLocalmente(enderecoAtual: String, procurar: String) {
+        ultimoProcurar = procurar
+        if (carregando || enderecoAtual.trim() != enderecoConsultado) return
+        val atual = leitura ?: return
+        val lido = atual.resultado as? ResultadoLink.Lido ?: return
+        val termos = termosProcurados(procurar)
+        val trecho = trechoParaTermos(dadosIsolados, termos)
+        leitura = atual.copy(resultado = lido.copy(trecho = trecho), procurou = termos.isNotEmpty())
+    }
+
     fun cancelar() {
         trabalho?.cancel()
         (leitor as? Closeable)?.close()
+        enderecoConsultado = null
+        dadosIsolados = emptyList()
         carregando = false
     }
 }
@@ -804,17 +869,60 @@ class MateriaisAtendimentoEstado(
     }
 }
 
+internal enum class AbaMateriais(val rotulo: String) {
+    ARQUIVOS("Arquivos"),
+    BASE("Base"),
+    LINK_PUBLICO("Link público"),
+    COMPARAR("Comparar")
+}
+
+internal fun resumoTrechosNoPedido(quantidade: Int): String = if (quantidade == 1) "1 trecho no pedido" else "$quantidade trechos no pedido"
+
+private val iconeExpandir: ImageVector by lazy {
+    ImageVector.Builder("Expandir", 24.dp, 24.dp, 24f, 24f).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(6f, 9f)
+            lineTo(12f, 15f)
+            lineTo(18f, 9f)
+        }
+    }.build()
+}
+
+private val iconeRecolher: ImageVector by lazy {
+    ImageVector.Builder("Recolher", 24.dp, 24.dp, 24f, 24f).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(6f, 15f)
+            lineTo(12f, 9f)
+            lineTo(18f, 15f)
+        }
+    }.build()
+}
+
 /**
- * Seção "Materiais" da tela de explicador. Tudo o que o gerente vincula aqui é gravado no aparelho e volta ao reabrir.
+ * Seção "Materiais opcionais" da tela de explicador, recolhida por padrão e organizada em quatro abas.
+ * Tudo o que o gerente vincula aqui é gravado no aparelho e volta ao reabrir.
  * [aoIncluirNoPedido] recebe a lista final do que está incluído no pedido sempre que ela muda (botão "Incluir no pedido",
  * remoção de fonte ou anexo, e a recuperação ao reabrir). Só trechos escolhidos entram, cada um com a origem.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {}) {
     val contexto = LocalContext.current
     val escopo = rememberCoroutineScope()
     val repositorio = remember { repositorioDeMateriais(contexto) }
     var falhaNaCarga by remember { mutableStateOf(false) }
+    var expandido by rememberSaveable { mutableStateOf(false) }
+    var abaAtiva by rememberSaveable { mutableStateOf(AbaMateriais.ARQUIVOS) }
     // Identidade do atendimento: lida do disco e igual até a ficha ser gerada (ver vincularRascunhoAoGrupo).
     val atendimentoId by produceState<String?>(null, repositorio) {
         value = try {
@@ -828,10 +936,12 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     val estado = remember(atendimentoId, leitorMidia) {
         atendimentoId?.let { MateriaisAtendimentoEstado(repositorio, it, leitorMidia = leitorMidia) }
     }
-    var destinatario by remember { mutableStateOf("") }
+    var destinatario by rememberSaveable { mutableStateOf("") }
     var comparacao by remember { mutableStateOf<Comparacao?>(null) }
     val comparados = remember { mutableStateListOf<String>() }
     val consulta = remember { ConsultaDeLink() }
+    var enderecoLink by rememberSaveable { mutableStateOf("") }
+    var procurarLink by rememberSaveable { mutableStateOf("") }
     DisposableEffect(consulta) { onDispose { consulta.cancelar() } }
 
     LaunchedEffect(estado) {
@@ -849,149 +959,229 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     }
 
     val e = estado
-    if (e == null || !e.carregado) {
-        Text(
-            if (falhaNaCarga) {
-                "Não foi possível abrir os materiais deste atendimento. Nenhum arquivo foi apagado."
-            } else {
-                "Carregando materiais deste atendimento…"
-            },
-            style = MaterialTheme.typography.bodyMedium
-        )
-        return
+    val badgeResumo = when {
+        e != null && e.carregado -> resumoTrechosNoPedido(e.incluidos.size)
+        falhaNaCarga -> "Indisponível"
+        else -> "Carregando…"
     }
 
-    fun ler(id: String) {
-        escopo.launch {
-            e.atualizar()
-            // Gravar dentro do trabalho de IO: sair da tela no meio da leitura não perde a cópia nem o vínculo.
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    e.processar(id)
-                    e.salvar()
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { expandido = !expandido },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Materiais opcionais", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            badgeResumo,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (expandido) iconeRecolher else iconeExpandir,
+                            contentDescription = if (expandido) "Recolher materiais opcionais" else "Expandir materiais opcionais",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-            e.atualizar()
-        }
-    }
 
-    fun escolher(uris: List<Uri>) {
-        escopo.launch {
-            val fontes = withContext(Dispatchers.IO) { uris.map { FonteUri.de(contexto, it) } }
-            e.receber(fontes).forEach { ler(it) }
-        }
-    }
+            if (!expandido) return@Column
 
-    fun repetir(id: String) {
-        if (e.repetir(id)) ler(id)
-    }
+            HorizontalDivider()
 
-    fun alternarComparado(id: String) {
-        if (id in comparados) comparados.remove(id) else comparados.add(id)
-    }
+            if (e == null || !e.carregado) {
+                Text(
+                    if (falhaNaCarga) {
+                        "Não foi possível abrir os materiais deste atendimento. Nenhum arquivo foi apagado."
+                    } else {
+                        "Carregando materiais deste atendimento…"
+                    },
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                return@Column
+            }
 
-    fun compararSelecionados() {
-        val materiais = materiaisComparaveis(e.base.materiais(e.sessao))
-        comparacao = comparar(PedidoComparacao(destinatario.trim(), comparados.toList()), materiais)
-    }
-
-    val escolhido = e.linhas.values.any { it.isNotEmpty() } || e.trechos.values.any { it.isNotEmpty() }
-    // Procurar ordens lê o documento inteiro: só refaz quando a escolha ou o material muda, não a cada tecla.
-    val linhasAgora = e.linhas.toMap()
-    val trechosAgora = e.trechos.toMap()
-    val ocrAgora = e.revisoesOcr.toMap()
-    val proposta = remember(e.itens, linhasAgora, trechosAgora, ocrAgora, e.base, e.sessao) {
-        montarInclusao(e.itens, linhasAgora, trechosAgora, ocrAgora, e.base.materiais(e.sessao))
-    }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TituloSecao("Materiais deste atendimento")
-        Text(
-            "Ficam neste aparelho e voltam ao reabrir. Só o que você incluir no pedido segue para a geração.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        e.aviso?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        if (e.falhaGravacao) {
-            Text(
-                "Não foi possível gravar os materiais agora. Eles seguem nesta tela e a próxima alteração tenta de novo.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (e.copiasSemVinculo > 0) {
-            Text(
-                "${e.copiasSemVinculo} cópia(s) de arquivo sem vínculo continuam no aparelho. Nada foi apagado.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        AnexosTela(
-            itens = e.itens,
-            linhasEscolhidas = e.linhas,
-            aoEscolher = { uris -> escolher(uris) },
-            aoLer = { id -> ler(id) },
-            aoCancelar = { id -> e.cancelar(id) },
-            aoRepetir = { id -> repetir(id) },
-            aoRemover = { id -> e.remover(id) },
-            aoAlternarLinha = { id, numero -> e.alternarLinha(id, numero) },
-            aoGuardar = { anexo -> e.guardarNaBase(anexo) },
-            revisoesOcr = e.revisoesOcr,
-            aoCorrigirLinhaOcr = { id, numero, novoTexto -> e.corrigirLinhaOcr(id, numero, novoTexto) },
-            aoConfirmarLinhaOcr = { id, numero -> e.confirmarLinhaOcr(id, numero) },
-            carregarRecorte = { anexo, regiao ->
-                anexo.caminho?.let { caminho ->
-                    val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
-                    if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null
+            fun ler(id: String) {
+                escopo.launch {
+                    e.atualizar()
+                    // Gravar dentro do trabalho de IO: sair da tela no meio da leitura não perde a cópia nem o vínculo.
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            e.processar(id)
+                            e.salvar()
+                        }
+                    }
+                    e.atualizar()
                 }
             }
-        )
 
-        ConhecimentoTela(
-            base = e.base,
-            sessao = e.sessao,
-            trechosEscolhidos = e.trechos,
-            aoAlterarBase = { nova -> e.alterarBase(nova) },
-            aoAlternarTrecho = { t -> e.alternarTrecho(t) },
-            aoAlterarSessao = { nova -> e.alterarSessao(nova) },
-            aoRemoverFonte = { id -> e.removerFonte(id) }
-        )
+            fun escolher(uris: List<Uri>) {
+                escopo.launch {
+                    val fontes = withContext(Dispatchers.IO) { uris.map { FonteUri.de(contexto, it) } }
+                    e.receber(fontes).forEach { ler(it) }
+                }
+            }
 
-        BlocoLinkPublico(consulta) { lido -> e.guardarLink(lido) }
+            fun repetir(id: String) {
+                if (e.repetir(id)) ler(id)
+            }
 
-        TituloSecao("Comparar materiais")
-        Text(
-            "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Campo("Para quem é o trabalho", destinatario) { destinatario = it }
-        e.base.materiais(e.sessao).forEach { m ->
-            FilterChip(
-                selected = m.id in comparados,
-                onClick = { alternarComparado(m.id) },
-                label = { Text(m.titulo) }
-            )
-        }
-        Botao("Comparar selecionados") { compararSelecionados() }
-        // Mudou a seleção ou um material saiu: a tabela antiga não vale mais.
-        val atuais = materiaisComparaveis(e.base.materiais(e.sessao))
-        comparacao?.takeIf { c -> c.pedido.selecionados == comparados.toList() && atuais.containsAll(c.lidos) }
-            ?.let { TabelaComparacao(it) }
+            fun alternarComparado(id: String) {
+                if (id in comparados) comparados.remove(id) else comparados.add(id)
+            }
 
-        TituloSecao("Incluir no pedido")
-        Text(
-            "Escolha linhas de arquivos ou trechos da base. Ao tocar em Incluir no pedido, entra só o texto abaixo, com a origem, uma vez. " +
-                "Ele aparece na conferência antes de gerar.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        proposta.recusados.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        when {
-            !escolhido -> Text("Nada escolhido ainda.", style = MaterialTheme.typography.bodyMedium)
-            proposta.incluidos.isNotEmpty() ->
-                Text(blocoDoPedido(proposta.incluidos), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-        }
-        Botao("Incluir no pedido") { e.incluirNoPedido() }
-        if (e.incluidos.isNotEmpty()) {
-            Text("No pedido agora: ${e.incluidos.size} trecho(s). Mudou a escolha? Toque em Incluir no pedido de novo.", style = MaterialTheme.typography.bodyMedium)
-            e.incluidos.forEach { Text("• ${it.origem}", style = MaterialTheme.typography.bodySmall) }
+            fun compararSelecionados() {
+                val materiais = materiaisComparaveis(e.base.materiais(e.sessao))
+                comparacao = comparar(PedidoComparacao(destinatario.trim(), comparados.toList()), materiais)
+            }
+
+            val escolhido = e.linhas.values.any { it.isNotEmpty() } || e.trechos.values.any { it.isNotEmpty() }
+            // Procurar ordens lê o documento inteiro: só refaz quando a escolha ou o material muda, não a cada tecla.
+            val linhasAgora = e.linhas.toMap()
+            val trechosAgora = e.trechos.toMap()
+            val ocrAgora = e.revisoesOcr.toMap()
+            val proposta = remember(e.itens, linhasAgora, trechosAgora, ocrAgora, e.base, e.sessao) {
+                montarInclusao(e.itens, linhasAgora, trechosAgora, ocrAgora, e.base.materiais(e.sessao))
+            }
+
+            SecondaryTabRow(selectedTabIndex = abaAtiva.ordinal) {
+                AbaMateriais.entries.forEach { aba ->
+                    Tab(
+                        selected = abaAtiva == aba,
+                        onClick = { abaAtiva = aba },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        text = {
+                            Text(
+                                aba.rotulo,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    )
+                }
+            }
+
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                e.aviso?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (e.falhaGravacao) {
+                    Text(
+                        "Não foi possível gravar os materiais agora. Eles seguem nesta tela e a próxima alteração tenta de novo.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (e.copiasSemVinculo > 0) {
+                    Text(
+                        "${e.copiasSemVinculo} cópia(s) de arquivo sem vínculo continuam no aparelho. Nada foi apagado.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                when (abaAtiva) {
+                    AbaMateriais.ARQUIVOS -> AnexosTela(
+                        itens = e.itens,
+                        linhasEscolhidas = e.linhas,
+                        aoEscolher = { uris -> escolher(uris) },
+                        aoLer = { id -> ler(id) },
+                        aoCancelar = { id -> e.cancelar(id) },
+                        aoRepetir = { id -> repetir(id) },
+                        aoRemover = { id -> e.remover(id) },
+                        aoAlternarLinha = { id, numero -> e.alternarLinha(id, numero) },
+                        aoGuardar = { anexo -> e.guardarNaBase(anexo) },
+                        revisoesOcr = e.revisoesOcr,
+                        aoCorrigirLinhaOcr = { id, numero, novoTexto -> e.corrigirLinhaOcr(id, numero, novoTexto) },
+                        aoConfirmarLinhaOcr = { id, numero -> e.confirmarLinhaOcr(id, numero) },
+                        carregarRecorte = { anexo, regiao ->
+                            anexo.caminho?.let { caminho ->
+                                val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
+                                if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null
+                            }
+                        }
+                    )
+                    AbaMateriais.BASE -> ConhecimentoTela(
+                        base = e.base,
+                        sessao = e.sessao,
+                        trechosEscolhidos = e.trechos,
+                        aoAlterarBase = { nova -> e.alterarBase(nova) },
+                        aoAlternarTrecho = { t -> e.alternarTrecho(t) },
+                        aoAlterarSessao = { nova -> e.alterarSessao(nova) },
+                        aoRemoverFonte = { id -> e.removerFonte(id) }
+                    )
+                    AbaMateriais.LINK_PUBLICO -> BlocoLinkPublico(
+                        consulta = consulta,
+                        enderecoInicial = enderecoLink,
+                        aoMudarEndereco = { enderecoLink = it },
+                        procurarInicial = procurarLink,
+                        aoMudarProcurar = { procurarLink = it }
+                    ) { lido -> e.guardarLink(lido) }
+                    AbaMateriais.COMPARAR -> {
+                        TituloSecao("Comparar materiais")
+                        Text(
+                            "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Campo("Para quem é o trabalho", destinatario) { destinatario = it }
+                        e.base.materiais(e.sessao).forEach { m ->
+                            FilterChip(
+                                selected = m.id in comparados,
+                                onClick = { alternarComparado(m.id) },
+                                label = { Text(m.titulo) }
+                            )
+                        }
+                        BotaoSecundario("Comparar selecionados") { compararSelecionados() }
+                        // Mudou a seleção ou um material saiu: a tabela antiga não vale mais.
+                        val atuais = materiaisComparaveis(e.base.materiais(e.sessao))
+                        comparacao?.takeIf { c -> c.pedido.selecionados == comparados.toList() && atuais.containsAll(c.lidos) }
+                            ?.let { TabelaComparacao(it) }
+                    }
+                }
+
+                if (escolhido || e.incluidos.isNotEmpty() || proposta.recusados.isNotEmpty()) {
+                    HorizontalDivider()
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (proposta.incluidos.isNotEmpty()) {
+                                "${proposta.incluidos.size} trecho(s) pronto(s) para incluir no pedido."
+                            } else {
+                                "Seleção para incluir no pedido"
+                            },
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        proposta.recusados.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (proposta.incluidos.isNotEmpty()) {
+                            Text(
+                                blocoDoPedido(proposta.incluidos),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        BotaoSecundario("Incluir no pedido") { e.incluirNoPedido() }
+                        if (e.incluidos.isNotEmpty()) {
+                            Text(
+                                "No pedido agora: ${e.incluidos.size} trecho(s). Mudou a escolha? Toque em Incluir no pedido de novo.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            e.incluidos.forEach { Text("• ${it.origem}", style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1013,28 +1203,62 @@ private const val INSTRUCOES_NA_TELA = 5
 private const val POUCO_TEXTO = 300
 
 @Composable
-internal fun BlocoLinkPublico(consulta: ConsultaDeLink, aoGuardar: (ResultadoLink.Lido) -> String) {
+internal fun BlocoLinkPublico(
+    consulta: ConsultaDeLink,
+    enderecoInicial: String = "",
+    aoMudarEndereco: ((String) -> Unit)? = null,
+    procurarInicial: String = "",
+    aoMudarProcurar: ((String) -> Unit)? = null,
+    aoGuardar: (ResultadoLink.Lido) -> String
+) {
     val escopo = rememberCoroutineScope()
-    var endereco by remember { mutableStateOf("") }
-    var procurar by remember { mutableStateOf("") }
+    var enderecoLocal by remember { mutableStateOf(enderecoInicial) }
+    var procurarLocal by remember { mutableStateOf(procurarInicial) }
+    val endereco = if (aoMudarEndereco != null) enderecoInicial else enderecoLocal
+    val procurar = if (aoMudarProcurar != null) procurarInicial else procurarLocal
     var mensagem by remember { mutableStateOf<String?>(null) }
 
-    TituloSecao("Link público")
-    Campo("Endereço (https://…)", endereco) { endereco = it }
-    Campo("O que procurar (opcional)", procurar) { procurar = it }
-    Text("Ao tocar em Ler página, este aparelho acessa o endereço direto na internet.", style = MaterialTheme.typography.bodyMedium)
-    Botao("Ler página", enabled = !consulta.carregando && endereco.isNotBlank()) {
+    Campo("Endereço (https://…)", endereco) { novo ->
+        if (aoMudarEndereco != null) aoMudarEndereco(novo) else enderecoLocal = novo
+    }
+    Campo("O que procurar (opcional)", procurar, apoio = "Filtra localmente após a leitura") { novo ->
+        if (aoMudarProcurar != null) aoMudarProcurar(novo) else procurarLocal = novo
+        consulta.filtrarLocalmente(endereco, novo)
+    }
+    BotaoSecundario("Ler página", enabled = !consulta.carregando && endereco.isNotBlank()) {
         mensagem = null
         consulta.ler(escopo, endereco, procurar)
     }
-    if (consulta.carregando) Text("Lendo a página…", style = MaterialTheme.typography.bodyMedium)
+    if (consulta.carregando) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp
+                )
+                Text("Lendo a página…", style = MaterialTheme.typography.bodyMedium)
+            }
+            BotaoTerciario("Cancelar", modifier = Modifier) { consulta.cancelar() }
+        }
+    }
 
     val leitura = consulta.leitura ?: return
     when (val r = leitura.resultado) {
         is ResultadoLink.Recusado -> Text("${r.recusa.mensagem} A página não foi lida.", style = MaterialTheme.typography.bodyMedium)
         is ResultadoLink.Inacessivel -> Text("${r.falha.mensagem} A página não foi lida.", style = MaterialTheme.typography.bodyMedium)
-        is ResultadoLink.Lido -> Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        is ResultadoLink.Lido -> Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Origem: ${r.origem}", style = MaterialTheme.typography.titleSmall)
                 Text(r.url, style = MaterialTheme.typography.bodySmall)
                 Text("consultado em ${r.consultadoEm.format(FORMATO_DATA)} · ${r.classe.rotulo}", style = MaterialTheme.typography.bodySmall)
@@ -1048,14 +1272,18 @@ internal fun BlocoLinkPublico(consulta: ConsultaDeLink, aoGuardar: (ResultadoLin
                         Text("Linha ${trecho.linha}: “${trecho.texto.take(TRECHO_NA_TELA)}$corte”", style = MaterialTheme.typography.bodyMedium)
                     }
                     leitura.procurou -> Text("Não achei os termos na página.", style = MaterialTheme.typography.bodyMedium)
-                    else -> Text("Escreva em “O que procurar” e leia de novo para ver um trecho.", style = MaterialTheme.typography.bodyMedium)
+                    leitura.previa.isNotBlank() -> {
+                        val corte = if (leitura.previa.length > TRECHO_NA_TELA) "…" else ""
+                        Text("Prévia da página: ${leitura.previa.take(TRECHO_NA_TELA)}$corte", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    else -> Text("Nenhum trecho informativo disponível para prévia.", style = MaterialTheme.typography.bodyMedium)
                 }
                 leitura.instrucoes.take(INSTRUCOES_NA_TELA).forEach {
                     Text("Linha ${it.citacao.linha}: ${it.tipo.rotulo}. Ignorado; nada foi executado.", style = MaterialTheme.typography.bodySmall)
                 }
                 val restantes = leitura.instrucoes.size - INSTRUCOES_NA_TELA
                 if (restantes > 0) Text("Mais $restantes trecho(s) com ordens, também ignorados.", style = MaterialTheme.typography.bodySmall)
-                Botao("Guardar como material") { mensagem = aoGuardar(r) }
+                BotaoSecundario("Guardar como material") { mensagem = aoGuardar(r) }
                 mensagem?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
         }

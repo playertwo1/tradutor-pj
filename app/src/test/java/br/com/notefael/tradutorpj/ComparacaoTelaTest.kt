@@ -78,13 +78,18 @@ class ComparacaoTelaTest {
         alterarBase((r as ResultadoCadastro.Aceito).base)
     }
 
-    private fun abrirTela() {
+    private fun abrirTela(expandir: Boolean = true) {
         tela.setContent {
             MaterialTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) { MateriaisAtendimento { noPedido += it } }
             }
         }
-        esperar("Comparar materiais")
+        esperar("Materiais opcionais")
+        esperar("trecho")
+        if (expandir) {
+            tocar("Materiais opcionais")
+            esperar("Arquivos")
+        }
     }
 
     private fun esperar(texto: String) = tela.waitUntil(10_000) {
@@ -100,18 +105,45 @@ class ComparacaoTelaTest {
 
     private fun ve(texto: String, vezes: Int = 1) = assertEquals(texto, vezes, tela.onAllNodes(hasText(texto, substring = true)).fetchSemanticsNodes().size)
 
+    @Test fun materiaisOpcionaisComecamRecolhidosEAlternamEntreQuatroAbas() {
+        abrirTela(expandir = false)
+        ve("0 trechos no pedido")
+        tela.onNodeWithText("Escolher arquivos").assertDoesNotExist()
+        tela.onNodeWithText("Ler página").assertDoesNotExist()
+        tela.onNodeWithText("Comparar selecionados").assertDoesNotExist()
+
+        tocar("Materiais opcionais")
+        ve("Escolher arquivos")
+        tela.onNodeWithText("Ler página").assertDoesNotExist()
+        tela.onNodeWithText("Comparar selecionados").assertDoesNotExist()
+
+        tocar("Base")
+        ve("Base de conhecimento")
+        tela.onNodeWithText("Escolher arquivos").assertDoesNotExist()
+
+        tocar("Link público")
+        ve("Ler página")
+        tela.onNodeWithText("Base de conhecimento").assertDoesNotExist()
+
+        tocar("Comparar")
+        ve("Comparar selecionados")
+        tela.onNodeWithText("Ler página").assertDoesNotExist()
+    }
+
     @Test fun comparaLadoALadoComCitacoesAusenciaContradicaoELinkQueNaoFoiLido() {
         preparar {
             material("Proposta mensal", mensal, "a")
             material("Proposta anual", anual, "b")
         }
         abrirTela()
+        tocar("Link público")
         preencher("Endereço (https://…)", "https://192.168.0.1/oferta")
         tocar("Ler página")
         esperar("A página não foi lida.")
         tela.onNodeWithText("Guardar como material").assertDoesNotExist()
         ve("192.168.0.1/oferta", 1) // só o que foi digitado: não virou material
 
+        tocar("Comparar")
         preencher("Para quem é o trabalho", "Padaria Fictícia")
         tocar("Proposta mensal")
         tocar("Proposta anual")
@@ -144,6 +176,7 @@ class ComparacaoTelaTest {
             material("proposta.txt", "Prazo: 24 meses", "b")
         }
         abrirTela()
+        tocar("Comparar")
         tela.onAllNodes(hasText("proposta.txt") and hasClickAction()).let { chips ->
             chips[0].performScrollTo().performClick()
             chips[1].performScrollTo().performClick()

@@ -7,9 +7,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -119,6 +122,8 @@ class AnexosTelaTest {
 
     @Test fun planilhaMostraAbasCelulasVaziasFormulaSemValorEAvisos() {
         mostrar(Fonte("contas.xlsx", planilha()))
+        ve("Resumo!B2: 1.500,5", 0)
+        tela.onNode(hasText("Selecionar linhas", substring = true) and hasClickAction()).performScrollTo().performClick()
         ve("Resumo!B2: 1.500,5")
         ve("Resumo!C2: (vazio)")
         ve("Resumo!C3: (vazio)")

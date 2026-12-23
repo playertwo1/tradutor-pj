@@ -57,8 +57,13 @@ class MainActivity : ComponentActivity() {
     OutlinedButton(acao, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
 }
 
-@Composable fun BotaoTerciario(t: String, enabled: Boolean = true, acao: () -> Unit) {
-    TextButton(acao, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
+@Composable fun BotaoTerciario(
+    t: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    acao: () -> Unit
+) {
+    TextButton(acao, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
 }
 
 @Composable fun Campo(
@@ -1716,12 +1721,13 @@ fun MainActivity.Aplicativo() {
                                             pedidoAposEscolherProduto(pedido, it, sessaoEstado.value.ouvindo)?.let { novo -> mudarPedido(novo) }
                                         }
                                         Campo(if (ouvir)"Transcrição ao vivo" else "Seu pedido", pedido, true) { mudarPedido(it) }
-                                        Botao(if (ouvir)"Microfone ativo · Parar" else "Ditar pedido") { tentarDitar() }
-                                        if (ouvir)Botao("Cancelar ditado") { soltarDitado(FimCaptura.CANCELAR) }
+                                        BotaoSecundario(if (ouvir)"Microfone ativo · Parar" else "Ditar pedido") { tentarDitar() }
+                                        if (ouvir) BotaoTerciario("Cancelar ditado") { soltarDitado(FimCaptura.CANCELAR) }
                                         Botao("Conferir pedido") {
                                             limparTroca()
                                             conferir()
                                         }
+                                        HorizontalDivider()
                                         MateriaisAtendimento(aoIncluirNoPedido = { lista -> materiaisNoPedido = blocoDoPedido(lista) })
                                     }
                                     "Confira antes de gerar" -> {
