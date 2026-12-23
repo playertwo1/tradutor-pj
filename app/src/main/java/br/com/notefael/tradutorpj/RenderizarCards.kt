@@ -46,7 +46,7 @@ fun PreviaDeImagens(f: Ficha, indice: Int?, unica: Boolean) {
                 val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Imagem não pôde ser lida." }
                 PreviaImagens(
                     cards.map { "Card ${it.sequencia} · ${it.secao}" },
-                    bitmap.asImageBitmap(),
+                    bitmap.asImageBitmap()
                 )
             }
         }
@@ -62,11 +62,11 @@ fun PreviaDeImagens(f: Ficha, indice: Int?, unica: Boolean) {
                         bitmap = p.miniatura,
                         contentDescription = "Prévia do primeiro card",
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.Fit
                     )
                     p.linhas.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 },
-                onFailure = { Text("Bloqueado: ${it.message ?: "imagem incompleta"}", color = MaterialTheme.colorScheme.error) },
+                onFailure = { Text("Bloqueado: ${it.message ?: "imagem incompleta"}", color = MaterialTheme.colorScheme.error) }
             )
         }
     }

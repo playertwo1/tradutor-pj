@@ -63,7 +63,7 @@ class EstudoCasoTest {
             produto = caso.modelo.produto,
             token = "token-ficticio",
             ia = Ia { _, _ -> envelope },
-            opcoes = Opcoes(conferir = { null }),
+            opcoes = Opcoes(conferir = { null })
         ) { "BCB SGS 432 fictício" }
 
         val ficha = Ficha(
@@ -73,7 +73,7 @@ class EstudoCasoTest {
             versao = 1,
             dados = resposta,
             prompt = promptVersao,
-            modelo = modeloVersao,
+            modelo = modeloVersao
         )
         assertTrue(validarEstudoCasoParaAprovacao(ficha).aprovado)
 
@@ -152,7 +152,7 @@ class EstudoCasoTest {
             pedido = "Estudo de caso fictício: Oficina Horizonte CNC",
             produto = caso.modelo.produto,
             token = "token-ficticio",
-            ia = Ia { _, _ -> envelope },
+            ia = Ia { _, _ -> envelope }
         ) { "Simulação local" }
         val rascunho = Ficha(
             grupo = "g-aprovacao-caso",
@@ -161,7 +161,7 @@ class EstudoCasoTest {
             versao = 1,
             dados = resposta,
             prompt = promptVersao,
-            modelo = modeloVersao,
+            modelo = modeloVersao
         )
 
         // 1. Captura válida com alteração do controle de produção congela e grava normalmente.
@@ -179,7 +179,7 @@ class EstudoCasoTest {
             gravarRoom = { gravouRoom = true },
             promover = { },
             apagarTemp = { },
-            reverterRoom = { },
+            reverterRoom = { }
         )
         assertTrue(resultadoValido is ResultadoAprovacao.Gravou)
         assertTrue(gravouRoom)
@@ -198,7 +198,7 @@ class EstudoCasoTest {
             gravarRoom = { tocouDiscoOuRoom = true },
             promover = { tocouDiscoOuRoom = true },
             apagarTemp = { },
-            reverterRoom = { },
+            reverterRoom = { }
         )
         assertEquals(ResultadoAprovacao.Falhou("estudo-caso"), falhaIndefinida)
         assertFalse(tocouDiscoOuRoom)
@@ -224,7 +224,7 @@ class EstudoCasoTest {
             gravarRoom = { tocouDiscoOuRoom = true },
             promover = { tocouDiscoOuRoom = true },
             apagarTemp = { },
-            reverterRoom = { },
+            reverterRoom = { }
         )
         assertEquals(ResultadoAprovacao.Falhou("estudo-caso"), falhaSeguranca)
         assertFalse(tocouDiscoOuRoom)
@@ -252,16 +252,22 @@ class EstudoCasoTest {
             .put("valor", 1000.0)
             .put("prazo", 10)
             .put("taxa", 1.0)
-            .put("cenarios", JSONArray().put(
-                JSONObject().put("nome", "Base").put("valor", 1000.0).put("prazo", 10).put("taxa", 1.0).put("formula", "v/n").put("calculo", "100")
-            ).put(
-                JSONObject().put("nome", "Alternativo").put("valor", 2000.0).put("prazo", 10).put("taxa", 1.0).put("formula", "v/n").put("calculo", "200")
-            ))
-            .put("visual", JSONObject()
-                .put("html", "<main>Comparador genérico <img src='resource://marca'></main>")
-                .put("css", "main{}")
-                .put("js", "el('titulo').textContent=String(d.valor);")
-                .put("recursos", JSONObject().put("marca", "RECURSO-FICTICIO")))
+            .put(
+                "cenarios",
+                JSONArray().put(
+                    JSONObject().put("nome", "Base").put("valor", 1000.0).put("prazo", 10).put("taxa", 1.0).put("formula", "v/n").put("calculo", "100")
+                ).put(
+                    JSONObject().put("nome", "Alternativo").put("valor", 2000.0).put("prazo", 10).put("taxa", 1.0).put("formula", "v/n").put("calculo", "200")
+                )
+            )
+            .put(
+                "visual",
+                JSONObject()
+                    .put("html", "<main>Comparador genérico <img src='resource://marca'></main>")
+                    .put("css", "main{}")
+                    .put("js", "el('titulo').textContent=String(d.valor);")
+                    .put("recursos", JSONObject().put("marca", "RECURSO-FICTICIO"))
+            )
             .toString()
         val fichaGenerica = Ficha(grupo = "g-gen", produto = "Consórcio", cliente = "Padaria Exemplo", versao = 1, dados = dadosGenericos)
         assertTrue(validarEstudoCasoParaAprovacao(fichaGenerica).aprovado)
@@ -287,7 +293,7 @@ class EstudoCasoTest {
             produto = caso.modelo.produto,
             token = "token-ficticio",
             ia = Ia { envio, _ -> if (envio.contains("Diagnóstico:")) valido else inseguro },
-            opcoes = Opcoes(aoCorrigir = { corrigido = it }),
+            opcoes = Opcoes(aoCorrigir = { corrigido = it })
         ) { "Simulação local" }
         assertNotNull(corrigido)
         assertEquals("visual", corrigido!!.diagnosticoInicial.caminho)
@@ -300,7 +306,7 @@ class EstudoCasoTest {
                 pedido = "Estudo de caso fictício divergente",
                 produto = caso.modelo.produto,
                 token = "token-ficticio",
-                ia = Ia { _, _ -> semAcessibilidade },
+                ia = Ia { _, _ -> semAcessibilidade }
             ) { "Simulação local" }
         }
         assertEquals("visual", bloqueado.desfecho.diagnosticoInicial.caminho)
@@ -311,7 +317,7 @@ class EstudoCasoTest {
             pedido = "Estudo de caso fictício simples",
             produto = simples.modelo.produto,
             token = "token-ficticio",
-            ia = Ia { _, _ -> simples.paraPacoteHibrido(modo = "estudo-de-caso").toString() },
+            ia = Ia { _, _ -> simples.paraPacoteHibrido(modo = "estudo-de-caso").toString() }
         ) { "Simulação local" }
         val fichaSimples = Ficha(grupo = "g-simples", produto = simples.modelo.produto, cliente = simples.modelo.cliente, versao = 1, dados = respostaSimples)
         assertTrue(congelar(fichaSimples, fichaSimples.dadosDoLeitor(), 1_735_000_000_000L).ficha.aprovada)

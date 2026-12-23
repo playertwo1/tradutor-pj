@@ -60,7 +60,7 @@ data class ControleCapitulo(
     val maximo: BigDecimal,
     val inicial: BigDecimal,
     val casas: Int = 2,
-    val passo: BigDecimal = BigDecimal.ONE,
+    val passo: BigDecimal = BigDecimal.ONE
 ) {
     init {
         require(ID_CAPITULO.matches(id)) { "Identificador de controle inválido: $id" }
@@ -100,7 +100,7 @@ class Derivado(
     val formula: String,
     val fonte: String,
     val casas: Int = 2,
-    val calcular: (Map<String, BigDecimal>) -> BigDecimal?,
+    val calcular: (Map<String, BigDecimal>) -> BigDecimal?
 ) {
     init {
         require(ID_CAPITULO.matches(id)) { "Identificador de resultado inválido: $id" }
@@ -132,7 +132,7 @@ enum class TracoSerie(val descricao: String) {
     CONTINUO("linha contínua"),
     TRACEJADO("linha tracejada"),
     PONTILHADO("linha pontilhada"),
-    TRACO_PONTO("linha traço e ponto"),
+    TRACO_PONTO("linha traço e ponto")
 }
 
 data class SerieGrafico(val idValor: String, val rotulo: String)
@@ -147,7 +147,7 @@ data class Capitulo(
     val texto: String,
     val controles: List<String> = emptyList(),
     val indicadores: List<String> = emptyList(),
-    val graficos: List<GraficoCapitulo> = emptyList(),
+    val graficos: List<GraficoCapitulo> = emptyList()
 )
 
 data class ConversaoBase(val valor: BigDecimal, val registro: String?)
@@ -162,7 +162,7 @@ fun normalizarBase(valor: BigDecimal, de: UnidadeCapitulo, para: UnidadeCapitulo
         if (valor <= BigDecimal(-100)) return null
         ConversaoBase(
             converterTaxaComposta(valor, origem, destino),
-            "${de.simbolo} → ${para.simbolo} por capitalização composta (12 meses)",
+            "${de.simbolo} → ${para.simbolo} por capitalização composta (12 meses)"
         )
     } else {
         val doze = BigDecimal(12)
@@ -178,7 +178,7 @@ fun normalizarBase(valor: BigDecimal, de: UnidadeCapitulo, para: UnidadeCapitulo
 class ModeloCapitulos(
     val controles: List<ControleCapitulo>,
     val derivados: List<Derivado>,
-    val capitulos: List<Capitulo>,
+    val capitulos: List<Capitulo>
 ) {
     val controlePorId: Map<String, ControleCapitulo> = controles.associateBy { it.id }
     val derivadoPorId: Map<String, Derivado> = derivados.associateBy { it.id }
@@ -192,8 +192,10 @@ class ModeloCapitulos(
         exigirUnicos(capitulos.map { it.id }, "Identificador de capítulo")
         exigirUnicos(capitulos.flatMap { c -> c.graficos.map { it.id } }, "Identificador de gráfico")
         val conhecidos = ids.toSet()
-        for (d in derivados) for (dep in d.usa) {
-            require(dep in conhecidos) { "Resultado '${d.id}' depende de '$dep', que não existe" }
+        for (d in derivados) {
+            for (dep in d.usa) {
+                require(dep in conhecidos) { "Resultado '${d.id}' depende de '$dep', que não existe" }
+            }
         }
         ordem = ordenar()
         for (c in capitulos) {
@@ -220,8 +222,7 @@ class ModeloCapitulos(
 
     fun rotuloDe(id: String): String = controlePorId[id]?.rotulo ?: derivadoPorId.getValue(id).rotulo
 
-    fun inicial(): EstadoCapitulos =
-        EstadoCapitulos(this, controles.associate { it.id to it.normalizar(it.inicial) }, capitulos.first().id)
+    fun inicial(): EstadoCapitulos = EstadoCapitulos(this, controles.associate { it.id to it.normalizar(it.inicial) }, capitulos.first().id)
 
     private fun exigirUnicos(ids: List<String>, nome: String) {
         val repetido = ids.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }?.key
@@ -258,7 +259,7 @@ data class ValorCapitulo(
     val rotulo: String,
     val unidade: UnidadeCapitulo,
     val valor: BigDecimal?,
-    val texto: String,
+    val texto: String
 )
 
 data class SerieLida(
@@ -266,7 +267,7 @@ data class SerieLida(
     val traco: TracoSerie,
     val valor: BigDecimal?,
     val textoAlternativo: String,
-    val conversao: String?,
+    val conversao: String?
 )
 
 data class GraficoLido(val id: String, val titulo: String, val unidade: UnidadeCapitulo, val series: List<SerieLida>) {
@@ -278,20 +279,20 @@ data class CapituloLido(
     val titulo: String,
     val texto: String,
     val indicadores: List<ValorCapitulo>,
-    val graficos: List<GraficoLido>,
+    val graficos: List<GraficoLido>
 )
 
 /** Retrato de um único cenário. [memoria] traz fórmula, entradas usadas, resultado e fonte (D15). */
 data class LeituraCapitulos(
     val valores: Map<String, ValorCapitulo>,
     val capitulos: List<CapituloLido>,
-    val memoria: Map<String, String>,
+    val memoria: Map<String, String>
 )
 
 data class EstadoCapitulos(
     val modelo: ModeloCapitulos,
     val valores: Map<String, BigDecimal>,
-    val capituloAtual: String,
+    val capituloAtual: String
 ) {
     val leitura: LeituraCapitulos by lazy { ler() }
 
@@ -371,7 +372,7 @@ data class EstadoCapitulos(
                 c.titulo,
                 MARCADOR.replace(c.texto) { lidos.getValue(it.groupValues[1]).texto },
                 c.indicadores.map { lidos.getValue(it) },
-                c.graficos.map { g -> lerGrafico(g, lidos) },
+                c.graficos.map { g -> lerGrafico(g, lidos) }
             )
         }
         val memoria = modelo.derivados.associate { d ->
@@ -392,7 +393,7 @@ data class EstadoCapitulos(
             val texto = convertido?.let { g.unidade.formatar(it.valor, 2) } ?: "indefinido"
             val nota = convertido?.registro?.let { " Base: $it." } ?: ""
             SerieLida(s.rotulo, traco, convertido?.valor, "${s.rotulo} (${traco.descricao}): $texto.$nota", convertido?.registro)
-        },
+        }
     )
 
     companion object {
@@ -421,11 +422,15 @@ object CasoSolar {
 
     fun modelo(): ModeloCapitulos {
         fun price(id: String, rotulo: String, unidade: UnidadeCapitulo, campo: CampoConferencia) = Derivado(
-            id, rotulo, unidade, setOf("investimento", "prazo", "taxa"),
-            "${campo.rotulo} sobre investimento, taxa ao mês e prazo", FONTE,
+            id,
+            rotulo,
+            unidade,
+            setOf("investimento", "prazo", "taxa"),
+            "${campo.rotulo} sobre investimento, taxa ao mês e prazo",
+            FONTE
         ) { v ->
             conferir(
-                EntradaConferencia("Capital de giro", v.getValue("investimento"), v.getValue("prazo").intValueExact(), v.getValue("taxa")),
+                EntradaConferencia("Capital de giro", v.getValue("investimento"), v.getValue("prazo").intValueExact(), v.getValue("taxa"))
             ).itens.firstOrNull { it.campo == campo }?.exato
         }
         fun n(texto: String) = BigDecimal(texto)
@@ -435,7 +440,7 @@ object CasoSolar {
                 ControleCapitulo("consumo", "Consumo", UnidadeCapitulo.KWH_MES, n("100"), n("20000"), n("900"), casas = 0, passo = n("50")),
                 ControleCapitulo("tarifa", "Tarifa de energia", UnidadeCapitulo.REAL_KWH, n("0.10"), n("5"), n("0.95"), passo = n("0.05")),
                 ControleCapitulo("taxa", "Taxa de juros", UnidadeCapitulo.PERCENTUAL_MES, n("0"), n("10"), n("1.50"), passo = n("0.05")),
-                ControleCapitulo("prazo", "Prazo", UnidadeCapitulo.MESES, n("12"), n("120"), n("48"), casas = 0, passo = n("12")),
+                ControleCapitulo("prazo", "Prazo", UnidadeCapitulo.MESES, n("12"), n("120"), n("48"), casas = 0, passo = n("12"))
             ),
             derivados = listOf(
                 price("parcela", "Parcela", UnidadeCapitulo.REAL_MES, CampoConferencia.PARCELA_GIRO),
@@ -448,35 +453,43 @@ object CasoSolar {
                     it.getValue("economia").subtract(it.getValue("parcela"))
                 },
                 Derivado("retorno", "Retorno simples", UnidadeCapitulo.MESES, setOf("custoTotal", "economia"), "custo total ÷ despesa evitada", FONTE, casas = 1) {
-                    if (it.getValue("economia").signum() == 0) null
-                    else it.getValue("custoTotal").divide(it.getValue("economia"), MathContext.DECIMAL128)
-                },
+                    if (it.getValue("economia").signum() == 0) {
+                        null
+                    } else {
+                        it.getValue("custoTotal").divide(it.getValue("economia"), MathContext.DECIMAL128)
+                    }
+                }
             ),
             capitulos = listOf(
                 Capitulo(
-                    "parcela", "Quanto pesa por mês",
+                    "parcela",
+                    "Quanto pesa por mês",
                     "Investimento de {{investimento}} em {{prazo}} a {{taxa}}: parcela de {{parcela}}.",
                     controles = listOf("investimento", "prazo", "taxa"),
-                    indicadores = listOf("parcela", "juros", "custoTotal"),
+                    indicadores = listOf("parcela", "juros", "custoTotal")
                 ),
                 Capitulo(
-                    "despesas", "O que deixa de ser pago",
+                    "despesas",
+                    "O que deixa de ser pago",
                     "Com consumo de {{consumo}} a {{tarifa}}, a despesa evitada é de {{economia}} e o saldo, {{saldo}}.",
                     controles = listOf("consumo", "tarifa"),
                     indicadores = listOf("economia", "parcela", "saldo"),
                     graficos = listOf(
                         GraficoCapitulo(
-                            "mensal", "Parcela e despesa evitada por mês", UnidadeCapitulo.REAL_MES,
-                            listOf(SerieGrafico("parcela", "Parcela"), SerieGrafico("economia", "Despesa evitada")),
-                        ),
-                    ),
+                            "mensal",
+                            "Parcela e despesa evitada por mês",
+                            UnidadeCapitulo.REAL_MES,
+                            listOf(SerieGrafico("parcela", "Parcela"), SerieGrafico("economia", "Despesa evitada"))
+                        )
+                    )
                 ),
                 Capitulo(
-                    "retorno", "Retorno e resumo",
+                    "retorno",
+                    "Retorno e resumo",
                     "Custo total de {{custoTotal}}, retorno simples em {{retorno}}; prazo de {{prazo}}, parcela de {{parcela}}.",
-                    indicadores = listOf("retorno", "custoTotal", "saldo"),
-                ),
-            ),
+                    indicadores = listOf("retorno", "custoTotal", "saldo")
+                )
+            )
         )
     }
 }

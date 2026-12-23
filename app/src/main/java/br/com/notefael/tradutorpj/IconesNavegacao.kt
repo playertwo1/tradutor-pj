@@ -107,7 +107,7 @@ object IconesNavegacao {
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
+                strokeLineJoin = StrokeJoin.Round
             ) {
                 tracarEngrenagemExterna()
                 tracarCirculoCentral(3.2f)
@@ -122,14 +122,13 @@ fun iconeDaAba(id: String, selecionada: Boolean): ImageVector = when (id) {
     else -> if (selecionada) IconesNavegacao.ajustesSelecionado else IconesNavegacao.ajustes
 }
 
-private inline fun icone24(nome: String, bloco: ImageVector.Builder.() -> Unit): ImageVector =
-    ImageVector.Builder(
-        name = nome,
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply(bloco).build()
+private inline fun icone24(nome: String, bloco: ImageVector.Builder.() -> Unit): ImageVector = ImageVector.Builder(
+    name = nome,
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply(bloco).build()
 
 private fun PathBuilder.tracarBaseBiblioteca() {
     moveTo(4f, 6f)
@@ -227,7 +226,7 @@ private fun PathBuilder.tracarCirculoCentral(raio: Float) {
         isMoreThanHalf = true,
         isPositiveArc = true,
         x1 = 12f - raio,
-        y1 = 12f,
+        y1 = 12f
     )
     arcTo(
         horizontalEllipseRadius = raio,
@@ -236,7 +235,7 @@ private fun PathBuilder.tracarCirculoCentral(raio: Float) {
         isMoreThanHalf = true,
         isPositiveArc = true,
         x1 = 12f + raio,
-        y1 = 12f,
+        y1 = 12f
     )
     close()
 }

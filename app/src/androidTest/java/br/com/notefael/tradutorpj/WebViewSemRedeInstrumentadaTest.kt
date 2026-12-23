@@ -45,12 +45,24 @@ class WebViewSemRedeInstrumentadaTest {
         tcp = ServerSocket(0)
         udp = DatagramSocket(0)
         thread { runCatching { while (true) tcp.accept().also { conexoes.incrementAndGet() }.close() } }
-        thread { runCatching { while (true) { udp.receive(DatagramPacket(ByteArray(2048), 2048)); datagramas.incrementAndGet() } } }
+        thread {
+            runCatching {
+                while (true) {
+                    udp.receive(DatagramPacket(ByteArray(2048), 2048))
+                    datagramas.incrementAndGet()
+                }
+            }
+        }
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
     @After fun encerrar() {
-        naTela { leitores.forEach { (it.parent as? ViewGroup)?.removeView(it); if (it is WebViewIsolada) it.encerrar() else it.destroy() } }
+        naTela {
+            leitores.forEach {
+                (it.parent as? ViewGroup)?.removeView(it)
+                if (it is WebViewIsolada) it.encerrar() else it.destroy()
+            }
+        }
         scenario.close()
         tcp.close()
         udp.close()
@@ -111,7 +123,10 @@ class WebViewSemRedeInstrumentadaTest {
         naTela { ProxyController.getInstance().clearProxyOverride({ it.run() }) { limpo.countDown() } }
         assertTrue(limpo.await(5, TimeUnit.SECONDS))
         scenario.onActivity { tela ->
-            val web = WebView(tela).also { it.settings.javaScriptEnabled = true; leitores += it }
+            val web = WebView(tela).also {
+                it.settings.javaScriptEnabled = true
+                leitores += it
+            }
             tela.findViewById<ViewGroup>(android.R.id.content).addView(web, ViewGroup.LayoutParams(400, 400))
             web.loadDataWithBaseURL(null, documento(), "text/html", "UTF-8", null)
         }
@@ -127,12 +142,16 @@ class WebViewSemRedeInstrumentadaTest {
         naTela { leitor.abrir(documento(), aoReceberSnapshot = {}, aoFalhar = { falha.set(it) }) }
         // Os que rodam script próprio têm de responder: sem o construtor, prova que o script entrou no quadro.
         val proprios = listOf("principal", "srcdocCriado", "srcdocParser")
-        val alcancados = listOf("parserSincrono", "criadoSincrono", "indiceSincrono", "aboutBlankSincrono",
-            "aninhadoSincrono", "innerHtmlSincrono", "objetoSincrono", "documentWrite", "aboutBlankCarregado")
+        val alcancados = listOf(
+            "parserSincrono", "criadoSincrono", "indiceSincrono", "aboutBlankSincrono",
+            "aninhadoSincrono", "innerHtmlSincrono", "objetoSincrono", "documentWrite", "aboutBlankCarregado"
+        )
         var d = JSONObject()
         val fim = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() < fim && falha.get() == null &&
-            !(d.optBoolean("fim") && (proprios + alcancados).all(d::has))) {
+        while (System.currentTimeMillis() < fim &&
+            falha.get() == null &&
+            !(d.optBoolean("fim") && (proprios + alcancados).all(d::has))
+        ) {
             Thread.sleep(500)
             d = snapshot(leitor)
         }
@@ -155,7 +174,7 @@ class WebViewSemRedeInstrumentadaTest {
             .put("js", "el('meu').textContent='pacote '+d.valor;")
         listOf(
             registro.toString() to ("resultado" to "R$"),
-            JSONObject(registro.toString()).put("visual", visual).toString() to ("meu" to "pacote 200000"),
+            JSONObject(registro.toString()).put("visual", visual).toString() to ("meu" to "pacote 200000")
         ).forEach { (dados, esperado) ->
             val (id, trecho) = esperado
             val leitor = leitorAnexado()
@@ -168,7 +187,12 @@ class WebViewSemRedeInstrumentadaTest {
             assertTrue("sem snapshot: ${falha.get()}", pronto.await(20, TimeUnit.SECONDS))
             val texto = AtomicReference("")
             val lido = CountDownLatch(1)
-            naTela { leitor.evaluateJavascript("document.getElementById('$id').textContent") { texto.set(it); lido.countDown() } }
+            naTela {
+                leitor.evaluateJavascript("document.getElementById('$id').textContent") {
+                    texto.set(it)
+                    lido.countDown()
+                }
+            }
             assertTrue(lido.await(5, TimeUnit.SECONDS))
             assertTrue("$id: ${texto.get()}", texto.get().contains(trecho))
         }
@@ -177,7 +201,10 @@ class WebViewSemRedeInstrumentadaTest {
     private fun leitorAnexado(): WebViewIsolada {
         val ref = AtomicReference<WebViewIsolada>()
         scenario.onActivity { tela ->
-            val leitor = WebViewIsolada(tela).also { leitores += it; ref.set(it) }
+            val leitor = WebViewIsolada(tela).also {
+                leitores += it
+                ref.set(it)
+            }
             tela.findViewById<ViewGroup>(android.R.id.content).addView(leitor, ViewGroup.LayoutParams(400, 400))
         }
         return ref.get()

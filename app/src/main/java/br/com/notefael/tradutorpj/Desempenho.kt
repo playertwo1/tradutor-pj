@@ -8,10 +8,13 @@ package br.com.notefael.tradutorpj
  * Controle utilizável: da entrega do HTML até o primeiro controle responder. Fim de carga de imagem não conta.
  */
 enum class MarcoDesempenho {
-    PROVEDOR_INICIO, PROVEDOR_FIM,
-    RENDER_INICIO, RENDER_FIM,
-    CAPTURA_INICIO, CAPTURA_FIM,
-    CONTROLE_UTILIZAVEL,
+    PROVEDOR_INICIO,
+    PROVEDOR_FIM,
+    RENDER_INICIO,
+    RENDER_FIM,
+    CAPTURA_INICIO,
+    CAPTURA_FIM,
+    CONTROLE_UTILIZAVEL
 }
 
 /** null = etapa sem os dois marcos, ou fim antes do início: tentativa incompleta, nunca zero. */
@@ -27,6 +30,6 @@ fun medirDuracoes(marcos: Map<MarcoDesempenho, Long>): DuracoesDesempenho {
         provedor = entre(MarcoDesempenho.PROVEDOR_INICIO, MarcoDesempenho.PROVEDOR_FIM),
         renderizacao = entre(MarcoDesempenho.RENDER_INICIO, MarcoDesempenho.RENDER_FIM),
         captura = entre(MarcoDesempenho.CAPTURA_INICIO, MarcoDesempenho.CAPTURA_FIM),
-        controle = entre(MarcoDesempenho.RENDER_INICIO, MarcoDesempenho.CONTROLE_UTILIZAVEL),
+        controle = entre(MarcoDesempenho.RENDER_INICIO, MarcoDesempenho.CONTROLE_UTILIZAVEL)
     )
 }

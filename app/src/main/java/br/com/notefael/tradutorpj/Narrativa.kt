@@ -11,12 +11,12 @@ enum class FormatoNarrativa(
     val nomeSecao: String,
     internal val mostraTexto: Boolean,
     internal val mostraIndicadores: Boolean,
-    internal val mostraGraficos: Boolean,
+    internal val mostraGraficos: Boolean
 ) {
     INFOGRAFICO("infográfico vertical", "Bloco", false, true, false),
     SLIDES("sequência de slides", "Slide", false, true, true),
     RELATORIO("relatório executivo", "Seção", true, true, true),
-    RESUMO("resumo", "Tópico", false, false, false),
+    RESUMO("resumo", "Tópico", false, false, false)
 }
 
 /** [legenda] e [transicao] aceitam marcadores {{id}}, para o número nunca divergir do estado. */
@@ -25,7 +25,7 @@ data class RoteiroSecao(
     val pergunta: String,
     val idDestaque: String,
     val legenda: String,
-    val transicao: String,
+    val transicao: String
 )
 
 /** [idsCusto] são os valores que representam custo; aparecem em todos os formatos. */
@@ -33,7 +33,7 @@ data class RoteiroNarrativa(
     val secoes: List<RoteiroSecao>,
     val idsCusto: List<String>,
     val riscos: List<String>,
-    val limitacoes: List<String>,
+    val limitacoes: List<String>
 )
 
 data class SecaoNarrativa(
@@ -45,7 +45,7 @@ data class SecaoNarrativa(
     val transicao: String,
     val texto: String?,
     val indicadores: List<ValorCapitulo>,
-    val graficos: List<String>,
+    val graficos: List<String>
 )
 
 data class VersaoNarrativa(
@@ -59,13 +59,13 @@ data class VersaoNarrativa(
     val referencias: List<String>,
     val aviso: String = ExemploCnc.AVISO,
     /** Toda versão nasce rascunho (D7). */
-    val aprovada: Boolean = false,
+    val aprovada: Boolean = false
 ) {
     val secoes: List<SecaoNarrativa> = conteudo.map {
         it.copy(
             texto = it.texto.takeIf { formato.mostraTexto },
             indicadores = if (formato.mostraIndicadores) it.indicadores else emptyList(),
-            graficos = if (formato.mostraGraficos) it.graficos else emptyList(),
+            graficos = if (formato.mostraGraficos) it.graficos else emptyList()
         )
     }
 
@@ -120,7 +120,7 @@ fun gerarNarrativa(estado: EstadoCapitulos, roteiro: RoteiroNarrativa, formato: 
         }
         SecaoNarrativa(
             c.id, c.titulo, preencher(r.pergunta), valor(r.idDestaque), preencher(r.legenda), preencher(r.transicao),
-            c.texto, c.indicadores, c.graficos.map { it.textoAlternativo },
+            c.texto, c.indicadores, c.graficos.map { it.textoAlternativo }
         )
     }
     return VersaoNarrativa(
@@ -130,7 +130,7 @@ fun gerarNarrativa(estado: EstadoCapitulos, roteiro: RoteiroNarrativa, formato: 
         custos = roteiro.idsCusto.map(::valor),
         riscos = roteiro.riscos.map(::preencher),
         limitacoes = roteiro.limitacoes.map(::preencher),
-        referencias = leitura.memoria.values.toList(),
+        referencias = leitura.memoria.values.toList()
     )
 }
 
@@ -143,7 +143,7 @@ fun formatoPedido(pedido: String): FormatoNarrativa? {
         FormatoNarrativa.INFOGRAFICO to Regex("\\binfogr[aá]fico"),
         FormatoNarrativa.SLIDES to Regex("\\b(slides?|lâminas?|laminas?)\\b"),
         FormatoNarrativa.RELATORIO to Regex("\\brelat[oó]rio"),
-        FormatoNarrativa.RESUMO to Regex("\\bresum(o|a|ir|ido)\\b"),
+        FormatoNarrativa.RESUMO to Regex("\\bresum(o|a|ir|ido)\\b")
     ).filter { it.second.containsMatchIn(destino) }.map { it.first }
     return achados.singleOrNull()
 }
@@ -188,7 +188,7 @@ data class NavegacaoNarrativa(
     val secoes: List<String>,
     val indice: Int = 0,
     val noResumo: Boolean = false,
-    val escalaFonte: Float = 1f,
+    val escalaFonte: Float = 1f
 ) {
     init {
         require(secoes.isNotEmpty() && indice in secoes.indices) { "Navegação fora das seções" }
@@ -211,8 +211,7 @@ data class NavegacaoNarrativa(
     fun anterior(): NavegacaoNarrativa = deslocar(-1)
 
     /** Arrastar para a esquerda avança; para a direita volta. */
-    fun gesto(gesto: GestoLateral): NavegacaoNarrativa =
-        if (gesto == GestoLateral.PARA_ESQUERDA) proximo() else anterior()
+    fun gesto(gesto: GestoLateral): NavegacaoNarrativa = if (gesto == GestoLateral.PARA_ESQUERDA) proximo() else anterior()
 
     fun saltar(idCapitulo: String): NavegacaoNarrativa {
         val destino = secoes.indexOf(idCapitulo)
@@ -226,8 +225,7 @@ data class NavegacaoNarrativa(
 
     fun comEscala(escala: Float): NavegacaoNarrativa = copy(escalaFonte = escala)
 
-    private fun deslocar(passos: Int) =
-        if (noResumo) retomar() else copy(indice = (indice + passos).coerceIn(0, secoes.lastIndex))
+    private fun deslocar(passos: Int) = if (noResumo) retomar() else copy(indice = (indice + passos).coerceIn(0, secoes.lastIndex))
 
     companion object {
         fun de(estado: EstadoCapitulos, escalaFonte: Float = 1f): NavegacaoNarrativa {
@@ -241,25 +239,31 @@ data class NavegacaoNarrativa(
 fun roteiroSolar(): RoteiroNarrativa = RoteiroNarrativa(
     secoes = listOf(
         RoteiroSecao(
-            "parcela", "Quanto isso pesa por mês?", "parcela",
+            "parcela",
+            "Quanto isso pesa por mês?",
+            "parcela",
             "Parcela estimada de {{parcela}} durante {{prazo}}.",
-            "Com o peso mensal conhecido, veja a despesa que pode deixar de ser paga.",
+            "Com o peso mensal conhecido, veja a despesa que pode deixar de ser paga."
         ),
         RoteiroSecao(
-            "despesas", "A despesa evitada cobre a parcela?", "saldo",
+            "despesas",
+            "A despesa evitada cobre a parcela?",
+            "saldo",
             "Despesa evitada de {{economia}} menos a parcela de {{parcela}}.",
-            "Com o saldo do mês, veja em quanto tempo o custo total poderia retornar.",
+            "Com o saldo do mês, veja em quanto tempo o custo total poderia retornar."
         ),
         RoteiroSecao(
-            "retorno", "Quanto custa no total e quando pode retornar?", "custoTotal",
+            "retorno",
+            "Quanto custa no total e quando pode retornar?",
+            "custoTotal",
             "Custo total de {{custoTotal}}; retorno simples estimado em {{retorno}}.",
-            "Antes de decidir, confira os riscos e as limitações.",
-        ),
+            "Antes de decidir, confira os riscos e as limitações."
+        )
     ),
     idsCusto = listOf("parcela", "juros", "custoTotal"),
     riscos = listOf(
         "A parcela de {{parcela}} é devida mesmo que a geração atrase ou fique abaixo do consumo.",
-        "O retorno depende de tarifa e consumo, que podem mudar, e pode não acontecer.",
+        "O retorno depende de tarifa e consumo, que podem mudar, e pode não acontecer."
     ),
-    limitacoes = listOf("Valores estimados, sem impostos, seguro, manutenção ou degradação do equipamento."),
+    limitacoes = listOf("Valores estimados, sem impostos, seguro, manutenção ou degradação do equipamento.")
 )

@@ -21,7 +21,7 @@ data class CampoNumerico(
     val passo: BigDecimal,
     val casas: Int,
     val limites: String,
-    val alterado: Boolean,
+    val alterado: Boolean
 )
 
 data class CenarioSimulado(val id: String, val rotulo: String, val estado: EstadoCapitulos)
@@ -38,7 +38,7 @@ data class SerieComparada(
     val rotulo: String,
     val traco: TracoSerie,
     val pontos: List<PontoComparado>,
-    val textoAlternativo: String,
+    val textoAlternativo: String
 )
 
 sealed class EdicaoComparador {
@@ -64,7 +64,7 @@ data class Comparador(val cenarios: List<CenarioSimulado>) {
             val v = estado.valores.getValue(it.id)
             CampoNumerico(
                 it.id, it.rotulo, it.unidade, v, it.formatar(v), it.minimo, it.maximo, it.passo, it.casas,
-                "De ${it.formatar(it.minimo)} a ${it.formatar(it.maximo)}", estado.alterado(it.id),
+                "De ${it.formatar(it.minimo)} a ${it.formatar(it.maximo)}", estado.alterado(it.id)
             )
         }
     }
@@ -82,8 +82,10 @@ data class Comparador(val cenarios: List<CenarioSimulado>) {
 
     /** Uma série por cenário, com traço e rótulo próprios. Os valores pedidos precisam ser da mesma grandeza. */
     fun grafico(ids: List<String>, base: UnidadeCapitulo): List<SerieComparada> {
-        for (id in ids) require(normalizarBase(BigDecimal.ZERO, modelo.unidadeDe(id), base) != null) {
-            "'$id' em ${modelo.unidadeDe(id).simbolo} é incompatível com ${base.simbolo}"
+        for (id in ids) {
+            require(normalizarBase(BigDecimal.ZERO, modelo.unidadeDe(id), base) != null) {
+                "'$id' em ${modelo.unidadeDe(id).simbolo} é incompatível com ${base.simbolo}"
+            }
         }
         return cenarios.mapIndexed { i, c ->
             val notas = linkedSetOf<String>()
@@ -100,25 +102,21 @@ data class Comparador(val cenarios: List<CenarioSimulado>) {
         }
     }
 
-    fun definirTexto(idCenario: String, idControle: String, texto: String): EdicaoComparador =
-        aplicar(idCenario) { it.definirTexto(idControle, texto) }
+    fun definirTexto(idCenario: String, idControle: String, texto: String): EdicaoComparador = aplicar(idCenario) { it.definirTexto(idControle, texto) }
 
-    fun definir(idCenario: String, idControle: String, valor: BigDecimal): EdicaoComparador =
-        aplicar(idCenario) { it.definir(idControle, valor) }
+    fun definir(idCenario: String, idControle: String, valor: BigDecimal): EdicaoComparador = aplicar(idCenario) { it.definir(idControle, valor) }
 
     fun restaurar(idCenario: String, idControle: String): EdicaoComparador = aplicar(idCenario) { it.restaurar(idControle) }
 
     /** Volta o cenário aos valores iniciais do modelo (não ao prazo com que foi criado no comparador). */
     fun restaurarCenario(idCenario: String): Comparador = trocar(idCenario, cenario(idCenario).estado.restaurarCenario())
 
-    private fun aplicar(idCenario: String, acao: (EstadoCapitulos) -> Edicao): EdicaoComparador =
-        when (val e = acao(cenario(idCenario).estado)) {
-            is Edicao.Aplicada -> EdicaoComparador.Aplicada(trocar(idCenario, e.estado))
-            is Edicao.Negada -> EdicaoComparador.Negada(e.motivo)
-        }
+    private fun aplicar(idCenario: String, acao: (EstadoCapitulos) -> Edicao): EdicaoComparador = when (val e = acao(cenario(idCenario).estado)) {
+        is Edicao.Aplicada -> EdicaoComparador.Aplicada(trocar(idCenario, e.estado))
+        is Edicao.Negada -> EdicaoComparador.Negada(e.motivo)
+    }
 
-    private fun trocar(idCenario: String, estado: EstadoCapitulos) =
-        Comparador(cenarios.map { if (it.id == idCenario) it.copy(estado = estado) else it })
+    private fun trocar(idCenario: String, estado: EstadoCapitulos) = Comparador(cenarios.map { if (it.id == idCenario) it.copy(estado = estado) else it })
 
     companion object {
         /** Cria um cenário por valor de [idControle], mantendo as demais entradas de [base]. */
@@ -130,7 +128,7 @@ data class Comparador(val cenarios: List<CenarioSimulado>) {
                 }
                 val lido = estado.leitura.valores.getValue(idControle)
                 CenarioSimulado("$idControle-${valor.toPlainString().replace('.', '_')}", "${lido.rotulo} ${lido.texto}", estado)
-            },
+            }
         )
     }
 }
@@ -146,7 +144,7 @@ data class ComparacaoBases(
     val avisos: List<String>,
     /** Só preenchidos quando a comparação é completa: nunca sugere vantagem com dado faltando. */
     val menor: String?,
-    val diferenca: BigDecimal?,
+    val diferenca: BigDecimal?
 )
 
 fun compararBases(itens: List<ValorComparavel>, base: UnidadeCapitulo): ComparacaoBases {
@@ -171,8 +169,11 @@ fun compararBases(itens: List<ValorComparavel>, base: UnidadeCapitulo): Comparac
     val menorValor = convertidos.values.minOrNull()
     val empate = convertidos.values.count { menorValor != null && it.compareTo(menorValor) == 0 } > 1
     return ComparacaoBases(
-        completa, convertidos, conversoes, avisos,
+        completa,
+        convertidos,
+        conversoes,
+        avisos,
         menor = if (completa && !empate) convertidos.entries.first { it.value.compareTo(menorValor) == 0 }.key else null,
-        diferenca = if (completa) convertidos.values.max().subtract(convertidos.values.min()) else null,
+        diferenca = if (completa) convertidos.values.max().subtract(convertidos.values.min()) else null
     )
 }

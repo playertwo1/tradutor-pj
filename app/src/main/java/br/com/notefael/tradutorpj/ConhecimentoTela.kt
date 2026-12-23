@@ -89,7 +89,11 @@ fun ConhecimentoTela(
             when (val r = base.cadastrar(sessao, novo, indiceGlobal)) {
                 is ResultadoCadastro.Aceito -> {
                     aoAlterarBase(r.base)
-                    titulo = ""; colecao = ""; origem = ""; texto = ""; validade = ""
+                    titulo = ""
+                    colecao = ""
+                    origem = ""
+                    texto = ""
+                    validade = ""
                     aviso = "Material cadastrado: ${r.material.titulo}."
                 }
                 is ResultadoCadastro.Recusado -> aviso = r.causa.mensagem

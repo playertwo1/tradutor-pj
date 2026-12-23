@@ -12,22 +12,21 @@ enum class EscolhaReuso(val rotulo: String, val explicacao: String, val caminho:
     REUTILIZAR(
         "Reutilizar estrutura",
         "Leva só a estrutura. Textos, valores, cliente e notas começam neutros.",
-        CaminhoReuso.REUTILIZAR_ESTRUTURA,
+        CaminhoReuso.REUTILIZAR_ESTRUTURA
     ),
     ADAPTAR(
         "Adaptar cópia",
         "Mantém textos sem número e troca valores e cliente. Revise tudo antes de aprovar.",
-        CaminhoReuso.ADAPTAR_COPIA,
+        CaminhoReuso.ADAPTAR_COPIA
     ),
-    DO_ZERO("Criar do zero", "Nada de outro atendimento é levado.", CaminhoReuso.DO_ZERO),
+    DO_ZERO("Criar do zero", "Nada de outro atendimento é levado.", CaminhoReuso.DO_ZERO)
 }
 
 /** Sugestões já justificadas, ou o motivo de não haver nenhuma. */
 data class PainelModelos(val sugestoes: List<EstruturaSugerida>, val aviso: String?)
 
 /** Campos separados por vírgula, ponto e vírgula ou linha. Sem texto, não filtra por campo. */
-fun camposDoTexto(texto: String): Set<String> =
-    texto.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+fun camposDoTexto(texto: String): Set<String> = texto.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
 /**
  * M52.1. Só aprovados e só do produto escolhido. Com a memória desligada nada de outro atendimento aparece,
@@ -38,11 +37,15 @@ fun painelDeModelos(
     produto: String,
     camposTexto: String,
     memoriaLigada: Boolean,
-    grupoAtual: String? = null,
+    grupoAtual: String? = null
 ): PainelModelos {
     if (produto.isBlank()) return PainelModelos(emptyList(), "Escolha o produto para ver estruturas parecidas.")
     if (!memoriaLigada && grupoAtual == null) {
-        return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
+        val iniciais = sugerirEstruturas(fichas.filter(::ehModeloInicial), PedidoDeReuso(produto, camposDoTexto(camposTexto)), false, null)
+        if (iniciais.isEmpty()) {
+            return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
+        }
+        return PainelModelos(iniciais, "Memória desligada: exibindo apenas modelos iniciais ilustrativos.")
     }
     val sugestoes = sugerirEstruturas(fichas, PedidoDeReuso(produto, camposDoTexto(camposTexto)), memoriaLigada, grupoAtual)
     val aviso = if (sugestoes.isEmpty()) "Nenhuma estrutura aprovada deste produto no acervo. Você pode criar do zero." else null
@@ -78,8 +81,7 @@ fun rotuloDaSituacao(s: SituacaoRevisao): String = when (s) {
 }
 
 /** Linha de recente: produto, cliente, revisão, situação e a ação diferenciada (M53.2). */
-fun rotuloRecente(r: Recente, hoje: LocalDate = LocalDate.now()): String =
-    "${r.ficha.produto} · ${r.ficha.cliente} · v${r.ficha.versao} · ${rotuloDaSituacao(situacaoDaFicha(r.ficha, hoje))} · ${r.acao.rotulo}"
+fun rotuloRecente(r: Recente, hoje: LocalDate = LocalDate.now()): String = "${r.ficha.produto} · ${r.ficha.cliente} · v${r.ficha.versao} · ${rotuloDaSituacao(situacaoDaFicha(r.ficha, hoje))} · ${r.acao.rotulo}"
 
 /**
  * Recentes que respeitam a busca, o produto, a data, a coleção e os favoritos da Biblioteca. A situação não filtra:
@@ -91,14 +93,15 @@ fun recentesFiltrados(
     estado: EstadoColecoes,
     filtro: FiltroColecao,
     hoje: LocalDate,
-    limite: Int = 5,
-): List<Recente> =
-    filtrarBiblioteca(fichas, favoritos, estado, filtro.copy(situacao = null), hoje)
-        .sortedByDescending { it.ficha.data }
-        .take(limite.coerceAtLeast(0))
-        .map { Recente(it.ficha, it.acao) }
+    limite: Int = 5
+): List<Recente> = filtrarBiblioteca(fichas, favoritos, estado, filtro.copy(situacao = null), hoje)
+    .sortedByDescending { it.ficha.data }
+    .take(limite.coerceAtLeast(0))
+    .map { Recente(it.ficha, it.acao) }
 
 /** Grava só o rascunho novo. `cliente` em branco usa o nome neutro; valores nunca vêm da origem. */
-fun Biblioteca.copiarComoRascunho(escolha: EscolhaReuso, origem: Ficha, cliente: String): ResultadoReuso =
-    if (cliente.isBlank()) reusarNoAcervo(escolha.caminho, origem)
-    else reusarNoAcervo(escolha.caminho, origem, cliente.trim())
+fun Biblioteca.copiarComoRascunho(escolha: EscolhaReuso, origem: Ficha, cliente: String): ResultadoReuso = if (cliente.isBlank()) {
+    reusarNoAcervo(escolha.caminho, origem)
+} else {
+    reusarNoAcervo(escolha.caminho, origem, cliente.trim())
+}

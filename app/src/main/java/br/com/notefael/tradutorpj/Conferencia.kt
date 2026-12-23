@@ -44,7 +44,7 @@ enum class CampoConferencia(val rotulo: String, val monetario: Boolean = true) {
     PRAZO("prazo", false),
     TAXA("taxa", false),
     RESERVA("reserva", false),
-    LANCE_PERCENTUAL("lance percentual", false),
+    LANCE_PERCENTUAL("lance percentual", false)
 }
 
 /** Tolerância absoluta, em reais, de cada resultado. A comparação é contra o exato, não contra o centavo já arredondado. */
@@ -65,7 +65,7 @@ val TOLERANCIA_POR_RESULTADO: Map<CampoConferencia, BigDecimal> = mapOf(
     CampoConferencia.TOTAL_GIRO to BigDecimal("0.005"),
     CampoConferencia.JUROS_GIRO to BigDecimal("0.005"),
     CampoConferencia.LIQUIDO to BigDecimal("0.005"),
-    CampoConferencia.DESCONTO to BigDecimal("0.005"),
+    CampoConferencia.DESCONTO to BigDecimal("0.005")
 )
 
 data class EntradaConferencia(
@@ -78,7 +78,7 @@ data class EntradaConferencia(
     /** Valores declarados pelo explicador. Campo ausente só recalcula. */
     val informados: Map<CampoConferencia, BigDecimal> = emptyMap(),
     /** Falso quando a fórmula do explicador não é a do catálogo comprovado. */
-    val temProvaIndependente: Boolean = true,
+    val temProvaIndependente: Boolean = true
 )
 
 data class ItemConferencia(
@@ -88,35 +88,33 @@ data class ItemConferencia(
     val informado: BigDecimal?,
     val tolerancia: BigDecimal,
     val classificacao: ClassificacaoConferencia,
-    val justificativa: String,
+    val justificativa: String
 )
 
 class LaudoConferencia private constructor(
     val classificacao: ClassificacaoConferencia,
     val justificativa: String,
     val camposAfetados: List<CampoConferencia>,
-    val itens: List<ItemConferencia>,
+    val itens: List<ItemConferencia>
 ) {
     /** Só revisão necessária admite conferência explícita. Inconsistência não libera. */
     val admiteLiberacaoManual: Boolean = classificacao == ClassificacaoConferencia.RevisaoNecessaria
 
     fun item(campo: CampoConferencia): ItemConferencia = itens.first { it.campo == campo }
 
-    override fun toString() =
-        "Laudo($classificacao, manual=$admiteLiberacaoManual, campos=$camposAfetados, $justificativa)"
+    override fun toString() = "Laudo($classificacao, manual=$admiteLiberacaoManual, campos=$camposAfetados, $justificativa)"
 
     companion object {
         internal fun criar(
             classificacao: ClassificacaoConferencia,
             justificativa: String,
             camposAfetados: List<CampoConferencia>,
-            itens: List<ItemConferencia>,
+            itens: List<ItemConferencia>
         ) = LaudoConferencia(classificacao, justificativa, camposAfetados, itens)
     }
 }
 
-fun arredondarCentavos(valor: BigDecimal): BigDecimal =
-    valor.setScale(ESCALA_CENTAVOS_CONFERENCIA, ARREDONDAMENTO_CONFERENCIA)
+fun arredondarCentavos(valor: BigDecimal): BigDecimal = valor.setScale(ESCALA_CENTAVOS_CONFERENCIA, ARREDONDAMENTO_CONFERENCIA)
 
 fun conferir(entrada: EntradaConferencia): LaudoConferencia {
     val problemas = problemasDeEntrada(entrada)
@@ -125,7 +123,7 @@ fun conferir(entrada: EntradaConferencia): LaudoConferencia {
             ClassificacaoConferencia.Inconsistencia,
             problemas.joinToString(" ") { it.texto },
             problemas.map { it.campo },
-            emptyList(),
+            emptyList()
         )
     }
     val calculados = calcular(entrada)
@@ -137,7 +135,7 @@ fun conferir(entrada: EntradaConferencia): LaudoConferencia {
             ClassificacaoConferencia.Inconsistencia,
             divergencias.joinToString(" ") { it.justificativa },
             divergencias.map { it.campo },
-            itens,
+            itens
         )
     }
     if (!entrada.temProvaIndependente) {
@@ -146,14 +144,14 @@ fun conferir(entrada: EntradaConferencia): LaudoConferencia {
             "Fórmula sem prova independente. Exige conferência explícita antes da aprovação. " +
                 "Os itens mostram o recálculo do catálogo, não a prova da fórmula informada.",
             listOf(CampoConferencia.FORMULA),
-            itens,
+            itens
         )
     }
     return LaudoConferencia.criar(
         ClassificacaoConferencia.Verificado,
         "Recálculo independente dentro da tolerância de cada resultado.",
         emptyList(),
-        itens,
+        itens
     )
 }
 
@@ -174,14 +172,21 @@ fun laudoDosNumeros(
     reservaPercentual: BigDecimal = BigDecimal.ZERO,
     lancePercentual: BigDecimal = BigDecimal.ZERO,
     resultado: BigDecimal? = null,
-    temProvaIndependente: Boolean = true,
+    temProvaIndependente: Boolean = true
 ): LaudoConferencia {
     val campo = campoDoResultado(produto)
     val informados = if (resultado != null && campo != null) mapOf(campo to resultado) else emptyMap()
     return conferir(
         EntradaConferencia(
-            produto, valor, prazo, taxaPercentual, reservaPercentual, lancePercentual, informados, temProvaIndependente,
-        ),
+            produto,
+            valor,
+            prazo,
+            taxaPercentual,
+            reservaPercentual,
+            lancePercentual,
+            informados,
+            temProvaIndependente
+        )
     )
 }
 
@@ -255,27 +260,36 @@ private fun itemDe(campo: CampoConferencia, exato: BigDecimal, informado: BigDec
     val centavos = arredondarCentavos(exato)
     if (informado == null || cabe(exato, informado, tolerancia)) {
         return ItemConferencia(
-            campo, exato, centavos, informado, tolerancia, ClassificacaoConferencia.Verificado,
-            "Dentro da tolerância.",
+            campo,
+            exato,
+            centavos,
+            informado,
+            tolerancia,
+            ClassificacaoConferencia.Verificado,
+            "Dentro da tolerância."
         )
     }
     val diferenca = informado.subtract(exato).abs()
     return ItemConferencia(
-        campo, exato, centavos, informado, tolerancia, ClassificacaoConferencia.Inconsistencia,
+        campo,
+        exato,
+        centavos,
+        informado,
+        tolerancia,
+        ClassificacaoConferencia.Inconsistencia,
         "${campo.rotulo}: informado ${informado.toPlainString()} difere do recálculo ${exato.toPlainString()} " +
-            "em ${diferenca.toPlainString()}, acima da tolerância ${tolerancia.toPlainString()}.",
+            "em ${diferenca.toPlainString()}, acima da tolerância ${tolerancia.toPlainString()}."
     )
 }
 
 /** Igual à tolerância ainda confere. Acima dela, não. */
-private fun cabe(exato: BigDecimal, informado: BigDecimal, tolerancia: BigDecimal): Boolean =
-    informado.subtract(exato).abs().compareTo(tolerancia) <= 0
+private fun cabe(exato: BigDecimal, informado: BigDecimal, tolerancia: BigDecimal): Boolean = informado.subtract(exato).abs().compareTo(tolerancia) <= 0
 
 private fun revisao(texto: String) = LaudoConferencia.criar(
     ClassificacaoConferencia.RevisaoNecessaria,
     texto,
     listOf(CampoConferencia.FORMULA),
-    emptyList(),
+    emptyList()
 )
 
 private fun calcular(entrada: EntradaConferencia): List<Pair<CampoConferencia, BigDecimal>>? = when (entrada.produto) {
@@ -286,8 +300,7 @@ private fun calcular(entrada: EntradaConferencia): List<Pair<CampoConferencia, B
     else -> null
 }
 
-private fun fracao(percentual: BigDecimal): BigDecimal =
-    percentual.divide(BigDecimal("100"), CONTEXTO_CONFERENCIA)
+private fun fracao(percentual: BigDecimal): BigDecimal = percentual.divide(BigDecimal("100"), CONTEXTO_CONFERENCIA)
 
 /** Price. Taxa nula divide o valor pelo prazo e não divide por zero. */
 private fun prestacaoPrice(valor: BigDecimal, taxaPercentual: BigDecimal, prazo: Int): BigDecimal {
@@ -328,7 +341,7 @@ private fun sacPrice(entrada: EntradaConferencia): List<Pair<CampoConferencia, B
         CampoConferencia.TOTAL_PRICE to totalPrice,
         CampoConferencia.JUROS_PRICE to jurosPrice,
         CampoConferencia.TOTAL_SAC to entrada.valor.add(jurosSac, CONTEXTO_CONFERENCIA),
-        CampoConferencia.JUROS_SAC to jurosSac,
+        CampoConferencia.JUROS_SAC to jurosSac
     )
 }
 
@@ -342,7 +355,7 @@ private fun consorcio(entrada: EntradaConferencia): List<Pair<CampoConferencia, 
         CampoConferencia.ADMINISTRACAO to administracao,
         CampoConferencia.FUNDO_RESERVA to fundo,
         CampoConferencia.LANCE to entrada.valor.multiply(fracao(entrada.lancePercentual), CONTEXTO_CONFERENCIA),
-        CampoConferencia.TOTAL_CONSORCIO to total,
+        CampoConferencia.TOTAL_CONSORCIO to total
     )
 }
 
@@ -351,7 +364,7 @@ private fun giro(entrada: EntradaConferencia): List<Pair<CampoConferencia, BigDe
     return listOf(
         CampoConferencia.PARCELA_GIRO to parcela,
         CampoConferencia.TOTAL_GIRO to total,
-        CampoConferencia.JUROS_GIRO to juros,
+        CampoConferencia.JUROS_GIRO to juros
     )
 }
 
@@ -361,6 +374,6 @@ private fun antecipacao(entrada: EntradaConferencia): List<Pair<CampoConferencia
         .multiply(BigDecimal(entrada.prazo), CONTEXTO_CONFERENCIA)
     return listOf(
         CampoConferencia.LIQUIDO to entrada.valor.subtract(desconto, CONTEXTO_CONFERENCIA),
-        CampoConferencia.DESCONTO to desconto,
+        CampoConferencia.DESCONTO to desconto
     )
 }

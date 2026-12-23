@@ -46,7 +46,7 @@ sealed class Estado {
  */
 class Sessoes(
     private val armazenamento: ArmazenamentoSessao,
-    private val agora: () -> Long,
+    private val agora: () -> Long
 ) {
     private val tentativas = HashMap<Servico, Long>()
     private val recusadas = HashSet<Servico>()
@@ -87,8 +87,11 @@ class Sessoes(
         armazenamento.sair(validade(servico))
         armazenamento.guardar(servico.chave, token)
         armazenamento.guardar(validade(servico), expiraEm.toString())
-        if (refreshToken.isNullOrBlank()) armazenamento.sair(renovacao(servico))
-        else armazenamento.guardar(renovacao(servico), refreshToken)
+        if (refreshToken.isNullOrBlank()) {
+            armazenamento.sair(renovacao(servico))
+        } else {
+            armazenamento.guardar(renovacao(servico), refreshToken)
+        }
         tentativas.remove(servico)
         return true
     }

@@ -18,7 +18,7 @@ enum class FormatoCentral(val rotulo: String, val disponivel: Boolean) {
     PPTX("PPTX", false),
     XLSX("XLSX", false),
     MP4("MP4", false),
-    MENSAGEM("Mensagem", true),
+    MENSAGEM("Mensagem", true)
 }
 
 /** Ordem e conteúdo das seções de cada versão do material. */
@@ -27,13 +27,13 @@ enum class VersaoMaterial(val rotulo: String, val secoes: List<String>, val cont
     COMPLETA("Completa", listOf("explicacao", "risco", "memoria", "fonte")),
     EXECUTIVA("Executiva", listOf("risco", "explicacao", "fonte")),
     EDUCATIVA("Educativa", listOf("explicacao", "memoria", "risco", "fonte")),
-    INTERATIVA("Interativa", listOf("explicacao", "risco", "memoria", "fonte"), controles = true),
+    INTERATIVA("Interativa", listOf("explicacao", "risco", "memoria", "fonte"), controles = true)
 }
 
 enum class AlcanceHtml(val rotulo: String) {
     CONGELADO("HTML congelado"),
     PARAMETROS_SELECIONADOS("Parâmetros selecionados"),
-    TODOS_AUTORIZADOS("Todos os parâmetros autorizados"),
+    TODOS_AUTORIZADOS("Todos os parâmetros autorizados")
 }
 
 /** Um valor mostrado: `chave` técnica, rótulo e o texto exibido. */
@@ -48,7 +48,7 @@ data class CenarioPreparacao(
     val origemVersao: Int,
     /** true só para o aprovado sem alteração. */
     val aprovado: Boolean,
-    val previa: List<CampoPrevia>,
+    val previa: List<CampoPrevia>
 ) {
     val origem: String get() = if (aprovado) "Aprovado v$origemVersao" else "Cenário sobre o aprovado v$origemVersao"
 }
@@ -66,14 +66,18 @@ data class MaterialPreparado(
     val parametros: List<String>,
     val cenarios: List<CenarioPreparacao>,
     val html: String,
-    val sha256: String,
+    val sha256: String
 ) {
     val arquivo: String get() = nomeArquivo(produto, cliente, versao, false)
 }
 
 private val PARAMETROS = listOf("valor", "prazo", "taxa", "reserva", "lance")
 private val ROTULOS_PARAMETRO = mapOf(
-    "valor" to "Valor", "prazo" to "Meses", "taxa" to "Taxa (%)", "reserva" to "Reserva (%)", "lance" to "Lance (%)",
+    "valor" to "Valor",
+    "prazo" to "Meses",
+    "taxa" to "Taxa (%)",
+    "reserva" to "Reserva (%)",
+    "lance" to "Lance (%)"
 )
 private val TEXTOS_APROVADOS = listOf("produto", "cliente", "explicacao", "risco", "fonte", "indices")
 
@@ -94,7 +98,11 @@ private fun previaDe(dados: JSONObject): List<CampoPrevia> {
         CampoPrevia(k, ROTULOS_PARAMETRO.getValue(k), if (k == "valor") reais(n) else numero(n))
     }
     val resultado = resultadoEsperado(
-        produto, dados.optDouble("valor", 0.0), dados.optInt("prazo"), dados.optDouble("taxa", 0.0), dados.optDouble("reserva", 0.0),
+        produto,
+        dados.optDouble("valor", 0.0),
+        dados.optInt("prazo"),
+        dados.optDouble("taxa", 0.0),
+        dados.optDouble("reserva", 0.0)
     ) ?: dados.optDouble("valor", 0.0)
     return campos + CampoPrevia("resultado", "Resultado", reais(resultado))
 }
@@ -143,7 +151,7 @@ fun cenarioDePremissas(
     valores: Map<String, Double>,
     formula: String,
     calculo: String,
-    aprovado: Boolean,
+    aprovado: Boolean
 ): CenarioPreparacao {
     val original = cenariosDePreparacao(aprovada).first()
     val conhecida = JSONObject().put("formula", formula).put("calculo", calculo)
@@ -204,7 +212,7 @@ fun prepararHtml(
     escolhidos: List<CenarioPreparacao>,
     versao: VersaoMaterial,
     alcance: AlcanceHtml = AlcanceHtml.CONGELADO,
-    parametros: Set<String> = emptySet(),
+    parametros: Set<String> = emptySet()
 ): MaterialPreparado {
     aprovada.verificar()
     require(escolhidos.isNotEmpty()) { "Escolha ao menos um cenário." }
@@ -239,7 +247,7 @@ fun prepararHtml(
             val passo = if (k == "prazo") "1" else "0.01"
             corpo.append(
                 "<label>${ROTULOS_PARAMETRO.getValue(k)}<input type=\"range\" data-k=\"$k\" min=\"${limite.min}\"" +
-                    " max=\"${maxOf(limite.max, d.optDouble(k, 0.0))}\" step=\"$passo\" value=\"${d.optDouble(k, 0.0)}\"></label>",
+                    " max=\"${maxOf(limite.max, d.optDouble(k, 0.0))}\" step=\"$passo\" value=\"${d.optDouble(k, 0.0)}\"></label>"
             )
         }
         if (liberados.isNotEmpty()) corpo.append("<button type=\"button\">Restaurar</button>")
@@ -259,7 +267,7 @@ fun prepararHtml(
 
     return MaterialPreparado(
         aprovada.id, aprovada.versao, aprovada.produto, aprovada.cliente, versao, alcance, liberados,
-        escolhidos, documento, sha(documento),
+        escolhidos, documento, sha(documento)
     )
 }
 
@@ -307,7 +315,7 @@ fun diferencasDaPrevia(escolhidos: List<CenarioPreparacao>, documento: String): 
 fun impedimentosDoMaterial(
     material: MaterialPreparado,
     atual: Ficha,
-    documento: String,
+    documento: String
 ): List<String> {
     val saida = mutableListOf<String>()
     if (!atual.aprovada) saida += "Aprove o explicador antes de enviar."

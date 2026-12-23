@@ -39,10 +39,13 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
     var previa by remember { mutableStateOf<Previa?>(null) }
     var controle by remember { mutableStateOf<ControleRevisao?>(null) }
     var desfecho by remember { mutableStateOf<DesfechoRevisao?>(null) }
+
     /** Leitura das revisões, pedido ao revisor ou debate em curso. */
     var ocupado by remember { mutableStateOf(false) }
+
     /** Gravação da cópia em curso. A cópia de trabalho não pode mudar enquanto grava. */
     var gravando by remember { mutableStateOf(false) }
+
     /** Rascunho já gravado desta cópia: o botão some e não há segunda gravação. */
     var gravada by remember { mutableStateOf<Ficha?>(null) }
     var auditoria by remember { mutableStateOf<Auditoria?>(null) }
@@ -164,8 +167,11 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
             Text("Dois modelos concordarem não substitui a conferência matemática do app.")
             val bloqueios = a.bloqueios()
             Text(
-                if (bloqueios.isEmpty()) "Nada bloqueia apresentar ou compartilhar."
-                else "Bloqueios: ${bloqueios.size}. Crítica sem correção aplicada, ou premissa alta sem confirmação, impede apresentar e compartilhar.",
+                if (bloqueios.isEmpty()) {
+                    "Nada bloqueia apresentar ou compartilhar."
+                } else {
+                    "Bloqueios: ${bloqueios.size}. Crítica sem correção aplicada, ou premissa alta sem confirmação, impede apresentar e compartilhar."
+                }
             )
             Text("Divergências ainda sem decisão: ${a.divergencias().size}")
             Botao("Aceitar sugestões baixas e informativas") { aplicar { a.aceitarEmLote() } }
@@ -178,7 +184,7 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                         val situacao = a.situacao(ponto.id)
                         Text(
                             "${ponto.achado}\nPor quê: ${ponto.justificativa}\nReferência: ${ponto.referencia}\n" +
-                                "Situação: ${textoSituacao(situacao)}",
+                                "Situação: ${textoSituacao(situacao)}"
                         )
                         ponto.diferenca?.let { m ->
                             Text("Diferença proposta em ${m.campo}: de \"${m.antes}\" para \"${m.depois}\"")
@@ -186,8 +192,11 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                         if (situacao == Situacao.PENDENTE) {
                             when (g) {
                                 Gravidade.CRITICO ->
-                                    if (ponto.diferenca != null) Botao("Aplicar correção na cópia") { aplicar { a.aceitar(ponto.id) } }
-                                    else Text("Sem correção proposta. Corrija o explicador: esta crítica continua bloqueando.")
+                                    if (ponto.diferenca != null) {
+                                        Botao("Aplicar correção na cópia") { aplicar { a.aceitar(ponto.id) } }
+                                    } else {
+                                        Text("Sem correção proposta. Corrija o explicador: esta crítica continua bloqueando.")
+                                    }
                                 Gravidade.ALTO -> Botao("Confirmar premissa") { aplicar { a.confirmarPremissa(ponto.id) } }
                                 Gravidade.MEDIO -> {
                                     Botao("Incluir risco na cópia") { aplicar { a.incluirRisco(ponto.id) } }
@@ -235,11 +244,14 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
             val validacao = a.validacao()
             Text(
                 "Validações repetidas na cópia: " + (if (validacao.passou) "passaram" else "não passaram") +
-                    (validacao.laudo?.let { " · ${rotuloConferencia(it.classificacao)}" } ?: ""),
+                    (validacao.laudo?.let { " · ${rotuloConferencia(it.classificacao)}" } ?: "")
             )
             Text(
-                if (a.podeSeguirParaAprovacao()) "A cópia pode seguir para a aprovação. Quem aprova é você (D7)."
-                else "A cópia ainda não pode seguir para a aprovação.",
+                if (a.podeSeguirParaAprovacao()) {
+                    "A cópia pode seguir para a aprovação. Quem aprova é você (D7)."
+                } else {
+                    "A cópia ainda não pode seguir para a aprovação."
+                }
             )
             val hipoteses = origensDaCopia(a)
             if (hipoteses.isNotEmpty()) {
@@ -252,8 +264,11 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
             } else {
                 val recusa = coordenador.recusaDaCopia(ficha, a)
                 Text(
-                    if (recusa == null) "Gravar cria um rascunho novo, não aprovado. O explicador atual e o aprovado não mudam."
-                    else "Gravar fica bloqueado: $recusa",
+                    if (recusa == null) {
+                        "Gravar cria um rascunho novo, não aprovado. O explicador atual e o aprovado não mudam."
+                    } else {
+                        "Gravar fica bloqueado: $recusa"
+                    }
                 )
                 Botao(if (gravando) "Gravando…" else "Gravar cópia como rascunho novo (não aprovado)") {
                     if (recusa == null && !gravando && !ocupado) {

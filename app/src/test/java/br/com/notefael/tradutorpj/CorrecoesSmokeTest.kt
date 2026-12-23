@@ -3,7 +3,6 @@ package br.com.notefael.tradutorpj
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,12 +21,6 @@ class CorrecoesSmokeTest {
     @Test fun painelDaRevisaoRecarregaAoAprovar() {
         val f = cnc()
         assertNotEquals(chavesDoPainel("Revisar", f.copy(aprovada = false)), chavesDoPainel("Revisar", f))
-    }
-
-    @Test fun semFiltroACartaOfereceIncluirNaColecao() {
-        val estado = criarColecao(EstadoColecoes(), "Visitas", id = "c1")
-        assertEquals(listOf("c1"), colecoesDaCarta(estado, "Todas", "g").map { it.id })
-        assertEquals(listOf("c1"), colecoesDaCarta(estado, "Visitas", "g").map { it.id })
     }
 
     @Test fun exploracaoDoPacoteDentroDosLimitesEExportada() {

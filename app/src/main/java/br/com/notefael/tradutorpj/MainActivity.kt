@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.*
+import android.view.View
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.*
@@ -18,1034 +19,2184 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.gms.auth.api.identity.*
 import com.google.android.gms.common.api.Scope
-import kotlinx.coroutines.*
-import java.time.LocalDate
-import java.util.UUID
 import java.text.*
+import java.util.UUID
+import kotlinx.coroutines.*
 import org.json.JSONObject
 
-class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState)
-  enableEdgeToEdge()
-  setContent { Aplicativo() }
- }
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { Aplicativo() }
+    }
 }
-@Composable fun Botao(t:String,enabled:Boolean=true,acao:()->Unit){
- Button(acao,Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)){Text(t)}
+
+@Composable fun Botao(t: String, enabled: Boolean = true, acao: () -> Unit) {
+    Button(acao, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
 }
-@Composable fun Campo(t:String,v:String,multi:Boolean=false,f:(String)->Unit){
- OutlinedTextField(v,f,Modifier.fillMaxWidth(),label={Text(t)},minLines=if(multi)4 else 1,shape=RoundedCornerShape(16.dp))
+
+@Composable fun BotaoSecundario(t: String, enabled: Boolean = true, acao: () -> Unit) {
+    OutlinedButton(acao, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
 }
-@Composable fun Escolha(lista:List<String>,atual:String,f:(String)->Unit){
- Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-  lista.forEach{FilterChip(it==atual,{f(it)},{Text(it)},Modifier.heightIn(min=48.dp))}
- }
+
+@Composable fun BotaoTerciario(t: String, enabled: Boolean = true, acao: () -> Unit) {
+    TextButton(acao, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
 }
-fun String.busca()=Normalizer.normalize(lowercase(),Normalizer.Form.NFD).replace(Regex("\\p{M}"),"")
-/** O ajuste parte da ficha anterior: só o pedido novo precisa de produto e texto. */
-internal fun faltaParaGerar(ajustando:Boolean,produto:String,pedido:String)=!ajustando&&(produto.isBlank()||pedido.isBlank())
-internal fun reservaConfere(dados:String,fundo:Double)=kotlin.math.abs(JSONObject(dados).optDouble("reserva",0.0)-fundo)<1e-6
-internal fun clienteDoPedido(pedido:String)=interpretarDitado(pedido).cliente.orEmpty()
-internal class CamposDaFicha(val valor:String,val prazo:String,val taxa:String,val reserva:String)
-internal fun camposDaFicha(f:Ficha):CamposDaFicha{
- val o=runCatching{JSONObject(f.dadosDoLeitor())}.getOrElse{JSONObject()}
- return CamposDaFicha(o.optString("valor"),o.optString("prazo"),o.optString("taxa"),o.optString("reserva","0"))
-}
-/** Atualiza ou insere uma ficha na lista em memória preservando `ORDER BY data DESC`. */
-internal fun atualizarListaComFicha(lista:List<Ficha>,item:Ficha):List<Ficha> =
- (lista.filterNot{it.id==item.id}+item).sortedByDescending{it.data}
-/** Remove todas as fichas do grupo preservando a ordem relativa restante. */
-internal fun removerGrupoDaLista(lista:List<Ficha>,grupo:String):List<Ficha> =
- lista.filterNot{it.grupo==grupo}
-@Composable fun MainActivity.Aplicativo(){
- val ctx=this
- val bib=remember{Biblioteca.doProcesso(ctx)}
- val cofre=remember{Cofre(ctx)}
- val scope=rememberCoroutineScope()
- var tela by rememberSaveable{mutableStateOf(TELA_BOAS_VINDAS)}
- var prov by remember{mutableStateOf(GPT)}
- var tema by remember{mutableStateOf("Sistema")}
- var formato by remember{mutableStateOf("PDF")}
- var lista by remember{mutableStateOf(listOf<Ficha>())}
- var fila by remember{mutableStateOf(listOf<Ficha>())}
- var ficha by remember{mutableStateOf<Ficha?>(null)}
- val pedidoEstado=rememberSaveable{mutableStateOf("")}
- var pedido by pedidoEstado
- var produto by rememberSaveable{mutableStateOf("")}
- var produtoManual by rememberSaveable{mutableStateOf("")} // só seleção ou edição do usuário; o que o texto sugere não entra aqui
- var cliente by rememberSaveable{mutableStateOf("")}
- var valor by rememberSaveable{mutableStateOf("")}
- var prazo by rememberSaveable{mutableStateOf("")}
- var taxa by rememberSaveable{mutableStateOf("")}
- var reserva by rememberSaveable{mutableStateOf("2")}
- var materiaisNoPedido by rememberSaveable{mutableStateOf("")} // só o que o gerente incluiu em Materiais; ver blocoDoPedido
- var ajuste by rememberSaveable{mutableStateOf("")}
- var avisoAjuste by rememberSaveable{mutableStateOf("")} // o que falta informar em "Ajustar pedido"
- var busca by rememberSaveable{mutableStateOf("")}
- var filtro by rememberSaveable{mutableStateOf("Todos")}
- var modo by rememberSaveable{mutableStateOf(modoPersistido(null))}
- var modoManual by rememberSaveable{mutableStateOf("")}
- var trocaPendente by rememberSaveable{mutableStateOf("")}
- var instrucaoTravada by rememberSaveable{mutableStateOf("")}
- var textoTravado by rememberSaveable{mutableStateOf("")}
- var fichaId by rememberSaveable{mutableStateOf("")}
- var sessaoFicha by rememberSaveable{mutableStateOf("")}
- var sessaoControles by rememberSaveable{mutableStateOf("")}
- var revisaoId by rememberSaveable{mutableStateOf("")}
- var origem by rememberSaveable{mutableStateOf(TELA_BIBLIOTECA)}
- var jaRestaurou by rememberSaveable{mutableStateOf(false)}
- var favoritos by remember{mutableStateOf(setOf<String>())}
- var colecoes by remember{mutableStateOf(EstadoColecoes())}
- var situacaoFiltro by rememberSaveable{mutableStateOf("Aprovados")}
- var colecaoFiltro by rememberSaveable{mutableStateOf("Todas")}
- var desdeFiltro by rememberSaveable{mutableStateOf("")}
- var nomeColecao by rememberSaveable{mutableStateOf("")}
- var nomeRenomear by rememberSaveable{mutableStateOf("")}
- var navegou by remember{mutableStateOf(false)}
- val saindo=remember{mutableStateOf(false)}
- var erro by remember{mutableStateOf(ErroGeracao.MONTAGEM)}
- var detalhe by remember{mutableStateOf("")}
- var correcao by remember{mutableStateOf<Pair<String,String>?>(null)}
- val pedidos=remember{Pedidos()}
- var trabalho by remember{mutableStateOf<Job?>(null)}
- val ouvirEstado=remember{mutableStateOf(false)}
- var ouvir by ouvirEstado
- val sessaoEstado=remember{mutableStateOf(SessaoDitado())}
- var painelDitado by remember{mutableStateOf(PainelDitado("","","","","",emptyList(),emptyList()))}
- var manuais by rememberSaveable{mutableStateOf(emptyList<CampoConferido>())} // campos editados à mão nesta conferência; sobrevivem à rotação e zeram ao conferir
- var confirmar by remember{mutableStateOf(false)}
- var retomar by remember{mutableStateOf(false)}
- var conectado by remember{mutableStateOf(false)}
- var gemDesligado by remember{mutableStateOf(false)}
- var gptDesligado by remember{mutableStateOf(false)}
- var historicoAberto by rememberSaveable{mutableStateOf(false)}
- var linhasHistorico by remember{mutableStateOf<List<LinhaHistorico>?>(null)}
- var escolhasHistorico by remember{mutableStateOf(listOf<String>())}
- var diferencasHistorico by remember{mutableStateOf<List<ValorAlterado>?>(null)}
- var vistaHistorico by remember{mutableStateOf<RevisaoVista?>(null)}
- var painelRevisao by remember{mutableStateOf<PainelRevisao?>(null)}
- var conferenciaExplicita by remember(ficha?.id,ficha?.dados){mutableStateOf(false)}
- fun desligado(nome:String)=if(nome==GEM)gemDesligado else gptDesligado
- val fala=remember{if(android.os.Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else null}
- DisposableEffect(Unit){onDispose{fala?.destroy()}}
- fun avisoCurto(t:String)=Toast.makeText(ctx,t,Toast.LENGTH_LONG).show()
- fun preferir(k:String,v:String){scope.launch(Dispatchers.IO){bib.dao.definir(Preferencia(k,v))}}
- fun guardarLocal(item:Ficha){
-  if(item.aprovada)return
-  // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
-  scope.launch(start=CoroutineStart.UNDISPATCHED){
-   withContext(NonCancellable){Biblioteca.emOrdem{bib.dao.gravar(item)}}
-   lista=atualizarListaComFicha(lista,item)
-  }
- }
- fun abrirFicha(item:Ficha,destino:String,de:String){
-  if(item.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
-  origem=de;saindo.value=false;navegou=true
-  ficha=item;fichaId=item.id;cliente=item.cliente
-  val entrada=if(de==TELA_INICIO)OrigemAcesso.INICIO else OrigemAcesso.BIBLIOTECA
-  tela=telaDeAcesso(entrada,item.aprovada,destino)
- }
- /** Fora da ficha aberta, o snapshot da WebView não grava nem cria outra versão (D7, H9). */
- fun deixouFicha()=ignorarSnapshotDaFicha(saindo.value,tela)
- fun definirFila(passo:PassoFila,importadas:List<Ficha> = emptyList()){
-  val ids=filaApos(fila.map{it.id},passo)
-  val fonte=if(passo is PassoFila.Importou)importadas else fila
-  fila=ids.mapNotNull{id->fonte.find{it.id==id}}
- }
- fun seguirContinuidade(item:Ficha,acao:AcaoContinuidade){
-  if(item.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
-  origem=TELA_BIBLIOTECA;saindo.value=false;navegou=true
-  ficha=item;fichaId=item.id;cliente=item.cliente
-  definirFila(PassoFila.AbriuFicha(item.id))
-  tela=if(acao==AcaoContinuidade.ABRIR&&entraEmApresentacao(item.aprovada))"Apresentar" else telaDeAcesso(OrigemAcesso.BIBLIOTECA,item.aprovada,acao.destino)
- }
- fun guardarColecoes(e:EstadoColecoes){colecoes=e;preferir(CHAVE_COLECOES,gravarColecoes(e))}
- var acesso by remember { mutableStateOf<Pair<Servico,Long>?>(null) }
- fun cancelarAcesso(){
-  acesso?.let{cofre.sessoes.cancelar(it.first,it.second)}
-  acesso=null
- }
- fun entrar(nome:String,token:String,validade:Long,id:Long,refreshToken:String?=null){
-  if(!cofre.sessoes.concluir(servico(nome),id,token,validade,refreshToken))return
-  acesso=null
-  prov=nome;preferir("ia",nome);conectado=true;navegou=true;tela=if(retomar)"Confira antes de gerar" else TELA_INICIO;retomar=false
- }
- fun falhou(causa:Throwable?=null){
-  val pendente=acesso
-  if(causa is LoginRecusado&&pendente!=null){cofre.sessoes.recusar(pendente.first,pendente.second);acesso=null;conectado=cofre.ativo(prov)}
-  else cancelarAcesso()
-  if(causa is ContaExcluida)erro=ErroGeracao.CONTA_EXCLUIDA
-  tela=if(retomar)"Erro" else TELA_BOAS_VINDAS
-  avisoCurto(when(causa){
-   is LoginRecusado->"Acesso recusado. Nada foi conectado."
-   is ContaExcluida->ErroGeracao.CONTA_EXCLUIDA.texto(GEM)
-   else->"Não foi possível concluir o acesso. Tente novamente."
-  })
- }
- LaunchedEffect(Unit){
-  val prefs=withContext(Dispatchers.IO){bib.dao.preferencias().associate{it.chave to it.valor}}
-  tema=prefs["tema"]?:tema;formato=prefs["formato"]?:formato;prov=prefs["ia"]?:prov
-  gemDesligado=prefs["gem"]=="off";gptDesligado=prefs["gpt"]=="off"
-  favoritos=lerFavoritos(prefs[CHAVE_FAVORITOS])
-  colecoes=lerColecoes(prefs[CHAVE_COLECOES])
-  conectado=cofre.ativo(prov)
-  lista=withContext(Dispatchers.IO){bib.carregarInicial()}
-  if(!jaRestaurou){
-   if(!navegou){
-    modo=modoPersistido(prefs[CHAVE_MODO])
-    tela=destinoInicial(cofre.sessoes.estado(servico(prov)),lista.isEmpty())
-   }
-   jaRestaurou=true
-  }else{
-   val aplicada=retomar(Retomada(tela,fichaId,revisaoId,busca,origem),lista.associate{it.id to it.aprovada})
-   tela=aplicada.tela;fichaId=aplicada.fichaId;revisaoId=aplicada.revisaoId;busca=aplicada.busca;origem=aplicada.origem
-   ficha=if(tela in TELAS_DE_FICHA)lista.find{it.id==fichaId} else ficha
-   if(revisaoId.isNotBlank())historicoAberto=true
-  }
- }
- SideEffect{ficha?.let{fichaId=it.id}}
- LaunchedEffect(ficha?.id,revisaoId){
-  val id=revisaoId
-  val grupo=ficha?.grupo?:return@LaunchedEffect
-  if(id.isBlank()){vistaHistorico=null;return@LaunchedEffect}
-  val vista=runCatching{withContext(Dispatchers.IO){vistaReaberta(Historico(bib.revisoes,grupo),id)}}.getOrNull()
-  if(revisaoId==id&&ficha?.grupo==grupo){vistaHistorico=vista;if(vista==null)avisoCurto("Não foi possível reabrir essa revisão.")}
- }
- LaunchedEffect(chavesDoPainel(tela,ficha)){
-  val atual=ficha
-  if(tela!="Revisar"||atual==null)return@LaunchedEffect
-  val grupo=atual.grupo
-  val id=atual.id
-  val datas=(lista.filter{it.grupo==grupo}+atual).associate{it.id to it.data}
-  val painel=runCatching{withContext(Dispatchers.IO){
-   val h=Historico(bib.revisoes,grupo)
-   val revs=h.revisoes()
-   val linhas=linhasDoHistorico(revs,datas,runCatching{h.aprovada()?.id}.getOrNull())
-   val ultima=revs.lastOrNull()
-   val anterior=ultima?.let{u->u.origemId?.let{oid->revs.find{it.id==oid}}?:revs.dropLast(1).lastOrNull()}
-   val diff=if(ultima!=null&&anterior!=null)valoresAlterados(h.comparar(anterior,ultima)) else emptyList()
-   painelDaRevisao(atual.dados,linhas,diff)
-  }}.getOrElse{painelDaRevisao(atual.dados,emptyList(),emptyList())}
-  if(ficha?.id==id&&tela=="Revisar")painelRevisao=painel
- }
- LaunchedEffect(tela,ficha?.id,ficha?.aprovada){
-  val atual=ficha
-  if(tela=="Apresentar"&&atual!=null&&!entraEmApresentacao(atual.aprovada))tela="Revisar"
- }
- fun google(token:String?){
-  val id=acesso?.takeIf{it.first==Servico.GEMINI}?.second?:return
-  if(token==null){falhou();return}
-  scope.launch{
-   try{withContext(Dispatchers.IO){verificarGoogle(token)};entrar(GEM,token,System.currentTimeMillis()+15*60_000L,id)}
-   catch(e:Exception){falhou(e)}
-  }
- }
- val auth=remember{Identity.getAuthorizationClient(ctx)}
- val consentir=rememberLauncherForActivityResult(StartIntentSenderForResult()){r->
-  runCatching{google(auth.getAuthorizationResultFromIntent(r.data).accessToken)}.onFailure{falhou()}
- }
- fun login(nome:String){
-  if(!loginRealLiberado(ctx.packageName)){avisoCurto("Versão de teste, sem login real. Início e a biblioteca seguem offline.");navegou=true;if(tela !in ABAS_PRINCIPAIS)tela=TELA_INICIO;return}
-  if(desligado(nome)){avisoCurto("$nome desativado após recusa de acesso.");return}
-  cancelarAcesso()
-  val id=cofre.sessoes.iniciar(servico(nome))
-  acesso=servico(nome) to id
-  retomar=tela=="Erro"
-  tela="Conectando"
-  if(nome==GPT)trabalho=scope.launch{
-   try{
-    val token=withContext(Dispatchers.IO){loginCodex{uri->runOnUiThread{
-     runCatching{abrirUrlOAuthNoNavegador(ctx,uri)}.onFailure{falhou()}
-    }}}
-    entrar(GPT,token.token,token.validade,id,token.refreshToken)
-   }catch(e:Exception){if(isActive)falhou(e)}
-  } else {
-   val req=AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("email"),Scope("https://www.googleapis.com/auth/generative-language"))).build()
-   auth.authorize(req).addOnSuccessListener{
-    if(it.hasResolution())consentir.launch(IntentSenderRequest.Builder(it.pendingIntent!!).build()) else google(it.accessToken)
-   }.addOnFailureListener{falhou()}
-  }
- }
- var previaPortavel by remember{mutableStateOf<PreviaRestauracao?>(null)}
- var mensagemPortavel by remember{mutableStateOf<String?>(null)}
- var fasePortavel by remember{mutableStateOf(FasePortabilidade.OCIOSA)}
- val controlePortavel=remember{ControlePortabilidade(aoMudarFase={fasePortavel=it})}
- val exportar=rememberLauncherForActivityResult(CreateDocument("application/json")){uri->
-  if(uri!=null)scope.launch(start=CoroutineStart.UNDISPATCHED){
-   controlePortavel.executar(FasePortabilidade.EXPORTANDO){
-    val r=withContext(Dispatchers.IO){runCatching{exportarBibliotecaPara(ctx,bib,uri)}}
-    mensagemPortavel=r.getOrElse{ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.")}.let(::mensagemExportacao)
-   }
-  }
- }
- val importar=rememberLauncherForActivityResult(OpenDocument()){uri->
-  if(uri==null){definirFila(PassoFila.TerminouOuCancelou);return@rememberLauncherForActivityResult}
-  scope.launch(start=CoroutineStart.UNDISPATCHED){
-   controlePortavel.executar(FasePortabilidade.LENDO_PREVIA){
-    val r=withContext(Dispatchers.IO){runCatching{lerPreviaDoArquivo(ctx,bib,uri)}}
-    r.onSuccess{previaPortavel=it;mensagemPortavel=null}.onFailure{previaPortavel=null;mensagemPortavel=mensagemFalhaLeitura(it)}
-   }
-  }
- }
- fun confirmarPortabilidade(substituir:Boolean){
-  val p=previaPortavel?:return
-  scope.launch(start=CoroutineStart.UNDISPATCHED){
-   controlePortavel.executar(FasePortabilidade.RESTAURANDO){
-    val r=withContext(Dispatchers.IO){runCatching{restaurarNaBiblioteca(bib,p,true,substituir)}}
-     .getOrElse{ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.")}
-    previaPortavel=null;mensagemPortavel=mensagemResultado(r)
-    // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
-    if(r is ResultadoRestauracao.Restaurada){
-     val acervo=withContext(Dispatchers.IO){bib.acervoLocal()}
-     lista=acervo.fichas;favoritos=acervo.favoritos;colecoes=acervo.colecoes
-    }
-   }
-  }
- }
- val telaAtual=rememberUpdatedState(tela)
- fun iniciarExportacaoPortavel(){
-  scope.launch(start=CoroutineStart.UNDISPATCHED){
-   var abrirSeletor=false
-   controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO){
-    val preparo=withContext(Dispatchers.IO){
-     runCatching{prepararExportacaoBiblioteca(ctx,bib)}
-      .getOrElse{PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it))}
-    }
-    when(preparo){
-     is PreparoExportacao.Pronto->if(telaAtual.value=="Configurações"){mensagemPortavel=null;abrirSeletor=true}
-     is PreparoExportacao.Bloqueado->mensagemPortavel=preparo.motivo
-    }
-   }
-   if(abrirSeletor)exportar.launch("Tradutor-PJ.json")
-  }
- }
- fun soltarDitado(fim:FimCaptura){
-  val atual=sessaoEstado.value
-  if(!atual.ouvindo){ouvirEstado.value=false;return}
-  val encerrada=encerrarCaptura(atual,fim)
-  sessaoEstado.value=encerrada
-  pedidoEstado.value=encerrada.texto
-  ouvirEstado.value=false
-  fala?.cancel()
-  avisoDeFim(fim)?.let{avisoCurto(it)}
- }
- fun abrirMicrofone(){
-  val rec=fala?:return
-  if(!ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
-  if(!telaOuveDitado(telaAtual.value))return
-  sessaoEstado.value=iniciarCaptura(pedidoEstado.value)
-  ouvirEstado.value=true
-  rec.setRecognitionListener(object:RecognitionListener{
-   override fun onReadyForSpeech(p:Bundle?){}
-   override fun onBeginningOfSpeech(){}
-   override fun onRmsChanged(r:Float){}
-   override fun onBufferReceived(b:ByteArray?){}
-   override fun onEndOfSpeech(){}
-   override fun onEvent(i:Int,b:Bundle?){}
-   override fun onError(i:Int){
-    if(!sessaoEstado.value.ouvindo)return
-    val fim=fimPorErro(i)?:return
-    soltarDitado(fim)
-   }
-   override fun onPartialResults(b:Bundle?){
-    val t=b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?:return
-    val atual=aplicarParcial(sessaoEstado.value,t)
-    sessaoEstado.value=atual
-    pedidoEstado.value=atual.texto
-   }
-   override fun onResults(b:Bundle?){
-    val t=b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-    val atual=aplicarFinal(sessaoEstado.value,t)
-    sessaoEstado.value=atual
-    pedidoEstado.value=atual.texto
-    ouvirEstado.value=atual.ouvindo
-   }
-  })
-  val escuta=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-  if(runCatching{rec.startListening(escuta)}.isFailure)soltarDitado(FimCaptura.INTERRUPCAO)
- }
- val microfone=rememberLauncherForActivityResult(RequestPermission()){ok->
-  val bloqueio=bloqueioParaGravar(fala!=null,true,ok)
-  if(bloqueio!=null){avisoCurto(mensagemDitado(bloqueio));return@rememberLauncherForActivityResult}
-  abrirMicrofone()
- }
- fun tentarDitar(){
-  if(ouvirEstado.value){soltarDitado(FimCaptura.PARAR);return}
-  if(fala==null||Build.VERSION.SDK_INT<31){avisoCurto(mensagemDitado(BloqueioDitado.SEM_RECONHECIMENTO));return}
-  if(Build.VERSION.SDK_INT<33){avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA));return}
-  val consulta=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-  fala.checkRecognitionSupport(consulta,ctx.mainExecutor,object:RecognitionSupportCallback{
-   override fun onSupportResult(support:RecognitionSupport){
-    if(!telaOuveDitado(telaAtual.value)||!ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
-    if(!ptBrInstalado(support.installedOnDeviceLanguages)){avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA));return}
-    if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)abrirMicrofone()
-    else microfone.launch(Manifest.permission.RECORD_AUDIO)
-   }
-   override fun onError(error:Int){
-    if(!telaOuveDitado(telaAtual.value))return
-    avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA))
-   }
-  })
- }
- fun mudarPedido(novo:String){
-  val atual=sessaoEstado.value
-  if(!atual.ouvindo){pedidoEstado.value=novo;return}
-  val editada=editarCaptura(atual,novo)
-  sessaoEstado.value=editada
-  pedidoEstado.value=editada.texto
- }
- DisposableEffect(ctx){
-  val obs=LifecycleEventObserver{_,evento->if(evento==Lifecycle.Event.ON_PAUSE)soltarDitado(FimCaptura.PAUSA)}
-  ctx.lifecycle.addObserver(obs)
-  onDispose{ctx.lifecycle.removeObserver(obs)}
- }
- LaunchedEffect(tela){if(!telaOuveDitado(tela))soltarDitado(FimCaptura.PAUSA)}
- fun conferir(){
-  if(sessaoEstado.value.ouvindo)soltarDitado(FimCaptura.PAUSA)
-  val painel=leituraDaConferencia(produtoManual,pedido)
-  val lido=camposInferidos(painel,clienteDoPedido(pedido))
-  produto=painel.produto
-  valor=lido.valor
-  prazo=lido.prazo
-  taxa=lido.taxa
-  reserva=lido.reserva
-  cliente=lido.cliente
-  manuais=emptyList()
-  painelDitado=painel
-  tela="Confira antes de gerar"
- }
- fun refazerConferencia(novo:String){
-  if(novo==pedido)return
-  val painel=leituraDaConferencia(produtoManual,novo)
-  val depois=camposInferidos(painel,clienteDoPedido(novo))
-  val t=trocarInferidos(CamposInferidos(cliente,valor,prazo,taxa,reserva),manuais,depois)
-  pedido=novo;produto=painel.produto
-  cliente=t.cliente;valor=t.valor;prazo=t.prazo;taxa=t.taxa;reserva=t.reserva
-  painelDitado=painel
- }
- fun limparTroca(){modoManual="";trocaPendente="";instrucaoTravada="";textoTravado=""}
- fun gerarAgora(){
-  val anterior=ficha
-  val ajustando=anterior!=null&&ajuste.isNotBlank()
-  val numeros=if(!ajustando)LeituraDoAjuste.SoTexto else numerosDoAjuste(ajuste,anterior!!.produto,runCatching{conteudoDe(registroPlano(anterior.dados)).valores}.getOrDefault(emptyMap()))
-  if(numeros is LeituraDoAjuste.Falta){avisoAjuste=numeros.pergunta;tela="Ajustar pedido";return}
-  avisoAjuste=""
-  val fundo=if(produto=="Consórcio"&&!ajustando)reserva.replace(',','.').toDoubleOrNull() else 0.0
-  if(fundo==null||fundo !in 0.0..20.0){avisoCurto("Confira o fundo de reserva de 0% a 20%.");return}
-  val corpo=if(ajustando)pedido else textoEnviado(pedido,efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado).plano)
-  val texto="$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: $fundo%\nAjuste: $ajuste"+(if(materiaisNoPedido.isBlank())"" else "\n"+materiaisNoPedido)
-  if(faltaParaGerar(ajustando,produto,pedido)){avisoCurto("Informe o produto e o pedido.");return}
-  if(!ajustando&&texto.length>ComposicaoPedido.MAXIMO_PEDIDO){avisoCurto("Pedido longo demais. Resuma o texto.");return}
-  val tipo=if(ajustando)anterior!!.produto else produto
-  val grupo=anterior?.grupo?:UUID.randomUUID().toString()
-  val provedor=prov
-  pedidos.ativar(grupo)
-  val corrente=pedidos.iniciar()
-  detalhe="";correcao=null
-  tela="Gerando"
-  trabalho=scope.launch{
-   try{
-    var corrigido:Desfecho.AguardandoRevisao?=null
-    val conversa=if(!ajustando)null else if(numeros is LeituraDoAjuste.Numeros)Ajuste.MudarNumeros(ajuste,numeros.novos) else Ajuste.SoLinguagem(ajuste)
-    val (dados,origem)=withContext(Dispatchers.IO){
-     val origem=anterior?.let{registrarRevisao(bib.revisoes,grupo,it.id,it.dados)}
-     val envio=if(conversa!=null)Historico(bib.revisoes,grupo).contextoDoAjuste(origem!!,conversa) else texto
-     geracaoDoBuild(envio,provedor,cofre,tipo,Opcoes(
-      maximoPedido=if(ajustando)MAXIMO_CONTEXTO else ComposicaoPedido.MAXIMO_PEDIDO,
-      cancelado={!isActive},
-      conferir=if(ajustando)conferirConstantes(origem!!.conteudo,conversa) else {_->null},
-      aoCorrigir={corrigido=it})) to origem
-    }
-    if(!pedidos.aceitar(corrente))return@launch
-    if(tipo=="Consórcio"&&!ajustando)require(reservaConfere(dados,fundo))
-    val nova=Ficha(grupo=grupo,produto=tipo,cliente=(if(ajustando)anterior!!.cliente else cliente).ifBlank{"Dados ilustrativos"},versao=maxOf(anterior?.versao?:0,lista.filter{it.grupo==grupo}.maxOfOrNull{it.versao}?:0)+1,dados=dados)
-    withContext(Dispatchers.IO){
-     if(conversa!=null)Historico(bib.revisoes,grupo){nova.id}.ajustar(origem!!,conversa,conteudoDe(JSONObject(dados)))
-     else{
-      registrarRevisao(bib.revisoes,grupo,nova.id,dados)
-      // Liga os materiais deste atendimento ao grupo da ficha e abre um rascunho novo. Falha aqui não derruba a geração.
-      if(anterior==null)runCatching{repositorioDeMateriais(ctx).vincularRascunhoAoGrupo(grupo)}
-      Unit
-     }
-    }
-    correcao=corrigido?.let{nova.id to it.diagnosticoInicial.texto()}
-    definirFila(PassoFila.TerminouOuCancelou)
-    ficha=nova
-    guardarLocal(nova)
-    if(anterior==null)materiaisNoPedido=""
-    saindo.value=false
-    tela="Revisar"
-   }catch(e:Exception){
-    if(!isActive)return@launch
-    erro=erroDeGeracao(e)
-    if(e is RascunhoBloqueado)detalhe="Rascunho bloqueado depois de ${e.desfecho.tentativas} correção(ões): ${e.desfecho.diagnosticoInicial.texto()}. Nada foi salvo. Volte e ajuste o pedido."
-    if(erro==ErroGeracao.LOGIN||erro==ErroGeracao.CONTA_EXCLUIDA||erro==ErroGeracao.PROVEDOR_DESATIVADO){cofre.sessoes.revogar(servico(provedor));conectado=false}
-    if(erro==ErroGeracao.PROVEDOR_DESATIVADO){
-     if(provedor==GEM){gemDesligado=true;preferir("gem","off")}else{gptDesligado=true;preferir("gpt","off")}
-    }
-    tela="Erro"
-   }
-  }
- }
- fun abrirHistorico(){
-  linhasHistorico=null;escolhasHistorico=emptyList();diferencasHistorico=null;vistaHistorico=null;historicoAberto=true
- }
- LaunchedEffect(historicoAberto,ficha?.grupo,ficha?.id){
-  val atual=ficha
-  if(!historicoAberto||atual==null)return@LaunchedEffect
-  val grupo=atual.grupo
-  val datas=(lista.filter{it.grupo==grupo}+atual).associate{it.id to it.data}
-  val carregado=runCatching{withContext(Dispatchers.IO){
-   val h=Historico(bib.revisoes,grupo)
-   linhasDoHistorico(h.revisoes(),datas,h.aprovada()?.id)
-  }}.getOrElse{emptyList()}
-  if(historicoAberto&&ficha?.grupo==grupo)linhasHistorico=carregado
- }
- fun voltar(){
-  if(tela=="Apresentar"){
-   if(sessaoControles.isNotBlank())sessaoControles=conservarControles(sessaoControles,PassoApresentacao.SAIR)
-  }
-  if(historicoAberto){historicoAberto=false;revisaoId="";vistaHistorico=null;return}
-  saindo.value=true
-  soltarDitado(FimCaptura.PAUSA)
-  cancelarAcesso()
-  trabalho?.cancel();pedidos.cancelar()
-  val abandono=tela=="Revisar"||tela=="Detalhe"
-  val proxima=voltarSemCopia(Retomada(tela,ficha?.id?:fichaId,revisaoId,busca,origem),retomar,ficha!=null&&ajuste.isNotBlank())
-  tela=proxima.tela;revisaoId=proxima.revisaoId
-  if(tela !in TELAS_DE_FICHA&&tela!="Confira antes de gerar"&&tela!="Novo explicador"&&tela!="Gerando"&&tela!="Erro"&&tela!="Conectando"){
-   ficha=null;ajuste=""
-  }
-  if(abandono&&tela in ABAS_PRINCIPAIS)definirFila(PassoFila.TerminouOuCancelou)
- }
- BackHandler(tela !in ABAS_PRINCIPAIS&&tela!=TELA_BOAS_VINDAS){voltar()}
- val escuro=tema=="Escuro"||tema=="Sistema"&&isSystemInDarkTheme()
- val cores=coresDoApp(escuro)
- val aberta=ficha
- if(aberta!=null&&sessaoFicha!=aberta.id){
-  sessaoFicha=aberta.id
-  sessaoControles=runCatching{aberta.dadosDoLeitor()}.getOrDefault("")
- }
- val aprovadaNaTela=aberta?.aprovada==true
- val apresentar=barrasDaTela(tela,aprovadaNaTela)==BarrasSistema.IMERSIVA
- val chrome=chromeDaApresentacao(tela,aprovadaNaTela)
- DisposableEffect(apresentar,escuro){
-  val bars=WindowInsetsControllerCompat(window,window.decorView)
-  bars.isAppearanceLightStatusBars=!escuro
-  bars.isAppearanceLightNavigationBars=!escuro
-  if(apresentar)bars.hide(WindowInsetsCompat.Type.systemBars())
-  else bars.show(WindowInsetsCompat.Type.systemBars())
-  onDispose{bars.show(WindowInsetsCompat.Type.systemBars())}
- }
- MaterialTheme(colorScheme=cores){
-  Surface(Modifier.fillMaxSize(),color=cores.background,contentColor=cores.onSurface){
-   val f=ficha
-   val ver=tela in listOf("Revisar","Apresentar","Compartilhar com o cliente")&&f!=null
-   val abas=tela in ABAS_PRINCIPAIS
-   val corRascunho=corDeRascunho(escuro)
-   // H10: em paisagem, o rascunho fica ao lado dos controles; empilhado, o leitor ficaria sem altura.
-   val config=LocalConfiguration.current
-   val lado=ver&&tela=="Revisar"&&config.screenWidthDp>config.screenHeightDp
-   Column(Modifier.fillMaxSize()){
-   Box(Modifier.weight(1f)){
-   key(tela){
-    Column(Modifier.fillMaxSize().then(if(abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal=18.dp).then(if(ver)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-     val cabecalho:@Composable ()->Unit={
-      if(packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios",color=cores.primary)
-      if(tela!=TELA_INICIO&&tela!=TELA_BIBLIOTECA&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_AJUSTES)TextButton({voltar()}){Text(if(apresentar)"×  Fechar" else "←  Voltar")}
-      if(!apresentar&&tela!=TELA_INICIO&&tela!=TELA_BOAS_VINDAS&&tela!=TELA_BIBLIOTECA)Text(when(tela){"Revisar"->f?.produto?:"";"Erro"->erro.titulo(prov);else->tela},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-     }
-     if(!lado)cabecalho()
-     when(tela){
-      TELA_BOAS_VINDAS->{
-       Spacer(Modifier.height(20.dp))
-       Surface(color=Color(0xff0d3b7a),contentColor=Color.White,shape=RoundedCornerShape(28.dp)){
-        Column(Modifier.fillMaxWidth().padding(26.dp),verticalArrangement=Arrangement.spacedBy(22.dp)){
-         Text("▂ ▅ ▇   Tradutor PJ",style=MaterialTheme.typography.titleLarge)
-         Text("Explique números com clareza na frente do cliente",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-        }
-       }
-       listOf("Peça por voz ou texto","Contas com memória de cálculo e fonte oficial","Biblioteca offline para reusar").forEach{Text("✓   $it",Modifier.padding(6.dp))}
-       Botao("Entrar com ChatGPT"){login(GPT)}
-       OutlinedButton({login(GEM)},Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Entrar com Gemini")}
-       Botao("Continuar offline"){navegou=true;tela=TELA_INICIO}
-       TextButton({navegou=true;tela=TELA_BIBLIOTECA}){Text("Abrir biblioteca offline")}
-      }
-      TELA_INICIO->{
-       Text("Início",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-       Campo(if(ouvir)"Transcrição ao vivo" else "Peça um explicador por voz ou texto",pedido,true){mudarPedido(it)}
-       Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
-       if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
-       Text("Modo preferido para novos pedidos")
-       Escolha(listOf(SELECAO_AUTOMATICA)+MODOS_PEDIDO,modo){modo=it;preferir(CHAVE_MODO,it)}
-       Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.",style=MaterialTheme.typography.bodySmall)
-       Botao("Conferir pedido"){
-        origem=TELA_INICIO;saindo.value=false;navegou=true
-        ficha=null;ajuste="";produto="";produtoManual="";manuais=emptyList();revisaoId="";historicoAberto=false
-        limparTroca();conferir()
-       }
-       val secoes=secoesInicio(lista.map{cartaoDe(it)},favoritos)
-       if(!secoes.temAlguma)Text("Nenhum rascunho ainda. Peça o primeiro explicador por voz ou texto.")
-       ListaInicio(secoes,corRascunho,{item->lista.find{it.id==item.id}?.let{abrirFicha(it,"Revisar",TELA_INICIO)}},{item,atalho->lista.find{it.id==item.id}?.let{abrirFicha(it,atalho,TELA_INICIO)}},{item->
-        favoritos=if(item.grupo in favoritos)favoritos-item.grupo else favoritos+item.grupo
-        preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))
-       })
-      }
-      "Biblioteca"->{
-       val hoje=LocalDate.now()
-       val indice=remember(lista,hoje){indexarBiblioteca(lista,hoje)}
-       Text("Pronto para abrir sem internet")
-       Campo("Buscar por produto ou cliente",busca){busca=it}
-       val sugestoes=remember(lista,busca,hoje,indice){
-        if(busca.isNotBlank())sugestoesGerais(lista,busca,hoje,indice).take(4) else emptyList()
-       }
-       sugestoes.forEach{s->
-        TextButton({busca=s.rotulo.substringBefore(" ·")}){Text(s.rotulo)}
-       }
-       Escolha(listOf("Todos")+produtos,filtro){filtro=it}
-       Escolha(listOf("Todos","Rascunhos","Aprovados","Desatualizados"),situacaoFiltro){situacaoFiltro=it}
-       Campo("A partir de (dd/mm/aaaa)",desdeFiltro){desdeFiltro=it}
-       Escolha(listOf("Todas")+colecoes.colecoes.map{it.nome},colecaoFiltro){colecaoFiltro=it}
-       Campo("Nova coleção",nomeColecao){nomeColecao=it}
-       TextButton({
-        val novo=criarColecao(colecoes,nomeColecao,id=UUID.randomUUID().toString())
-        if(novo!=colecoes){guardarColecoes(novo);nomeColecao=""}
-       }){Text("Criar coleção")}
-       if(colecaoFiltro!="Todas"){
-        Campo("Novo nome da coleção",nomeRenomear){nomeRenomear=it}
-        TextButton({
-         val id=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
-         if(id!=null){
-          val novo=renomearColecao(colecoes,id,nomeRenomear)
-          if(novo!=colecoes){colecaoFiltro=nomeRenomear.trim();guardarColecoes(novo);nomeRenomear=""}
-         }
-        }){Text("Renomear coleção")}
-       }
-       val recentesAgora=remember(lista,hoje,indice){recentes(lista,hoje,indice=indice)}
-       if(recentesAgora.isNotEmpty()){
-        Text("Recentes",fontWeight=FontWeight.Bold)
-        recentesAgora.take(5).forEach{r->
-         TextButton({seguirContinuidade(r.ficha,r.acao)}){Text(r.ficha.produto+" · "+r.ficha.cliente+" · "+r.acao.rotulo)}
-        }
-       }
-       Botao("+   Novo explicador"){origem=TELA_BIBLIOTECA;fila=emptyList();ficha=null;pedido="";ajuste="";produto="";produtoManual="";manuais=emptyList();tela="Novo explicador"}
-       val situacaoPedida=when(situacaoFiltro){
-        "Rascunhos"->SituacaoRevisao.RASCUNHO
-        "Desatualizados"->SituacaoRevisao.DESATUALIZADO
-        "Todos"->null
-        else->SituacaoRevisao.APROVADO
-       }
-       val colecaoId=colecoes.colecoes.find{it.nome==colecaoFiltro}?.id
-       val desdeMillis=remember(desdeFiltro){millisDoDia(desdeFiltro)}
-       val itens=remember(lista,favoritos,colecoes,busca,filtro,desdeMillis,situacaoPedida,colecaoId,hoje,indice){
-        filtrarBiblioteca(lista,favoritos,colecoes,FiltroColecao(busca,if(filtro=="Todos")null else filtro,desdeMillis,null,situacaoPedida,colecaoId),hoje,indice)
-       }
-       if(itens.isEmpty())Text(when{
-        lista.isEmpty()->"Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
-        situacaoFiltro=="Aprovados"&&lista.none{it.aprovada}->"Nenhum aprovado ainda. Rascunhos ficam no Início."
-        else->"Nenhum explicador encontrado para essa busca."
-       },Modifier.padding(22.dp))
-       itens.forEach{item->
-        val atual=item.ficha
-        Card({
-         if(atual.id!=fichaId){revisaoId="";historicoAberto=false;vistaHistorico=null}
-         origem=TELA_BIBLIOTECA;saindo.value=false;navegou=true;definirFila(PassoFila.AbriuFicha(atual.id));ficha=atual;fichaId=atual.id;cliente=atual.cliente;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,atual.aprovada,"Detalhe")
-        },Modifier.fillMaxWidth()){
-         Column(Modifier.padding(18.dp)){
-          Text(atual.produto,style=MaterialTheme.typography.titleLarge);Text(atual.cliente)
-          val selo=when(item.situacao){
-           SituacaoRevisao.RASCUNHO->"Rascunho v"+atual.versao
-           SituacaoRevisao.DESATUALIZADO->"Desatualizado · aprovado v"+atual.versao
-           else->"Aprovado v"+atual.versao+" · offline"
-          }
-          Text(selo,color=if(item.situacao==SituacaoRevisao.RASCUNHO)corRascunho else cores.primary)
-          if(item.favorito)Text("Favorito",fontWeight=FontWeight.Bold)
-          val nomes=colecoes.colecoes.filter{atual.grupo in it.grupos}.joinToString{it.nome}
-          if(nomes.isNotEmpty())Text("Coleções: "+nomes)
-          TextButton({seguirContinuidade(atual,item.acao)}){Text(item.acao.rotulo)}
-          TextButton({favoritos=if(atual.grupo in favoritos)favoritos-atual.grupo else favoritos+atual.grupo;preferir(CHAVE_FAVORITOS,gravarFavoritos(favoritos))}){Text(if(atual.grupo in favoritos)"Remover dos favoritos" else "Favoritar")}
-          colecoesDaCarta(colecoes,colecaoFiltro,atual.grupo).forEach{colecao->
-           val dentro=atual.grupo in colecao.grupos
-           val sufixo=if(colecao.nome==colecaoFiltro)"" else " "+colecao.nome
-           TextButton({guardarColecoes(if(dentro)removerDaColecao(colecoes,colecao.id,atual.grupo) else incluirNaColecao(colecoes,colecao.id,atual.grupo))}){Text(if(dentro)"Tirar da coleção"+sufixo else "Incluir na coleção"+sufixo)}
-          }
-         }
-        }
-       }
-      }
-      "Novo explicador"->{
-       Text("O que você quer explicar ao cliente?")
-       Escolha(produtos,produto){produto=it;produtoManual=it;mudarPedido("Explique $it para ")}
-       Campo(if(ouvir)"Transcrição ao vivo" else "Seu pedido",pedido,true){mudarPedido(it)}
-       Botao(if(ouvir)"Microfone ativo · Parar" else "Ditar pedido"){tentarDitar()}
-       if(ouvir)Botao("Cancelar ditado"){soltarDitado(FimCaptura.CANCELAR)}
-       Botao("Conferir pedido"){limparTroca();conferir()}
-       MateriaisAtendimento(aoIncluirNoPedido={lista->materiaisNoPedido=blocoDoPedido(lista)})
-      }
-      "Confira antes de gerar"->{
-       Campo("Pedido transcrito",pedido,true){refazerConferencia(it)}
-       if(materiaisNoPedido.isNotBlank())Text("Materiais no pedido (só leitura):\n"+materiaisNoPedido,style=MaterialTheme.typography.bodySmall)
-       if(painelDitado.ambiguidades.isNotEmpty()){
-        Text("Ambiguidades")
-        painelDitado.ambiguidades.forEach{Text(it.pergunta+" ("+it.trecho+")")}
-       }
-       if(painelDitado.correcoes.isNotEmpty()){
-        Text("Correções aplicadas")
-        painelDitado.correcoes.forEach{Text(it.original+" → "+it.normalizado)}
-       }
-       Campo("Produto",produto){produto=it;produtoManual=it;painelDitado=painelDitado.copy(ambiguidades=painelDitado.ambiguidades.filter{a->a.campo!=CampoDitado.PRODUTO}+ambiguidadesDeProduto(it,pedido))};Campo("Cliente",cliente){cliente=it;manuais=marcarEditado(manuais,CampoConferido.CLIENTE)}
-       Campo("Valor",valor){valor=it;manuais=marcarEditado(manuais,CampoConferido.VALOR)};Campo("Prazo em meses",prazo){prazo=it;manuais=marcarEditado(manuais,CampoConferido.PRAZO)};Campo("Taxas",taxa){taxa=it;manuais=marcarEditado(manuais,CampoConferido.TAXA)}
-       if(produto=="Consórcio")Campo("Fundo de reserva (%) · exemplo editável",reserva){reserva=it;manuais=marcarEditado(manuais,CampoConferido.RESERVA)}
-       val efeitoModo=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,modoManual,instrucaoTravada,textoTravado)
-       PainelDoModo(efeitoModo,trocaPendente,{trocaPendente=it},{
-        val base=efeitoNaTela(modo,pedido,produto,valor,prazo,taxa,"","","")
-        modoManual=trocaPendente;instrucaoTravada=base.instrucao?:"";textoTravado=pedido;trocaPendente=""
-       })
-       Botao("Gerar com $prov"){gerarAgora()}
-      }
-      "Conectando","Gerando"->{CircularProgressIndicator();Text(if(tela=="Gerando")"Montando seu explicador · Meta de até 1 min\nBanco Central · Cálculos · Memória e fontes" else "Conectando sua conta...");Botao("Cancelar"){voltar()}}
-      "Erro"->{
-       Text(erro.texto(prov))
-       if(detalhe.isNotEmpty())Text(detalhe)
-       if(erro.tentarNovamente&&!desligado(prov))Botao("Tentar novamente"){gerarAgora()}
-       if(!desligado(prov))Botao("Entrar com $prov"){login(prov)}
-       val outro=if(prov==GPT)GEM else GPT
-       if(!desligado(outro))Botao("Gerar com $outro"){prov=outro;conectado=cofre.ativo(outro);if(conectado||packageName.endsWith(".qa"))tela=if(ficha==null)"Confira antes de gerar" else "Ajustar pedido" else login(outro)}
-       Botao("Usar explicador salvo"){tela="Biblioteca"}
-      }
-      "Ajustar pedido"->{
-       Escolha(listOf("Linguagem mais simples","Mais visual","Adicionar exemplo do dia a dia"),ajuste){ajuste=it;avisoAjuste=""}
-       Campo("O que mudar?",ajuste,true){ajuste=it;avisoAjuste=""}
-       if(avisoAjuste.isNotBlank())Text(avisoAjuste,color=cores.error)
-       Botao("Gerar nova versão"){gerarAgora()}
-      }
-      "Detalhe"->if(f!=null){
-       Text(f.produto+" · "+f.cliente,style=MaterialTheme.typography.titleLarge)
-       Campo("Trocar cliente",cliente){cliente=it}
-       Botao("Trocar cliente"){
-        val origemFicha=f
-        val nome=cliente
-        scope.launch{
-         runCatching{withContext(Dispatchers.IO){bib.trocarCliente(origemFicha,nome)}}
-          .onSuccess{copia->
-           lista=atualizarListaComFicha(lista,copia.ficha);ficha=copia.ficha;fichaId=copia.ficha.id;cliente=copia.ficha.cliente
-           saindo.value=false;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,false,"Revisar")
-           if(copia.restos.isNotEmpty())avisoCurto("Confira restos do nome anterior: "+copia.restos.joinToString())
-          }
-          .onFailure{avisoCurto(it.message?:"Não foi possível trocar o cliente.")}
-        }
-       }
-       Botao("Abrir offline"){definirFila(PassoFila.AbriuFicha(f.id));saindo.value=false;ficha=f;fichaId=f.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,f.aprovada,"Abrir offline")}
-       Text("Versões")
-       lista.filter{it.grupo==f.grupo}.forEach{v->TextButton({definirFila(PassoFila.AbriuFicha(v.id));saindo.value=false;ficha=v;fichaId=v.id;tela=telaDeAcesso(OrigemAcesso.BIBLIOTECA,v.aprovada,"Abrir offline")}){Text((if(v.aprovada)"Aprovado" else "Rascunho")+" v"+v.versao+" · "+DateFormat.getDateInstance(DateFormat.MEDIUM,java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data)))}}
-       TextButton({confirmar=true}){Text("Apagar explicador")}
-       if(confirmar)AlertDialog({confirmar=false},title={Text("Apagar todas as versões?")},confirmButton={TextButton({
-        confirmar=false;val grupo=f.grupo;scope.launch{val apagou=withContext(Dispatchers.IO){bib.excluirComConfirmacao(grupo,true)};if(apagou){lista=removerGrupoDaLista(lista,grupo);tela="Biblioteca"}}
-       }){Text("Apagar")}},dismissButton={TextButton({confirmar=false}){Text("Cancelar")}})
-      }
-      "Configurações"->{
-       Text("Conta de IA · $prov "+if(conectado)"conectado" else "desconectado")
-       Escolha(listOf(GPT,GEM),prov){if(!desligado(it)){prov=it;preferir("ia",it);conectado=cofre.ativo(it)}}
-       Botao(if(conectado)"Desconectar" else "Entrar com $prov"){if(conectado){cofre.sessoes.desconectar(servico(prov));conectado=false}else login(prov)}
-       Text("Aparência");Escolha(listOf("Claro","Escuro","Sistema"),tema){tema=it;preferir("tema",it)}
-       Text("Formato padrão");Escolha(listOf("PDF","HTML"),formato){formato=it;preferir("formato",it)}
-       PortabilidadeTela(ctx,bib,previaPortavel,mensagemPortavel,fasePortavel,
-        {iniciarExportacaoPortavel()},{if(!controlePortavel.ocupada)importar.launch(arrayOf("application/json"))},
-        {substituir->confirmarPortabilidade(substituir)},
-        {controlePortavel.executarCancelamento{previaPortavel=null;mensagemPortavel=mensagemResultado(ResultadoRestauracao.NaoConfirmada)}})
-       Text("Tradutor PJ 0.1.0 · $aviso")
-      }
-     }
-     if(ver&&f!=null){
-      val laudoRevisao=if(chrome.laudo&&tela=="Revisar")laudoParaRevisao(f.produto,f.dados) else null
-      val situacao:@Composable ()->Unit={
-      if(!apresentar)Text(if(f.aprovada)"✓ Aprovado v"+f.versao else "Rascunho · Revisar",color=if(f.aprovada)cores.primary else corRascunho)
-      if(laudoRevisao!=null)Text(textoLaudo(laudoRevisao),color=when(laudoRevisao.classificacao){
-       ClassificacaoConferencia.Verificado->cores.primary
-       ClassificacaoConferencia.RevisaoNecessaria->corRascunho
-       ClassificacaoConferencia.Inconsistencia->cores.error
-      })
-      if(chrome.laudo&&tela=="Revisar"&&!f.aprovada)avisoSemConferencia(f.produto)?.let{Text(it,color=corRascunho,fontWeight=FontWeight.Bold)}
-      if(chrome.notas&&tela=="Revisar"&&!historicoAberto){
-       val p=painelRevisao
-       Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())){
-        if(p==null)Text("Carregando revisão…")
-        else{
-         Text("Revisão ativa",fontWeight=FontWeight.Bold);Text(p.ativa)
-         Text("Comparação com a anterior",fontWeight=FontWeight.Bold);Text(p.comparacao)
-         Text("Memória",fontWeight=FontWeight.Bold);Text(p.memoria)
-         Text("Fontes",fontWeight=FontWeight.Bold);Text(p.fontes)
-         Text("Riscos",fontWeight=FontWeight.Bold);Text(p.riscos)
-        }
-       }
-       AcessoPesquisaAuditoria(f,bib.revisoes,cofre){guardarLocal(it)}
-      }
-      }
-       var web by remember{mutableStateOf<WebViewIsolada?>(null)}
-      val guardaAprovacao=remember(f.id){GuardaReentrada()}
-      correcao?.takeIf{it.first==f.id&&!f.aprovada}?.let{Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.")}
-      fun transitar(destino:String){
-       if(!podeExportarOuApresentar(f.aprovada,destino)){tela="Revisar";return}
-       f.verificar()
-       val leitor=web?:run{avisoCurto("Aguarde o carregamento do explicador.");return}
-       leitor.capturar{raw->
-        runCatching{
-         val dados=org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0)
-         validar(JSONObject(dados))
-         val aoVivo=tela=="Apresentar"&&entraEmApresentacao(f.aprovada)
-         if(aoVivo){
-          val gravada=versaoGravada(f.dadosDoLeitor())
-          val explorado=if(webViewJsonEquivalente(dados,gravada))gravada else estadoDeExploracao(gravada,dados,f.controlesDoPacote())
-          if(explorado==null){avisoCurto("A exploração ficou fora dos limites aprovados.");return@capturar}
-          sessaoFicha=f.id
-          sessaoControles=conservarControles(explorado,PassoApresentacao.ABRIR_PREVIA)
-          tela=destino
-         }else if(webViewJsonEquivalente(dados,f.dadosDoLeitor()))tela=destino
-         else {
-          val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
-          if(copia!=null){ficha=copia;guardarLocal(copia)}
-          tela="Revisar"
-         }
-        }.onFailure{avisoCurto("Aguarde o carregamento do explicador.")}
-       }
-      }
-      var dadosEstaveis by remember(f.id){mutableStateOf(f.dados)}
-      var falhaLeitor by remember(f.id){mutableStateOf("")}
-      var reabertura by remember(f.id){mutableIntStateOf(0)}
-      val temExploracao=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
-      var modoExportacao by remember(f.id,tela){mutableStateOf(if(temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO)}
-      var erroCompartilhar by remember(f.id,tela){mutableStateOf("")}
-      DisposableEffect(f.id,tela){
-       onDispose{
-        val exploracaoPreservada=sessaoFicha==f.id&&sessaoControles.isNotBlank()&&!webViewJsonEquivalente(sessaoControles,f.dadosDoLeitor())
-        if(tela=="Compartilhar com o cliente"&&exploracaoPreservada&&modoExportacao==ModoExportacao.APROVADO){
-         web?.aplicarEstado(conservarControles(sessaoControles,PassoApresentacao.APRESENTAR))
-        }
-       }
-      }
-      val leitorOuHistorico:@Composable ColumnScope.()->Unit={
-      key(f.id,f.aprovada){
-        if(historicoAberto){
-         HistoricoPainel(linhasHistorico,escolhasHistorico,diferencasHistorico,vistaHistorico,corRascunho,{historicoAberto=false;revisaoId="";vistaHistorico=null},{id->
-          val proxima=if(id in escolhasHistorico)escolhasHistorico-id else if(escolhasHistorico.size<2)escolhasHistorico+id else listOf(escolhasHistorico.last(),id)
-          escolhasHistorico=proxima;diferencasHistorico=null
-          if(proxima.size==2)scope.launch{
-           val diff=runCatching{withContext(Dispatchers.IO){
-            val h=Historico(bib.revisoes,f.grupo)
-            val a=h.reabrir(proxima[0]);val b=h.reabrir(proxima[1])
-            val par=if(a.numero<=b.numero)a to b else b to a
-            valoresAlterados(h.comparar(par.first,par.second))
-           }}.getOrElse{emptyList()}
-           if(escolhasHistorico==proxima)diferencasHistorico=diff
-          }
-         },{id->revisaoId=id;tela=telaDeAcesso(OrigemAcesso.HISTORICO,f.aprovada,"Apresentar")},modifier=Modifier.weight(1f))
-        }else if(falhaLeitor.isNotEmpty()){
-         Text(falhaLeitor)
-         Botao(if(f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável"){falhaLeitor="";web=null;reabertura++}
-        }else key(reabertura,escuro){
-         var htmlAberto by remember{mutableStateOf<String?>(null)}
-         LaunchedEffect(escuro){
-          val item=f
-          val lido=runCatching{withContext(Dispatchers.IO){bib.recuperarPendencia(item);bib.reabrir(item,escuro)}}.getOrElse{
-           falhaLeitor="Não foi possível abrir o explicador."
-           return@LaunchedEffect
-          }
-          if(ficha?.id!=item.id||ficha?.aprovada!=item.aprovada)return@LaunchedEffect
-          val html=documentoDeAbertura(lido)
-          if(html==null)falhaLeitor="O arquivo aprovado não está no aparelho. Nada foi regenerado."
-          else htmlAberto=html
-         }
-         val html=htmlAberto
-         if(html==null)Text("Abrindo explicador…",Modifier.weight(1f))
-         else AndroidView(factory={c->WebViewIsolada(c).also{leitor->
-          web=leitor
-          leitor.abrir(html,aoReceberSnapshot={raw->
-           runCatching{org.json.JSONArray("[$raw]").getString(0).also{validar(JSONObject(it))}}
-            .onSuccess{dados->
-             if(!webViewJsonEquivalente(dados,dadosEstaveis)){
-              dadosEstaveis=dados
-              val aoVivo=(tela=="Apresentar"||tela=="Compartilhar com o cliente")&&f.aprovada
-              if(aoVivo){
-               if(!leitor.aplicacaoEmCurso){
-                val transicao=avaliarSnapshotAoVivo(tela,f.aprovada,modoExportacao,dados,f.dadosDoLeitor(),f.controlesDoPacote())
-                if(transicao.atualizarSessao&&transicao.sessaoControles!=null){
-                 val novo=transicao.sessaoControles
-                 if(sessaoFicha!=f.id||!webViewJsonEquivalente(novo,sessaoControles)){
-                  sessaoFicha=f.id
-                  sessaoControles=novo
-                 }
-                 if(modoExportacao!=transicao.modoExportacao){
-                  modoExportacao=transicao.modoExportacao
-                 }
+
+@Composable fun Campo(
+    t: String,
+    v: String,
+    multi: Boolean = false,
+    erro: String? = null,
+    apoio: String? = null,
+    f: (String) -> Unit
+) {
+    OutlinedTextField(
+        v,
+        f,
+        Modifier.fillMaxWidth(),
+        label = { Text(t) },
+        isError = erro != null,
+        supportingText = if (erro != null || apoio != null) {
+            {
+                when {
+                    erro != null && apoio != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(erro, Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        Text(apoio)
+                    }
+                    erro != null -> Text(erro)
+                    else -> Text(apoio!!)
                 }
-               }
-              }else if(!deixouFicha()){
-               val copia=rascunhoDaAlteracao(f,dados,System.currentTimeMillis(),UUID.randomUUID().toString())
-               if(copia!=null){ficha=copia;guardarLocal(copia)}
-               else if(!f.aprovada){
-                val atualizada=f.copy(dados=comVisualPreservado(f.dados,dados))
-                ficha=atualizada;guardarLocal(atualizada)
-               }
-              }
-             }
             }
-          },aoFalhar={motivo->
-           val atual=ficha?:f
-           val recuperado=webViewDadosAposFalha(atual.aprovada,atual.dados,dadosEstaveis)
-           val seguinte=atual.copy(dados=if(atual.aprovada)recuperado else comVisualPreservado(atual.dados,recuperado))
-           if(!deixouFicha()){
-            ficha=seguinte
-            if(!seguinte.aprovada)guardarLocal(seguinte)
-           }
-           falhaLeitor=motivo
-          })
-          val estado=sessaoControles
-          val aplicarAoAbrir=tela=="Apresentar"||(tela=="Compartilhar com o cliente"&&modoExportacao==ModoExportacao.EXPLORACAO)
-          if(aplicarAoAbrir&&sessaoFicha==f.id&&estado.isNotBlank()&&!webViewJsonEquivalente(estado,f.dadosDoLeitor())){
-           leitor.aplicarEstado(conservarControles(estado,if(tela=="Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
-          }
-         }},modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),onReset=null,onRelease={leitor->
-          leitor.encerrar();if(web===leitor)web=null
-         })
-        }
-      }
-      }
-       val restaurarAprovados:()->Unit={
-        val original=restaurarValores(f.dadosDoLeitor())
-        sessaoFicha=f.id
-        sessaoControles=conservarControles(original,if(apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
-        modoExportacao=ModoExportacao.APROVADO
-        erroCompartilhar=""
-        web?.aplicarEstado(original)
-       }
-       val acoes:@Composable ()->Unit={
-       if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada&&(apresentar||tela=="Compartilhar com o cliente")){
-        val visivel=if(temExploracao&&(apresentar||modoExportacao==ModoExportacao.EXPLORACAO))sessaoControles else f.dadosDoLeitor()
-        val textoCenario=cenarioAtual(visivel,f.dadosDoLeitor(),f.controlesDoPacote())
-        val emExploracao=textoCenario=="Cenário: exploração"
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-          if(emExploracao)Box(Modifier.size(8.dp).background(corRascunho,RoundedCornerShape(50)))
-          Text(textoCenario,color=if(emExploracao)corRascunho else cores.onSurfaceVariant,fontWeight=if(emExploracao)FontWeight.SemiBold else FontWeight.Normal)
-         }
-         TextButton(restaurarAprovados,Modifier.heightIn(min=48.dp)){Text("Restaurar valores")}
-        }
-       }
-       if(!historicoAberto&&falhaLeitor.isEmpty()&&!f.aprovada){
-       if(chrome.edicao&&fila.isEmpty())TextButton({tela="Ajustar pedido"}){Text("Ajustar pedido")}
-       if(chrome.historico)TextButton({abrirHistorico()}){Text("Histórico de revisões")}
-       val liberado=laudoRevisao==null||podeAprovar(laudoRevisao.classificacao,conferenciaExplicita)
-       if(laudoRevisao?.classificacao==ClassificacaoConferencia.RevisaoNecessaria&&!conferenciaExplicita)Botao("Conferi esta revisão"){conferenciaExplicita=true}
-       if(liberado)Botao("Aprovar e salvar"){
-        if(!guardaAprovacao.entrar())return@Botao
-        val atual=web
-        if(atual==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return@Botao}
-        val base=f
-        atual.capturar{raw->
-         val dados=runCatching{org.json.JSONArray("[${raw?:throw IllegalStateException()}]").getString(0).also{validar(JSONObject(it))}}.getOrNull()
-         if(dados==null){guardaAprovacao.liberar();avisoCurto("Aguarde o carregamento do explicador.");return@capturar}
-         val gravado=comVisualPreservado(base.dados,dados)
-         val laudoSalvo=laudoParaRevisao(base.produto,gravado)
-         if(laudoSalvo!=null&&!podeAprovar(laudoSalvo.classificacao,conferenciaExplicita)){guardaAprovacao.liberar();avisoCurto("Inconsistência impede aprovar. Não há liberação manual.");return@capturar}
-         val agora=if(fila.isEmpty())System.currentTimeMillis() else base.data
-         val congelado=runCatching{congelar(base,dados,agora)}.getOrElse{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.");return@capturar}
-         scope.launch{
-          runCatching{withContext(Dispatchers.IO){
-           Biblioteca.emOrdem{bib.aprovarCongelado(congelado)}
-           runCatching{Historico(bib.revisoes,congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes,congelado.ficha.grupo,congelado.ficha.id,congelado.ficha.dados).id)}
-          }}.onSuccess{
-           lista=atualizarListaComFicha(lista,congelado.ficha);definirFila(PassoFila.Aprovou);ficha=fila.firstOrNull()?:congelado.ficha;avisoCurto("Aprovado e salvo na biblioteca")
-          }.onFailure{guardaAprovacao.liberar();avisoCurto("Falha ao salvar.")}
-         }
-        }
-       }else if(laudoRevisao?.classificacao==ClassificacaoConferencia.Inconsistencia)Text("Inconsistência impede aprovar. Não há liberação manual.")
-       }else if(!historicoAberto&&falhaLeitor.isEmpty()&&tela=="Compartilhar com o cliente"&&f.aprovada){
-       if(erroCompartilhar.isNotEmpty()){
-        Surface(color=cores.errorContainer,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()){
-         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-          Text(erroCompartilhar,color=cores.onErrorContainer)
-          TextButton(restaurarAprovados,Modifier.heightIn(min=48.dp)){Text("Restaurar valores",color=cores.onErrorContainer,fontWeight=FontWeight.SemiBold)}
-         }
-        }
-       }
-       if(temExploracao){
-        Text("Versão para envio",color=cores.onSurfaceVariant,fontWeight=FontWeight.SemiBold)
-        val fundoAmbar=if(escuro)Color(0xff3b2408) else Color(0xfffff3e0)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-         FilterChip(
-          selected=modoExportacao==ModoExportacao.APROVADO,
-          onClick={
-           modoExportacao=ModoExportacao.APROVADO
-           erroCompartilhar=""
-           web?.aplicarEstado(f.dadosDoLeitor())
-          },
-          label={Text("Valores aprovados")},
-          modifier=Modifier.weight(1f).heightIn(min=48.dp),
-         )
-         FilterChip(
-          selected=modoExportacao==ModoExportacao.EXPLORACAO,
-          onClick={
-           modoExportacao=ModoExportacao.EXPLORACAO
-           erroCompartilhar=""
-           web?.aplicarEstado(sessaoControles)
-          },
-          label={Text("Exploração atual")},
-          modifier=Modifier.weight(1f).heightIn(min=48.dp),
-          colors=FilterChipDefaults.filterChipColors(selectedContainerColor=fundoAmbar,selectedLabelColor=corRascunho),
-          border=FilterChipDefaults.filterChipBorder(enabled=true,selected=modoExportacao==ModoExportacao.EXPLORACAO,selectedBorderColor=corRascunho,selectedBorderWidth=1.dp),
-         )
-        }
-        Text(
-         if(modoExportacao==ModoExportacao.EXPLORACAO)"O arquivo identificará que os valores vêm da exploração ao vivo."
-         else "O arquivo usará os valores oficiais aprovados na versão v${f.versao}.",
-         color=cores.onSurfaceVariant,
-        )
-       }
-       CentralCompartilhamento(ctx,f,formato,
-        aoPdf={i->erroCompartilhar="";web?.let{compartilhar(ctx,f,it,true,i,modoExportacao){motivo->erroCompartilhar=motivo}}},
-        aoHtmlExplicador={i->erroCompartilhar="";web?.let{compartilhar(ctx,f,it,false,i,modoExportacao){motivo->erroCompartilhar=motivo}}},
-        painelMp4={i->
-         var capitulosVideo by remember(f.id){mutableStateOf(CapituloVideo.entries.toSet())}
-         PainelVideoExport(ctx,f,web,i,capitulosVideo,{capitulosVideo=it},{})
-        })
-       }else if(!historicoAberto&&falhaLeitor.isEmpty()&&f.aprovada){
-       if(chrome.edicao&&fila.isEmpty())TextButton({
-        val campos=camposDaFicha(f)
-        cliente=f.cliente;produto=f.produto;produtoManual=f.produto;valor=campos.valor;prazo=campos.prazo
-        taxa=campos.taxa;reserva=campos.reserva
-        pedido="Explique "+produto;ajuste="";avisoAjuste="";tela="Ajustar pedido"
-       }){Text("Criar nova versão")}
-       if(chrome.historico)TextButton({abrirHistorico()}){Text("Histórico de revisões")}
-       if(!apresentar)Botao("Apresentar"){transitar("Apresentar")}
-       if(chrome.compartilhar)TextButton({transitar("Compartilhar com o cliente")}){Text("Compartilhar")}
-      }
-      }
-      if(lado)Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-       Column(Modifier.weight(1f).fillMaxHeight()){leitorOuHistorico()}
-       Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){cabecalho();situacao();acoes()}
-      }else{situacao();leitorOuHistorico();acoes()}
-     }
-    }
-   }
-   }
-   if(abas)BarraPrincipal(tela){navegou=true;saindo.value=false;tela=it}
-   }
-  }
- }
+        } else {
+            null
+        },
+        minLines = if (multi)4 else 1,
+        shape = RoundedCornerShape(16.dp)
+    )
 }
+
+@Composable fun Escolha(lista: List<String>, atual: String, f: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        lista.forEach { FilterChip(it == atual, { f(it) }, { Text(it) }, Modifier.heightIn(min = 48.dp)) }
+    }
+}
+fun String.busca() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+
+/** O ajuste parte da ficha anterior: só o pedido novo precisa de produto e texto. */
+internal fun faltaParaGerar(ajustando: Boolean, produto: String, pedido: String) = !ajustando && (produto.isBlank() || pedido.isBlank())
+internal fun textoInicialProduto(produto: String) = "Explique $produto para "
+
+/** Só preenche o modelo inicial se o campo estiver vazio ou igual a um modelo automático, e nunca durante ditado ativo. */
+internal fun pedidoAposEscolherProduto(
+    pedidoAtual: String,
+    produtoEscolhido: String,
+    ouvindo: Boolean,
+    catalogo: List<String> = produtos
+): String? {
+    if (ouvindo)return null
+    val limpo = pedidoAtual.trim()
+    val podePreencher = limpo.isEmpty() || catalogo.any { limpo == textoInicialProduto(it).trim() }
+    return if (podePreencher)textoInicialProduto(produtoEscolhido) else null
+}
+internal data class ValidacaoConferencia(
+    val erroPedido: String? = null,
+    val erroProduto: String? = null,
+    val erroReserva: String? = null,
+    val fundoReserva: Double? = 0.0
+) {
+    val valido: Boolean get() = erroPedido == null && erroProduto == null && erroReserva == null
+}
+
+/** Valida todos os campos de Confira antes de gerar de uma vez para exibir erros inline. */
+internal fun validarConferencia(
+    produto: String,
+    pedido: String,
+    reserva: String,
+    tamanhoTotal: Int,
+    ajustando: Boolean = false,
+    maximo: Int = ComposicaoPedido.MAXIMO_PEDIDO
+): ValidacaoConferencia {
+    if (ajustando)return ValidacaoConferencia(fundoReserva = 0.0)
+    val erroPedido = when {
+        pedido.isBlank() -> "Descreva o pedido antes de gerar."
+        tamanhoTotal > maximo -> "Pedido longo demais ($tamanhoTotal / $maximo). Resuma o texto."
+        else -> null
+    }
+    val erroProduto = if (produto.isBlank())"Informe o produto." else null
+    val fundo = if (produto == "Consórcio")reserva.replace(',', '.').trim().toDoubleOrNull() else 0.0
+    val erroReserva = if (produto == "Consórcio" && (fundo == null || fundo !in 0.0..20.0))"Informe um valor entre 0% e 20%." else null
+    return ValidacaoConferencia(erroPedido, erroProduto, erroReserva, fundo)
+}
+internal enum class AcaoErro { TENTAR_NOVAMENTE, ENTRAR, OUTRO_PROVEDOR, USAR_SALVO }
+
+/** Garante no máximo um botão primário preenchido na tela de erro. */
+internal fun acaoPrincipalErro(erro: ErroGeracao, provDesligado: Boolean, outroDesligado: Boolean): AcaoErro = when {
+    (erro == ErroGeracao.LOGIN || erro == ErroGeracao.CONTA_EXCLUIDA) && !provDesligado -> AcaoErro.ENTRAR
+    erro.tentarNovamente && !provDesligado -> AcaoErro.TENTAR_NOVAMENTE
+    !outroDesligado -> AcaoErro.OUTRO_PROVEDOR
+    !provDesligado -> AcaoErro.ENTRAR
+    else -> AcaoErro.USAR_SALVO
+}
+internal fun rotuloVersaoApp(versionName: String?, textoAviso: String = aviso): String {
+    val versao = versionName?.trim().orEmpty()
+    val prefixo = if (versao.isNotEmpty())"Tradutor PJ $versao" else "Tradutor PJ"
+    return "$prefixo · $textoAviso"
+}
+internal fun versaoInstalada(context: android.content.Context): String? = runCatching {
+    val pm = context.packageManager
+    val info = if (Build.VERSION.SDK_INT >= 33) {
+        pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(context.packageName, 0)
+    }
+    info.versionName
+}.getOrNull()
+internal fun reservaConfere(dados: String, fundo: Double) = kotlin.math.abs(JSONObject(dados).optDouble("reserva", 0.0) - fundo) < 1e-6
+internal fun clienteDoPedido(pedido: String) = interpretarDitado(pedido).cliente.orEmpty()
+internal class CamposDaFicha(val valor: String, val prazo: String, val taxa: String, val reserva: String)
+internal fun camposDaFicha(f: Ficha): CamposDaFicha {
+    val o = runCatching { JSONObject(f.dadosDoLeitor()) }.getOrElse { JSONObject() }
+    return CamposDaFicha(o.optString("valor"), o.optString("prazo"), o.optString("taxa"), o.optString("reserva", "0"))
+}
+
+/** Atualiza ou insere uma ficha na lista em memória preservando `ORDER BY data DESC`. */
+internal fun atualizarListaComFicha(lista: List<Ficha>, item: Ficha): List<Ficha> = (lista.filterNot { it.id == item.id } + item).sortedByDescending { it.data }
+
+/** Remove todas as fichas do grupo preservando a ordem relativa restante. */
+internal fun removerGrupoDaLista(lista: List<Ficha>, grupo: String): List<Ficha> = lista.filterNot { it.grupo == grupo }
+internal val ALTURA_PREVIA_COMPARTILHAMENTO = 300.dp
+
+/** Revisar e Apresentar mantêm o leitor fixo ocupando a tela; Compartilhar rola verticalmente. */
+internal fun telaComLeitorFixo(tela: String, temFicha: Boolean): Boolean = temFicha && tela in listOf("Revisar", "Apresentar")
+internal fun telaCompartilharRolavel(tela: String, temFicha: Boolean): Boolean = temFicha && tela == "Compartilhar com o cliente"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainActivity.Aplicativo() {
+    val ctx = this
+    val bib = remember { Biblioteca.doProcesso(ctx) }
+    val cofre = remember { Cofre(ctx) }
+    val scope = rememberCoroutineScope()
+    var tela by rememberSaveable { mutableStateOf(TELA_BOAS_VINDAS) }
+    var prov by remember { mutableStateOf(GPT) }
+    var tema by remember { mutableStateOf("Sistema") }
+    var formato by remember { mutableStateOf("PDF") }
+    var lista by remember { mutableStateOf(listOf<Ficha>()) }
+    var fila by remember { mutableStateOf(listOf<Ficha>()) }
+    var ficha by remember { mutableStateOf<Ficha?>(null) }
+    val pedidoEstado = rememberSaveable { mutableStateOf("") }
+    var pedido by pedidoEstado
+    var produto by rememberSaveable { mutableStateOf("") }
+    var produtoManual by rememberSaveable { mutableStateOf("") } // só seleção ou edição do usuário; o que o texto sugere não entra aqui
+    var cliente by rememberSaveable { mutableStateOf("") }
+    var valor by rememberSaveable { mutableStateOf("") }
+    var prazo by rememberSaveable { mutableStateOf("") }
+    var taxa by rememberSaveable { mutableStateOf("") }
+    var reserva by rememberSaveable { mutableStateOf("2") }
+    var materiaisNoPedido by rememberSaveable { mutableStateOf("") } // só o que o gerente incluiu em Materiais; ver blocoDoPedido
+    var ajuste by rememberSaveable { mutableStateOf("") }
+    var avisoAjuste by rememberSaveable { mutableStateOf("") } // o que falta informar em "Ajustar pedido"
+    var busca by rememberSaveable { mutableStateOf("") }
+    var filtro by rememberSaveable { mutableStateOf("Todos") }
+    var modo by rememberSaveable { mutableStateOf(modoPersistido(null)) }
+    var modoManual by rememberSaveable { mutableStateOf("") }
+    var trocaPendente by rememberSaveable { mutableStateOf("") }
+    var instrucaoTravada by rememberSaveable { mutableStateOf("") }
+    var textoTravado by rememberSaveable { mutableStateOf("") }
+    var fichaId by rememberSaveable { mutableStateOf("") }
+    var sessaoFicha by rememberSaveable { mutableStateOf("") }
+    var sessaoControles by rememberSaveable { mutableStateOf("") }
+    var revisaoId by rememberSaveable { mutableStateOf("") }
+    var origem by rememberSaveable { mutableStateOf(TELA_BIBLIOTECA) }
+    var jaRestaurou by rememberSaveable { mutableStateOf(false) }
+    var favoritos by remember { mutableStateOf(setOf<String>()) }
+    var colecoes by remember { mutableStateOf(EstadoColecoes()) }
+    var situacaoFiltro by rememberSaveable { mutableStateOf("Aprovados") }
+    var colecaoFiltroId by rememberSaveable { mutableStateOf<String?>(null) }
+    var desdeFiltro by rememberSaveable { mutableStateOf("") }
+    var somenteFavoritosFiltro by rememberSaveable { mutableStateOf(false) }
+    var folhaFiltrosAberta by rememberSaveable { mutableStateOf(false) }
+    var criarColecaoAberto by rememberSaveable { mutableStateOf(false) }
+    var navegou by remember { mutableStateOf(false) }
+    val saindo = remember { mutableStateOf(false) }
+    var erro by remember { mutableStateOf(ErroGeracao.MONTAGEM) }
+    var detalhe by remember { mutableStateOf("") }
+    var correcao by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val pedidos = remember { Pedidos() }
+    var trabalho by remember { mutableStateOf<Job?>(null) }
+    val ouvirEstado = remember { mutableStateOf(false) }
+    var ouvir by ouvirEstado
+    val sessaoEstado = remember { mutableStateOf(SessaoDitado()) }
+    var painelDitado by remember { mutableStateOf(PainelDitado("", "", "", "", "", emptyList(), emptyList())) }
+    var manuais by rememberSaveable { mutableStateOf(emptyList<CampoConferido>()) } // campos editados à mão nesta conferência; sobrevivem à rotação e zeram ao conferir
+    var confirmar by remember { mutableStateOf(false) }
+    var retomar by remember { mutableStateOf(false) }
+    var conectado by remember { mutableStateOf(false) }
+    var gemDesligado by remember { mutableStateOf(false) }
+    var gptDesligado by remember { mutableStateOf(false) }
+    var historicoAberto by rememberSaveable { mutableStateOf(false) }
+    var linhasHistorico by remember { mutableStateOf<List<LinhaHistorico>?>(null) }
+    var escolhasHistorico by remember { mutableStateOf(listOf<String>()) }
+    var diferencasHistorico by remember { mutableStateOf<List<ValorAlterado>?>(null) }
+    var vistaHistorico by remember { mutableStateOf<RevisaoVista?>(null) }
+    var painelRevisao by remember { mutableStateOf<PainelRevisao?>(null) }
+    var conferenciaExplicita by remember(ficha?.id, ficha?.dados) { mutableStateOf(false) }
+    var validacaoConferencia by remember { mutableStateOf(ValidacaoConferencia()) }
+    fun desligado(nome: String) = if (nome == GEM)gemDesligado else gptDesligado
+    val fala = remember { if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else null }
+    DisposableEffect(Unit) { onDispose { fala?.destroy() } }
+    fun avisoCurto(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_LONG).show()
+    fun preferir(k: String, v: String) {
+        scope.launch(Dispatchers.IO) { bib.dao.definir(Preferencia(k, v)) }
+    }
+    fun guardarLocal(item: Ficha) {
+        if (item.aprovada)return
+        // UNDISPATCHED entra na fila na ordem das chamadas; NonCancellable não perde o que já está na fila.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) { Biblioteca.emOrdem { bib.dao.gravar(item) } }
+            lista = atualizarListaComFicha(lista, item)
+        }
+    }
+    fun abrirFicha(item: Ficha, destino: String, de: String) {
+        if (item.id != fichaId) {
+            revisaoId = ""
+            historicoAberto = false
+            vistaHistorico = null
+        }
+        origem = de
+        saindo.value = false
+        navegou = true
+        ficha = item
+        fichaId = item.id
+        cliente = item.cliente
+        val entrada = if (de == TELA_INICIO)OrigemAcesso.INICIO else OrigemAcesso.BIBLIOTECA
+        tela = telaDeAcesso(entrada, item.aprovada, destino)
+    }
+    var duplicandoModelo by remember { mutableStateOf(false) }
+    fun abrirModeloInicial(modelo: Ficha, de: String) {
+        if (!entraEmApresentacao(modelo.aprovada))return
+        if (modelo.id != fichaId) {
+            revisaoId = ""
+            historicoAberto = false
+            vistaHistorico = null
+        }
+        origem = de
+        saindo.value = false
+        navegou = true
+        ficha = modelo
+        fichaId = modelo.id
+        cliente = modelo.cliente
+        tela = "Apresentar"
+    }
+    fun duplicarModeloInicial(modelo: Ficha, de: String) {
+        if (duplicandoModelo)return
+        duplicandoModelo = true
+        scope.launch {
+            val r = try {
+                withContext(Dispatchers.IO) { Biblioteca.emOrdem { bib.reusarNoAcervo(CaminhoReuso.REUTILIZAR_ESTRUTURA, modelo) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ResultadoReuso.Recusado("Não foi possível duplicar o modelo. Nada foi alterado.")
+            } finally {
+                duplicandoModelo = false
+            }
+            when (r) {
+                is ResultadoReuso.Criado -> {
+                    lista = atualizarListaComFicha(lista, r.ficha)
+                    abrirFicha(r.ficha, "Revisar", de)
+                }
+                is ResultadoReuso.Recusado -> avisoCurto(r.motivo)
+                ResultadoReuso.DoZero -> Unit
+            }
+        }
+    }
+
+    /** Fora da ficha aberta, o snapshot da WebView não grava nem cria outra versão (D7, H9). */
+    fun deixouFicha() = ignorarSnapshotDaFicha(saindo.value, tela)
+    fun definirFila(passo: PassoFila, importadas: List<Ficha> = emptyList()) {
+        val ids = filaApos(fila.map { it.id }, passo)
+        val fonte = if (passo is PassoFila.Importou)importadas else fila
+        fila = ids.mapNotNull { id -> fonte.find { it.id == id } }
+    }
+    fun seguirContinuidade(item: Ficha, acao: AcaoContinuidade) {
+        if (item.id != fichaId) {
+            revisaoId = ""
+            historicoAberto = false
+            vistaHistorico = null
+        }
+        origem = TELA_BIBLIOTECA
+        saindo.value = false
+        navegou = true
+        ficha = item
+        fichaId = item.id
+        cliente = item.cliente
+        definirFila(PassoFila.AbriuFicha(item.id))
+        tela = if (acao == AcaoContinuidade.ABRIR && entraEmApresentacao(item.aprovada))"Apresentar" else telaDeAcesso(OrigemAcesso.BIBLIOTECA, item.aprovada, acao.destino)
+    }
+    fun guardarColecoes(e: EstadoColecoes) {
+        colecoes = e
+        preferir(CHAVE_COLECOES, gravarColecoes(e))
+    }
+    var acesso by remember { mutableStateOf<Pair<Servico, Long>?>(null) }
+    fun cancelarAcesso() {
+        acesso?.let { cofre.sessoes.cancelar(it.first, it.second) }
+        acesso = null
+    }
+    fun entrar(nome: String, token: String, validade: Long, id: Long, refreshToken: String? = null) {
+        if (!cofre.sessoes.concluir(servico(nome), id, token, validade, refreshToken))return
+        acesso = null
+        prov = nome
+        preferir("ia", nome)
+        conectado = true
+        navegou = true
+        tela = if (retomar)"Confira antes de gerar" else TELA_INICIO
+        retomar = false
+    }
+    fun falhou(causa: Throwable? = null) {
+        val pendente = acesso
+        if (causa is LoginRecusado && pendente != null) {
+            cofre.sessoes.recusar(pendente.first, pendente.second)
+            acesso = null
+            conectado = cofre.ativo(prov)
+        } else {
+            cancelarAcesso()
+        }
+        if (causa is ContaExcluida)erro = ErroGeracao.CONTA_EXCLUIDA
+        tela = if (retomar)"Erro" else TELA_BOAS_VINDAS
+        avisoCurto(
+            when (causa) {
+                is LoginRecusado -> "Acesso recusado. Nada foi conectado."
+                is ContaExcluida -> ErroGeracao.CONTA_EXCLUIDA.texto(GEM)
+                else -> "Não foi possível concluir o acesso. Tente novamente."
+            }
+        )
+    }
+    LaunchedEffect(Unit) {
+        val prefs = withContext(Dispatchers.IO) { bib.dao.preferencias().associate { it.chave to it.valor } }
+        tema = prefs["tema"] ?: tema
+        formato = prefs["formato"] ?: formato
+        prov = prefs["ia"] ?: prov
+        gemDesligado = prefs["gem"] == "off"
+        gptDesligado = prefs["gpt"] == "off"
+        favoritos = lerFavoritos(prefs[CHAVE_FAVORITOS])
+        colecoes = lerColecoes(prefs[CHAVE_COLECOES])
+        conectado = cofre.ativo(prov)
+        lista = withContext(Dispatchers.IO) { bib.carregarInicial() }
+        if (!jaRestaurou) {
+            if (!navegou) {
+                modo = modoPersistido(prefs[CHAVE_MODO])
+                tela = destinoInicial(cofre.sessoes.estado(servico(prov)), lista.isEmpty())
+            }
+            jaRestaurou = true
+        } else {
+            val disponiveis = combinarComModelosIniciais(lista)
+            val aplicada = retomar(Retomada(tela, fichaId, revisaoId, busca, origem), disponiveis.associate { it.id to it.aprovada })
+            tela = aplicada.tela
+            fichaId = aplicada.fichaId
+            revisaoId = aplicada.revisaoId
+            busca = aplicada.busca
+            origem = aplicada.origem
+            ficha = if (tela in TELAS_DE_FICHA)disponiveis.find { it.id == fichaId } else ficha
+            if (revisaoId.isNotBlank())historicoAberto = true
+        }
+    }
+    SideEffect { ficha?.let { fichaId = it.id } }
+    LaunchedEffect(ficha?.id, revisaoId) {
+        val id = revisaoId
+        val grupo = ficha?.grupo ?: return@LaunchedEffect
+        if (id.isBlank()) {
+            vistaHistorico = null
+            return@LaunchedEffect
+        }
+        val vista = runCatching { withContext(Dispatchers.IO) { vistaReaberta(Historico(bib.revisoes, grupo), id) } }.getOrNull()
+        if (revisaoId == id && ficha?.grupo == grupo) {
+            vistaHistorico = vista
+            if (vista == null)avisoCurto("Não foi possível reabrir essa revisão.")
+        }
+    }
+    LaunchedEffect(chavesDoPainel(tela, ficha)) {
+        val atual = ficha
+        if (tela != "Revisar" || atual == null)return@LaunchedEffect
+        val grupo = atual.grupo
+        val id = atual.id
+        val datas = (lista.filter { it.grupo == grupo } + atual).associate { it.id to it.data }
+        val painel = runCatching {
+            withContext(Dispatchers.IO) {
+                val h = Historico(bib.revisoes, grupo)
+                val revs = h.revisoes()
+                val linhas = linhasDoHistorico(revs, datas, runCatching { h.aprovada()?.id }.getOrNull())
+                val ultima = revs.lastOrNull()
+                val anterior = ultima?.let { u -> u.origemId?.let { oid -> revs.find { it.id == oid } } ?: revs.dropLast(1).lastOrNull() }
+                val diff = if (ultima != null && anterior != null)valoresAlterados(h.comparar(anterior, ultima)) else emptyList()
+                painelDaRevisao(atual.dados, linhas, diff)
+            }
+        }.getOrElse { painelDaRevisao(atual.dados, emptyList(), emptyList()) }
+        if (ficha?.id == id && tela == "Revisar")painelRevisao = painel
+    }
+    LaunchedEffect(tela, ficha?.id, ficha?.aprovada) {
+        val atual = ficha
+        if (tela == "Apresentar" && atual != null && !entraEmApresentacao(atual.aprovada))tela = "Revisar"
+    }
+    fun google(token: String?) {
+        val id = acesso?.takeIf { it.first == Servico.GEMINI }?.second ?: return
+        if (token == null) {
+            falhou()
+            return
+        }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { verificarGoogle(token) }
+                entrar(GEM, token, System.currentTimeMillis() + 15 * 60_000L, id)
+            } catch (e: Exception) {
+                falhou(e)
+            }
+        }
+    }
+    val auth = remember { Identity.getAuthorizationClient(ctx) }
+    val consentir = rememberLauncherForActivityResult(StartIntentSenderForResult()) { r ->
+        runCatching { google(auth.getAuthorizationResultFromIntent(r.data).accessToken) }.onFailure { falhou() }
+    }
+    fun login(nome: String) {
+        if (!loginRealLiberado(ctx.packageName)) {
+            avisoCurto("Versão de teste, sem login real. Início e a biblioteca seguem offline.")
+            navegou = true
+            if (tela !in ABAS_PRINCIPAIS)tela = TELA_INICIO
+            return
+        }
+        if (desligado(nome)) {
+            avisoCurto("$nome desativado após recusa de acesso.")
+            return
+        }
+        cancelarAcesso()
+        val id = cofre.sessoes.iniciar(servico(nome))
+        acesso = servico(nome) to id
+        retomar = tela == "Erro"
+        tela = "Conectando"
+        if (nome == GPT) {
+            trabalho = scope.launch {
+                try {
+                    val token = withContext(Dispatchers.IO) {
+                        loginCodex { uri ->
+                            runOnUiThread {
+                                runCatching { abrirUrlOAuthNoNavegador(ctx, uri) }.onFailure { falhou() }
+                            }
+                        }
+                    }
+                    entrar(GPT, token.token, token.validade, id, token.refreshToken)
+                } catch (e: Exception) {
+                    if (isActive)falhou(e)
+                }
+            }
+        } else {
+            val req = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("email"), Scope("https://www.googleapis.com/auth/generative-language"))).build()
+            auth.authorize(req).addOnSuccessListener {
+                if (it.hasResolution())consentir.launch(IntentSenderRequest.Builder(it.pendingIntent!!).build()) else google(it.accessToken)
+            }.addOnFailureListener { falhou() }
+        }
+    }
+    var previaPortavel by remember { mutableStateOf<PreviaRestauracao?>(null) }
+    var mensagemPortavel by remember { mutableStateOf<String?>(null) }
+    var fasePortavel by remember { mutableStateOf(FasePortabilidade.OCIOSA) }
+    val controlePortavel = remember { ControlePortabilidade(aoMudarFase = { fasePortavel = it }) }
+    val exportar = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                controlePortavel.executar(FasePortabilidade.EXPORTANDO) {
+                    val r = withContext(Dispatchers.IO) { runCatching { exportarBibliotecaPara(ctx, bib, uri) } }
+                    mensagemPortavel = r.getOrElse { ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.") }.let(::mensagemExportacao)
+                }
+            }
+        }
+    }
+    val importar = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri == null) {
+            definirFila(PassoFila.TerminouOuCancelou)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            controlePortavel.executar(FasePortabilidade.LENDO_PREVIA) {
+                val r = withContext(Dispatchers.IO) { runCatching { lerPreviaDoArquivo(ctx, bib, uri) } }
+                r.onSuccess {
+                    previaPortavel = it
+                    mensagemPortavel = null
+                }.onFailure {
+                    previaPortavel = null
+                    mensagemPortavel = mensagemFalhaLeitura(it)
+                }
+            }
+        }
+    }
+    fun confirmarPortabilidade(substituir: Boolean) {
+        val p = previaPortavel ?: return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            controlePortavel.executar(FasePortabilidade.RESTAURANDO) {
+                val r = withContext(Dispatchers.IO) { runCatching { restaurarNaBiblioteca(bib, p, true, substituir) } }
+                    .getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
+                previaPortavel = null
+                mensagemPortavel = mensagemResultado(r)
+                // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
+                if (r is ResultadoRestauracao.Restaurada) {
+                    val acervo = withContext(Dispatchers.IO) { bib.acervoLocal() }
+                    lista = acervo.fichas
+                    favoritos = acervo.favoritos
+                    colecoes = acervo.colecoes
+                }
+            }
+        }
+    }
+    val telaAtual = rememberUpdatedState(tela)
+    fun iniciarExportacaoPortavel() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var abrirSeletor = false
+            controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO) {
+                val preparo = withContext(Dispatchers.IO) {
+                    runCatching { prepararExportacaoBiblioteca(ctx, bib) }
+                        .getOrElse { PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
+                }
+                when (preparo) {
+                    is PreparoExportacao.Pronto -> if (telaAtual.value == "Configurações") {
+                        mensagemPortavel = null
+                        abrirSeletor = true
+                    }
+                    is PreparoExportacao.Bloqueado -> mensagemPortavel = preparo.motivo
+                }
+            }
+            if (abrirSeletor)exportar.launch("Tradutor-PJ.json")
+        }
+    }
+    fun soltarDitado(fim: FimCaptura) {
+        val atual = sessaoEstado.value
+        if (!atual.ouvindo) {
+            ouvirEstado.value = false
+            return
+        }
+        val encerrada = encerrarCaptura(atual, fim)
+        sessaoEstado.value = encerrada
+        pedidoEstado.value = encerrada.texto
+        ouvirEstado.value = false
+        fala?.cancel()
+        avisoDeFim(fim)?.let { avisoCurto(it) }
+    }
+    fun abrirMicrofone() {
+        val rec = fala ?: return
+        if (!ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+        if (!telaOuveDitado(telaAtual.value))return
+        sessaoEstado.value = iniciarCaptura(pedidoEstado.value)
+        ouvirEstado.value = true
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(r: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(i: Int, b: Bundle?) {}
+            override fun onError(i: Int) {
+                if (!sessaoEstado.value.ouvindo)return
+                val fim = fimPorErro(i) ?: return
+                soltarDitado(fim)
+            }
+            override fun onPartialResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+                val atual = aplicarParcial(sessaoEstado.value, t)
+                sessaoEstado.value = atual
+                pedidoEstado.value = atual.texto
+            }
+            override fun onResults(b: Bundle?) {
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                val atual = aplicarFinal(sessaoEstado.value, t)
+                sessaoEstado.value = atual
+                pedidoEstado.value = atual.texto
+                ouvirEstado.value = atual.ouvindo
+            }
+        })
+        val escuta = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        if (runCatching { rec.startListening(escuta) }.isFailure)soltarDitado(FimCaptura.INTERRUPCAO)
+    }
+    val microfone = rememberLauncherForActivityResult(RequestPermission()) { ok ->
+        val bloqueio = bloqueioParaGravar(fala != null, true, ok)
+        if (bloqueio != null) {
+            avisoCurto(mensagemDitado(bloqueio))
+            return@rememberLauncherForActivityResult
+        }
+        abrirMicrofone()
+    }
+    fun tentarDitar() {
+        if (ouvirEstado.value) {
+            soltarDitado(FimCaptura.PARAR)
+            return
+        }
+        if (fala == null || Build.VERSION.SDK_INT < 31) {
+            avisoCurto(mensagemDitado(BloqueioDitado.SEM_RECONHECIMENTO))
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA))
+            return
+        }
+        val consulta = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        fala.checkRecognitionSupport(
+            consulta,
+            ctx.mainExecutor,
+            object : RecognitionSupportCallback {
+                override fun onSupportResult(support: RecognitionSupport) {
+                    if (!telaOuveDitado(telaAtual.value) || !ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+                    if (!ptBrInstalado(support.installedOnDeviceLanguages)) {
+                        avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA))
+                        return
+                    }
+                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        abrirMicrofone()
+                    } else {
+                        microfone.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+                override fun onError(error: Int) {
+                    if (!telaOuveDitado(telaAtual.value))return
+                    avisoCurto(mensagemDitado(BloqueioDitado.SEM_IDIOMA))
+                }
+            }
+        )
+    }
+    fun mudarPedido(novo: String) {
+        val atual = sessaoEstado.value
+        if (!atual.ouvindo) {
+            pedidoEstado.value = novo
+            return
+        }
+        val editada = editarCaptura(atual, novo)
+        sessaoEstado.value = editada
+        pedidoEstado.value = editada.texto
+    }
+    DisposableEffect(ctx) {
+        val obs = LifecycleEventObserver { _, evento -> if (evento == Lifecycle.Event.ON_PAUSE)soltarDitado(FimCaptura.PAUSA) }
+        ctx.lifecycle.addObserver(obs)
+        onDispose { ctx.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(tela) { if (!telaOuveDitado(tela))soltarDitado(FimCaptura.PAUSA) }
+    fun conferir() {
+        if (sessaoEstado.value.ouvindo)soltarDitado(FimCaptura.PAUSA)
+        val painel = leituraDaConferencia(produtoManual, pedido)
+        val lido = camposInferidos(painel, clienteDoPedido(pedido))
+        produto = painel.produto
+        valor = lido.valor
+        prazo = lido.prazo
+        taxa = lido.taxa
+        reserva = lido.reserva
+        cliente = lido.cliente
+        manuais = emptyList()
+        painelDitado = painel
+        validacaoConferencia = ValidacaoConferencia()
+        tela = "Confira antes de gerar"
+    }
+    fun refazerConferencia(novo: String) {
+        if (novo == pedido)return
+        val painel = leituraDaConferencia(produtoManual, novo)
+        val depois = camposInferidos(painel, clienteDoPedido(novo))
+        val t = trocarInferidos(CamposInferidos(cliente, valor, prazo, taxa, reserva), manuais, depois)
+        pedido = novo
+        produto = painel.produto
+        cliente = t.cliente
+        valor = t.valor
+        prazo = t.prazo
+        taxa = t.taxa
+        reserva = t.reserva
+        painelDitado = painel
+    }
+    fun limparTroca() {
+        modoManual = ""
+        trocaPendente = ""
+        instrucaoTravada = ""
+        textoTravado = ""
+    }
+    fun gerarAgora() {
+        val anterior = ficha
+        val ajustando = anterior != null && ajuste.isNotBlank()
+        val numeros = if (!ajustando) {
+            LeituraDoAjuste.SoTexto
+        } else {
+            numerosDoAjuste(ajuste, anterior!!.produto, runCatching { conteudoDe(registroPlano(anterior.dados)).valores }.getOrDefault(emptyMap()))
+        }
+        if (numeros is LeituraDoAjuste.Falta) {
+            avisoAjuste = numeros.pergunta
+            tela = "Ajustar pedido"
+            return
+        }
+        avisoAjuste = ""
+        val fundoPrevio = if (produto == "Consórcio" && !ajustando)reserva.replace(',', '.').trim().toDoubleOrNull() else 0.0
+        val corpo = if (ajustando)pedido else textoEnviado(pedido, efeitoNaTela(modo, pedido, produto, valor, prazo, taxa, modoManual, instrucaoTravada, textoTravado).plano)
+        val texto = "$corpo\nUse prioritariamente os campos conferidos abaixo.\nProduto: $produto\nCliente: $cliente\nValor: $valor\nMeses: $prazo\nTaxa: $taxa\nReserva: ${fundoPrevio ?: 0.0}%\nAjuste: $ajuste" + (if (materiaisNoPedido.isBlank())"" else "\n" + materiaisNoPedido)
+        val validacao = validarConferencia(produto, pedido, reserva, texto.length, ajustando)
+        if (!validacao.valido) {
+            validacaoConferencia = validacao
+            return
+        }
+        validacaoConferencia = ValidacaoConferencia()
+        val fundo = validacao.fundoReserva ?: 0.0
+        val tipo = if (ajustando)anterior!!.produto else produto
+        val grupo = anterior?.grupo ?: UUID.randomUUID().toString()
+        val provedor = prov
+        pedidos.ativar(grupo)
+        val corrente = pedidos.iniciar()
+        detalhe = ""
+        correcao = null
+        tela = "Gerando"
+        trabalho = scope.launch {
+            try {
+                var corrigido: Desfecho.AguardandoRevisao? = null
+                val conversa = when {
+                    !ajustando -> null
+                    numeros is LeituraDoAjuste.Numeros -> Ajuste.MudarNumeros(ajuste, numeros.novos)
+                    else -> Ajuste.SoLinguagem(ajuste)
+                }
+                val (dados, origem) = withContext(Dispatchers.IO) {
+                    val origem = anterior?.let { registrarRevisao(bib.revisoes, grupo, it.id, it.dados) }
+                    val envio = if (conversa != null)Historico(bib.revisoes, grupo).contextoDoAjuste(origem!!, conversa) else texto
+                    geracaoDoBuild(
+                        envio,
+                        provedor,
+                        cofre,
+                        tipo,
+                        Opcoes(
+                            maximoPedido = if (ajustando)MAXIMO_CONTEXTO else ComposicaoPedido.MAXIMO_PEDIDO,
+                            cancelado = { !isActive },
+                            conferir = if (ajustando)conferirConstantes(origem!!.conteudo, conversa) else { _ -> null },
+                            aoCorrigir = { corrigido = it }
+                        )
+                    ) to origem
+                }
+                if (!pedidos.aceitar(corrente))return@launch
+                if (tipo == "Consórcio" && !ajustando)require(reservaConfere(dados, fundo))
+                val nova = Ficha(grupo = grupo, produto = tipo, cliente = (if (ajustando)anterior!!.cliente else cliente).ifBlank { "Dados ilustrativos" }, versao = maxOf(anterior?.versao ?: 0, lista.filter { it.grupo == grupo }.maxOfOrNull { it.versao } ?: 0) + 1, dados = dados)
+                withContext(Dispatchers.IO) {
+                    if (conversa != null) {
+                        Historico(bib.revisoes, grupo) { nova.id }.ajustar(origem!!, conversa, conteudoDe(JSONObject(dados)))
+                    } else {
+                        registrarRevisao(bib.revisoes, grupo, nova.id, dados)
+                        // Liga os materiais deste atendimento ao grupo da ficha e abre um rascunho novo. Falha aqui não derruba a geração.
+                        if (anterior == null)runCatching { repositorioDeMateriais(ctx).vincularRascunhoAoGrupo(grupo) }
+                        Unit
+                    }
+                }
+                correcao = corrigido?.let { nova.id to it.diagnosticoInicial.texto() }
+                definirFila(PassoFila.TerminouOuCancelou)
+                ficha = nova
+                guardarLocal(nova)
+                if (anterior == null)materiaisNoPedido = ""
+                saindo.value = false
+                tela = "Revisar"
+            } catch (e: Exception) {
+                if (!isActive)return@launch
+                erro = erroDeGeracao(e)
+                if (e is RascunhoBloqueado)detalhe = "Rascunho bloqueado depois de ${e.desfecho.tentativas} correção(ões): ${e.desfecho.diagnosticoInicial.texto()}. Nada foi salvo. Volte e ajuste o pedido."
+                if (erro == ErroGeracao.LOGIN || erro == ErroGeracao.CONTA_EXCLUIDA || erro == ErroGeracao.PROVEDOR_DESATIVADO) {
+                    cofre.sessoes.revogar(servico(provedor))
+                    conectado = false
+                }
+                if (erro == ErroGeracao.PROVEDOR_DESATIVADO) {
+                    if (provedor == GEM) {
+                        gemDesligado = true
+                        preferir("gem", "off")
+                    } else {
+                        gptDesligado = true
+                        preferir("gpt", "off")
+                    }
+                }
+                tela = "Erro"
+            }
+        }
+    }
+    fun abrirHistorico() {
+        linhasHistorico = null
+        escolhasHistorico = emptyList()
+        diferencasHistorico = null
+        vistaHistorico = null
+        historicoAberto = true
+    }
+    LaunchedEffect(historicoAberto, ficha?.grupo, ficha?.id) {
+        val atual = ficha
+        if (!historicoAberto || atual == null)return@LaunchedEffect
+        val grupo = atual.grupo
+        val datas = (lista.filter { it.grupo == grupo } + atual).associate { it.id to it.data }
+        val carregado = runCatching {
+            withContext(Dispatchers.IO) {
+                val h = Historico(bib.revisoes, grupo)
+                linhasDoHistorico(h.revisoes(), datas, h.aprovada()?.id)
+            }
+        }.getOrElse { emptyList() }
+        if (historicoAberto && ficha?.grupo == grupo)linhasHistorico = carregado
+    }
+    fun voltar() {
+        if (tela == "Apresentar") {
+            if (sessaoControles.isNotBlank())sessaoControles = conservarControles(sessaoControles, PassoApresentacao.SAIR)
+        }
+        if (historicoAberto) {
+            historicoAberto = false
+            revisaoId = ""
+            vistaHistorico = null
+            return
+        }
+        saindo.value = true
+        soltarDitado(FimCaptura.PAUSA)
+        cancelarAcesso()
+        trabalho?.cancel()
+        pedidos.cancelar()
+        val abandono = tela == "Revisar" || tela == "Detalhe"
+        val atualFicha = ficha
+        if (atualFicha != null && ehModeloInicial(atualFicha)) {
+            tela = voltarDeModeloInicial(tela, origem)
+            revisaoId = ""
+            if (tela !in TELAS_DE_FICHA) {
+                ficha = null
+                ajuste = ""
+            }
+            return
+        }
+        val proxima = voltarSemCopia(Retomada(tela, atualFicha?.id ?: fichaId, revisaoId, busca, origem), retomar, atualFicha != null && ajuste.isNotBlank())
+        tela = proxima.tela
+        revisaoId = proxima.revisaoId
+        if (tela !in TELAS_DE_FICHA && tela != "Confira antes de gerar" && tela != "Novo explicador" && tela != "Gerando" && tela != "Erro" && tela != "Conectando") {
+            ficha = null
+            ajuste = ""
+        }
+        if (abandono && tela in ABAS_PRINCIPAIS)definirFila(PassoFila.TerminouOuCancelou)
+    }
+    BackHandler(tela !in ABAS_PRINCIPAIS && tela != TELA_BOAS_VINDAS) { voltar() }
+    val escuro = tema == "Escuro" || tema == "Sistema" && isSystemInDarkTheme()
+    val cores = coresDoApp(escuro)
+    val aberta = ficha
+    if (aberta != null && sessaoFicha != aberta.id) {
+        sessaoFicha = aberta.id
+        sessaoControles = runCatching { aberta.dadosDoLeitor() }.getOrDefault("")
+    }
+    val aprovadaNaTela = aberta?.aprovada == true
+    val apresentar = barrasDaTela(tela, aprovadaNaTela) == BarrasSistema.IMERSIVA
+    val chrome = chromeDaApresentacao(tela, aprovadaNaTela)
+    DisposableEffect(apresentar, escuro) {
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.isAppearanceLightStatusBars = !escuro
+        bars.isAppearanceLightNavigationBars = !escuro
+        if (apresentar) {
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    MaterialTheme(colorScheme = cores) {
+        Surface(Modifier.fillMaxSize(), color = cores.background, contentColor = cores.onSurface) {
+            val f = ficha
+            val ver = tela in listOf("Apresentar", "Compartilhar com o cliente") && f != null
+            val leitorFixo = telaComLeitorFixo(tela, f != null)
+            val compartilharRolavel = telaCompartilharRolavel(tela, f != null)
+            val abas = tela in ABAS_PRINCIPAIS
+            val corRascunho = corDeRascunho(escuro)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    key(tela) {
+                        if (tela == "Revisar" && f != null) {
+                            var abaRevisar by rememberSaveable(f.id) { mutableStateOf(AbaRevisar.PREVIA) }
+                            var aprovando by remember(f.id) { mutableStateOf(false) }
+                            val guardaAprovacao = remember(f.id) { GuardaReentrada { aprovando = it } }
+                            var web by remember { mutableStateOf<WebViewIsolada?>(null) }
+                            var dadosEstaveis by remember(f.id) { mutableStateOf(f.dados) }
+                            var falhaLeitor by remember(f.id) { mutableStateOf("") }
+                            var reabertura by remember(f.id) { mutableIntStateOf(0) }
+                            val laudoRevisao = if (chrome.laudo)laudoParaRevisao(f.produto, f.dados) else null
+                            val avisoCorrecao = correcao?.takeIf { it.first == f.id && !f.aprovada }
+                            val indicadorRevisao = indicadorAbaRevisao(laudoRevisao, avisoCorrecao != null)
+                            val grupoAcao = grupoAcaoRevisar(f.aprovada, laudoRevisao, conferenciaExplicita, chrome.compartilhar)
+                            fun transitarRevisar(destino: String) {
+                                if (!podeExportarOuApresentar(f.aprovada, destino)) {
+                                    tela = "Revisar"
+                                    return
+                                }
+                                f.verificar()
+                                val leitor = web ?: run {
+                                    avisoCurto("Aguarde o carregamento do explicador.")
+                                    return
+                                }
+                                leitor.capturar { raw ->
+                                    runCatching {
+                                        val dados = org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0)
+                                        validar(JSONObject(dados))
+                                        if (webViewJsonEquivalente(dados, f.dadosDoLeitor())) {
+                                            tela = destino
+                                        } else {
+                                            val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
+                                            if (copia != null) {
+                                                ficha = copia
+                                                guardarLocal(copia)
+                                            }
+                                            tela = "Revisar"
+                                        }
+                                    }.onFailure { avisoCurto("Aguarde o carregamento do explicador.") }
+                                }
+                            }
+                            fun aprovarAgora() {
+                                if (!guardaAprovacao.entrar())return
+                                val atual = web
+                                if (atual == null) {
+                                    guardaAprovacao.liberar()
+                                    avisoCurto("Aguarde o carregamento do explicador.")
+                                    return
+                                }
+                                val base = f
+                                atual.capturar { raw ->
+                                    val dados = runCatching { org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0).also { validar(JSONObject(it)) } }.getOrNull()
+                                    if (dados == null) {
+                                        guardaAprovacao.liberar()
+                                        avisoCurto("Aguarde o carregamento do explicador.")
+                                        return@capturar
+                                    }
+                                    val gravado = comVisualPreservado(base.dados, dados)
+                                    val laudoSalvo = laudoParaRevisao(base.produto, gravado)
+                                    if (laudoSalvo != null && !podeAprovar(laudoSalvo.classificacao, conferenciaExplicita)) {
+                                        guardaAprovacao.liberar()
+                                        avisoCurto("Inconsistência impede aprovar. Não há liberação manual.")
+                                        return@capturar
+                                    }
+                                    val agora = if (fila.isEmpty())System.currentTimeMillis() else base.data
+                                    val congelado = runCatching { congelar(base, dados, agora) }.getOrElse {
+                                        guardaAprovacao.liberar()
+                                        avisoCurto("Falha ao salvar.")
+                                        return@capturar
+                                    }
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                Biblioteca.emOrdem { bib.aprovarCongelado(congelado) }
+                                                runCatching { Historico(bib.revisoes, congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes, congelado.ficha.grupo, congelado.ficha.id, congelado.ficha.dados).id) }
+                                            }
+                                        }.onSuccess {
+                                            lista = atualizarListaComFicha(lista, congelado.ficha)
+                                            definirFila(PassoFila.Aprovou)
+                                            ficha = fila.firstOrNull() ?: congelado.ficha
+                                            guardaAprovacao.liberar()
+                                            avisoCurto("Aprovado e salvo na biblioteca")
+                                        }.onFailure {
+                                            guardaAprovacao.liberar()
+                                            avisoCurto("Falha ao salvar.")
+                                        }
+                                    }
+                                }
+                            }
+                            // H10: em paisagem o leitor fica ao lado; cabeçalho, revisão e ações empilhados o deixariam sem altura.
+                            val config = LocalConfiguration.current
+                            val lado = config.screenWidthDp > config.screenHeightDp
+                            val barraTopo: @Composable () -> Unit = {
+                                Surface(color = cores.background, contentColor = cores.onSurface) {
+                                    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                                        if (packageName.endsWith(".qa")) {
+                                            Text("TESTE LOCAL · Dados fictícios", color = cores.primary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            TextButton(onClick = { voltar() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Voltar") }
+                                            Text(
+                                                f.produto,
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Surface(
+                                                color = cores.surfaceContainerHighest,
+                                                shape = RoundedCornerShape(999.dp)
+                                            ) {
+                                                Text(
+                                                    rotuloSeloRevisar(f.aprovada, f.versao),
+                                                    color = if (f.aprovada)cores.primary else corRascunho,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                        PrimaryTabRow(selectedTabIndex = if (abaRevisar == AbaRevisar.PREVIA)0 else 1, containerColor = cores.background) {
+                                            Tab(
+                                                selected = abaRevisar == AbaRevisar.PREVIA,
+                                                onClick = { abaRevisar = AbaRevisar.PREVIA },
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                                text = { Text("Prévia", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                            )
+                                            Tab(
+                                                selected = abaRevisar == AbaRevisar.REVISAO,
+                                                onClick = { abaRevisar = AbaRevisar.REVISAO },
+                                                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                                    contentDescription = when (indicadorRevisao) {
+                                                        IndicadorRevisao.BLOQUEIO -> "Revisão, inconsistência bloqueia aprovação"
+                                                        IndicadorRevisao.ATENCAO -> "Revisão, atenção necessária"
+                                                        IndicadorRevisao.NENHUM -> "Revisão"
+                                                    }
+                                                },
+                                                text = {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Text("Revisão", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        when (indicadorRevisao) {
+                                                            IndicadorRevisao.BLOQUEIO -> Text("!", color = cores.error, fontWeight = FontWeight.ExtraBold)
+                                                            IndicadorRevisao.ATENCAO -> Box(Modifier.size(8.dp).background(corRascunho, RoundedCornerShape(50)))
+                                                            IndicadorRevisao.NENHUM -> Unit
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val barraAcao: @Composable () -> Unit = {
+                                if (!historicoAberto && falhaLeitor.isEmpty()) {
+                                    Surface(color = cores.surface, contentColor = cores.onSurface, tonalElevation = 2.dp) {
+                                        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).imePadding()) {
+                                            HorizontalDivider()
+                                            if (chrome.laudo && !f.aprovada) {
+                                                avisoSemConferencia(f.produto)?.let {
+                                                    Text(it, color = corRascunho, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                                                }
+                                            }
+                                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                                when (grupoAcao) {
+                                                    GrupoAcaoRevisar.ConferirAntesDeAprovar -> Botao("Conferi esta revisão") { conferenciaExplicita = true }
+                                                    GrupoAcaoRevisar.AprovarRascunho -> Botao(rotuloAprovar(aprovando), enabled = !aprovando) { aprovarAgora() }
+                                                    GrupoAcaoRevisar.BloqueadoPorInconsistencia -> Text(
+                                                        "Inconsistência impede aprovar. Não há liberação manual.",
+                                                        color = cores.error,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    is GrupoAcaoRevisar.Aprovado -> {
+                                                        if (grupoAcao.podeCompartilhar) {
+                                                            FlowRow(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                Button(
+                                                                    onClick = { transitarRevisar("Apresentar") },
+                                                                    modifier = Modifier.heightIn(min = 52.dp),
+                                                                    shape = RoundedCornerShape(16.dp)
+                                                                ) { Text("Apresentar") }
+                                                                OutlinedButton(
+                                                                    onClick = { transitarRevisar("Compartilhar com o cliente") },
+                                                                    modifier = Modifier.heightIn(min = 52.dp),
+                                                                    shape = RoundedCornerShape(16.dp)
+                                                                ) { Text("Compartilhar") }
+                                                            }
+                                                        } else {
+                                                            Botao("Apresentar") { transitarRevisar("Apresentar") }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val abaDeRevisao: @Composable () -> Unit = {
+                                Column(
+                                    Modifier.fillMaxSize().background(cores.background).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (laudoRevisao != null) {
+                                        Text(
+                                            textoLaudo(laudoRevisao),
+                                            color = when (laudoRevisao.classificacao) {
+                                                ClassificacaoConferencia.Verificado -> cores.primary
+                                                ClassificacaoConferencia.RevisaoNecessaria -> corRascunho
+                                                ClassificacaoConferencia.Inconsistencia -> cores.error
+                                            }
+                                        )
+                                    }
+                                    avisoCorrecao?.let {
+                                        Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.", color = corRascunho)
+                                    }
+                                    if (chrome.notas) {
+                                        val p = painelRevisao
+                                        if (p == null) {
+                                            Text("Carregando revisão…")
+                                        } else {
+                                            Text("Revisão ativa", fontWeight = FontWeight.Bold)
+                                            Text(p.ativa)
+                                            Text("Comparação com a anterior", fontWeight = FontWeight.Bold)
+                                            Text(p.comparacao)
+                                            Text("Memória", fontWeight = FontWeight.Bold)
+                                            Text(p.memoria)
+                                            Text("Fontes", fontWeight = FontWeight.Bold)
+                                            Text(p.fontes)
+                                            Text("Riscos", fontWeight = FontWeight.Bold)
+                                            Text(p.riscos)
+                                        }
+                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre) { guardarLocal(it) }
+                                    }
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (!f.aprovada) {
+                                            if (chrome.edicao && fila.isEmpty()) {
+                                                TextButton(onClick = { tela = "Ajustar pedido" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ajustar pedido") }
+                                            }
+                                        } else {
+                                            if (chrome.edicao && fila.isEmpty()) {
+                                                TextButton(onClick = {
+                                                    val campos = camposDaFicha(f)
+                                                    cliente = f.cliente
+                                                    produto = f.produto
+                                                    produtoManual = f.produto
+                                                    valor = campos.valor
+                                                    prazo = campos.prazo
+                                                    taxa = campos.taxa
+                                                    reserva = campos.reserva
+                                                    pedido = "Explique " + produto
+                                                    ajuste = ""
+                                                    avisoAjuste = ""
+                                                    tela = "Ajustar pedido"
+                                                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Criar nova versão") }
+                                            }
+                                        }
+                                        if (chrome.historico) {
+                                            TextButton(onClick = {
+                                                abrirHistorico()
+                                                abaRevisar = AbaRevisar.PREVIA
+                                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Histórico de revisões") }
+                                        }
+                                    }
+                                }
+                            }
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                containerColor = cores.background,
+                                contentColor = cores.onSurface,
+                                contentWindowInsets = WindowInsets.safeDrawing,
+                                topBar = { if (!lado) barraTopo() },
+                                bottomBar = { if (!lado) barraAcao() }
+                            ) { innerPadding ->
+                                Row(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
+                                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            key(f.id, f.aprovada) {
+                                                if (historicoAberto) {
+                                                    HistoricoPainel(linhasHistorico, escolhasHistorico, diferencasHistorico, vistaHistorico, corRascunho, {
+                                                        historicoAberto = false
+                                                        revisaoId = ""
+                                                        vistaHistorico = null
+                                                    }, { id ->
+                                                        val proxima = if (id in escolhasHistorico) {
+                                                            escolhasHistorico - id
+                                                        } else if (escolhasHistorico.size < 2) {
+                                                            escolhasHistorico + id
+                                                        } else {
+                                                            listOf(escolhasHistorico.last(), id)
+                                                        }
+                                                        escolhasHistorico = proxima
+                                                        diferencasHistorico = null
+                                                        if (proxima.size == 2) {
+                                                            scope.launch {
+                                                                val diff = runCatching {
+                                                                    withContext(Dispatchers.IO) {
+                                                                        val h = Historico(bib.revisoes, f.grupo)
+                                                                        val a = h.reabrir(proxima[0])
+                                                                        val b = h.reabrir(proxima[1])
+                                                                        val par = if (a.numero <= b.numero)a to b else b to a
+                                                                        valoresAlterados(h.comparar(par.first, par.second))
+                                                                    }
+                                                                }.getOrElse { emptyList() }
+                                                                if (escolhasHistorico == proxima)diferencasHistorico = diff
+                                                            }
+                                                        }
+                                                    }, { id ->
+                                                        revisaoId = id
+                                                        tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
+                                                    }, modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp))
+                                                } else if (falhaLeitor.isNotEmpty()) {
+                                                    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                        Text(falhaLeitor)
+                                                        Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
+                                                            falhaLeitor = ""
+                                                            web = null
+                                                            reabertura++
+                                                        }
+                                                    }
+                                                } else {
+                                                    key(reabertura, escuro) {
+                                                        var htmlAberto by remember { mutableStateOf<String?>(null) }
+                                                        LaunchedEffect(escuro) {
+                                                            val item = f
+                                                            val lido = runCatching {
+                                                                withContext(Dispatchers.IO) {
+                                                                    bib.recuperarPendencia(item)
+                                                                    bib.reabrir(item, escuro)
+                                                                }
+                                                            }.getOrElse {
+                                                                falhaLeitor = "Não foi possível abrir o explicador."
+                                                                return@LaunchedEffect
+                                                            }
+                                                            if (ficha?.id != item.id || ficha?.aprovada != item.aprovada)return@LaunchedEffect
+                                                            val html = documentoDeAbertura(lido)
+                                                            if (html == null) {
+                                                                falhaLeitor = "O arquivo aprovado não está no aparelho. Nada foi regenerado."
+                                                            } else {
+                                                                htmlAberto = html
+                                                            }
+                                                        }
+                                                        val html = htmlAberto
+                                                        if (html == null) {
+                                                            Box(Modifier.fillMaxSize().padding(18.dp)) { Text("Abrindo explicador…") }
+                                                        } else {
+                                                            AndroidView(
+                                                                factory = { c ->
+                                                                    WebViewIsolada(c).also { leitor ->
+                                                                        web = leitor
+                                                                        leitor.abrir(html, aoReceberSnapshot = { raw ->
+                                                                            runCatching { org.json.JSONArray("[$raw]").getString(0).also { validar(JSONObject(it)) } }
+                                                                                .onSuccess { dados ->
+                                                                                    if (!webViewJsonEquivalente(dados, dadosEstaveis)) {
+                                                                                        dadosEstaveis = dados
+                                                                                        if (!deixouFicha()) {
+                                                                                            val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
+                                                                                            if (copia != null) {
+                                                                                                ficha = copia
+                                                                                                guardarLocal(copia)
+                                                                                            } else if (!f.aprovada) {
+                                                                                                val atualizada = f.copy(dados = comVisualPreservado(f.dados, dados))
+                                                                                                ficha = atualizada
+                                                                                                guardarLocal(atualizada)
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                        }, aoFalhar = { motivo ->
+                                                                            val atual = ficha ?: f
+                                                                            val recuperado = webViewDadosAposFalha(atual.aprovada, atual.dados, dadosEstaveis)
+                                                                            val seguinte = atual.copy(dados = if (atual.aprovada)recuperado else comVisualPreservado(atual.dados, recuperado))
+                                                                            if (!deixouFicha()) {
+                                                                                ficha = seguinte
+                                                                                if (!seguinte.aprovada)guardarLocal(seguinte)
+                                                                            }
+                                                                            falhaLeitor = motivo
+                                                                        })
+                                                                    }
+                                                                },
+                                                                update = { leitor ->
+                                                                    val visivel = lado || abaRevisar == AbaRevisar.PREVIA
+                                                                    leitor.visibility = if (visivel)View.VISIBLE else View.INVISIBLE
+                                                                    leitor.importantForAccessibility = if (visivel)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                                                },
+                                                                modifier = Modifier.fillMaxSize().clipToBounds(),
+                                                                onReset = null,
+                                                                onRelease = { leitor ->
+                                                                    leitor.encerrar()
+                                                                    if (web === leitor)web = null
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (!lado && abaRevisar == AbaRevisar.REVISAO)abaDeRevisao()
+                                    }
+                                    if (lado) {
+                                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                                            barraTopo()
+                                            Box(Modifier.weight(1f).fillMaxWidth()) { if (abaRevisar == AbaRevisar.REVISAO)abaDeRevisao() }
+                                            barraAcao()
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(Modifier.fillMaxSize().then(if (abas)Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()).imePadding().padding(horizontal = 18.dp).then(if (leitorFixo)Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (packageName.endsWith(".qa"))Text("TESTE LOCAL · Dados fictícios", color = cores.primary)
+                                if (tela != TELA_INICIO && tela != TELA_BIBLIOTECA && tela != TELA_BOAS_VINDAS && tela != TELA_AJUSTES)TextButton({ voltar() }) { Text(if (apresentar)"×  Fechar" else "←  Voltar") }
+                                if (!apresentar && tela != TELA_INICIO && tela != TELA_BOAS_VINDAS && tela != TELA_BIBLIOTECA && tela != TELA_COLECOES) {
+                                    Text(
+                                        when (tela) {
+                                            "Revisar" -> f?.produto ?: ""
+                                            "Erro" -> erro.titulo(prov)
+                                            else -> tela
+                                        },
+                                        modifier = Modifier.semantics { heading() },
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                when (tela) {
+                                    TELA_BOAS_VINDAS -> {
+                                        Spacer(Modifier.height(20.dp))
+                                        Surface(color = Color(0xff0d3b7a), contentColor = Color.White, shape = RoundedCornerShape(28.dp)) {
+                                            Column(Modifier.fillMaxWidth().padding(26.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                                                Text("▂ ▅ ▇   Tradutor PJ", style = MaterialTheme.typography.titleLarge)
+                                                Text("Explique números com clareza na frente do cliente", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        listOf("Peça por voz ou texto", "Contas com memória de cálculo e fonte oficial", "Biblioteca offline para reusar").forEach { Text("✓   $it", Modifier.padding(6.dp)) }
+                                        Botao("Entrar com ChatGPT") { login(GPT) }
+                                        OutlinedButton({ login(GEM) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Entrar com Gemini") }
+                                        Botao("Continuar offline") {
+                                            navegou = true
+                                            tela = TELA_INICIO
+                                        }
+                                        TextButton({
+                                            navegou = true
+                                            tela = TELA_BIBLIOTECA
+                                        }) { Text("Abrir biblioteca offline") }
+                                    }
+                                    TELA_INICIO -> {
+                                        Text("Início", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                        Campo(if (ouvir)"Transcrição ao vivo" else "Peça um explicador por voz ou texto", pedido, true) { mudarPedido(it) }
+                                        Botao(if (ouvir)"Microfone ativo · Parar" else "Ditar pedido") { tentarDitar() }
+                                        if (ouvir)Botao("Cancelar ditado") { soltarDitado(FimCaptura.CANCELAR) }
+                                        Text("Modo preferido para novos pedidos")
+                                        Escolha(listOf(SELECAO_AUTOMATICA) + MODOS_PEDIDO, modo) {
+                                            modo = it
+                                            preferir(CHAVE_MODO, it)
+                                        }
+                                        Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.", style = MaterialTheme.typography.bodySmall)
+                                        Botao("Conferir pedido") {
+                                            origem = TELA_INICIO
+                                            saindo.value = false
+                                            navegou = true
+                                            ficha = null
+                                            ajuste = ""
+                                            produto = ""
+                                            produtoManual = ""
+                                            manuais = emptyList()
+                                            revisaoId = ""
+                                            historicoAberto = false
+                                            limparTroca()
+                                            conferir()
+                                        }
+                                        val secoes = lembrarSecoesInicio(lista, favoritos)
+                                        val fichasPorId = remember(lista) { lista.associateBy { it.id } }
+                                        val aoAbrirInicio: (CartaoInicio) -> Unit = remember(fichasPorId) { { item -> fichasPorId[item.id]?.let { abrirFicha(it, "Revisar", TELA_INICIO) } } }
+                                        val aoAtalhoInicio: (CartaoInicio, String) -> Unit = remember(fichasPorId) { { item, atalho -> fichasPorId[item.id]?.let { abrirFicha(it, atalho, TELA_INICIO) } } }
+                                        val aoFavoritoInicio: (CartaoInicio) -> Unit = remember {
+                                            { item ->
+                                                val atualizados = if (item.grupo in favoritos)favoritos - item.grupo else favoritos + item.grupo
+                                                favoritos = atualizados
+                                                preferir(CHAVE_FAVORITOS, gravarFavoritos(atualizados))
+                                            }
+                                        }
+                                        if (!secoes.temAlguma) {
+                                            Text("Nenhum explicador salvo ainda. Peça por voz ou texto ou teste um modelo inicial offline.")
+                                            GaleriaModelosIniciais(
+                                                ocupado = duplicandoModelo,
+                                                aoApresentar = { modelo -> abrirModeloInicial(modelo, TELA_INICIO) },
+                                                aoDuplicar = { modelo -> duplicarModeloInicial(modelo, TELA_INICIO) }
+                                            )
+                                        }
+                                        ListaInicio(secoes, corRascunho, aoAbrirInicio, aoAtalhoInicio, aoFavoritoInicio)
+                                    }
+                                    TELA_BIBLIOTECA -> {
+                                        val filtrosBiblioteca = FiltrosBiblioteca(
+                                            produto = if (filtro == "Todos")null else filtro,
+                                            desdeTexto = desdeFiltro,
+                                            somenteFavoritos = somenteFavoritosFiltro,
+                                            colecaoId = colecaoFiltroId
+                                        )
+                                        val abaBiblioteca = AbaBiblioteca.porRotulo(situacaoFiltro)
+                                        fun aplicarFiltros(novos: FiltrosBiblioteca) {
+                                            filtro = novos.produto ?: "Todos"
+                                            desdeFiltro = novos.desdeTexto
+                                            somenteFavoritosFiltro = novos.somenteFavoritos
+                                            colecaoFiltroId = novos.colecaoId
+                                        }
+                                        BibliotecaConteudo(
+                                            lista = lista,
+                                            favoritos = favoritos,
+                                            colecoes = colecoes,
+                                            busca = busca,
+                                            aoMudarBusca = { busca = it },
+                                            abaAtual = abaBiblioteca,
+                                            aoEscolherAba = { situacaoFiltro = it.rotulo },
+                                            filtros = filtrosBiblioteca,
+                                            aoAbrirFiltros = { folhaFiltrosAberta = true },
+                                            aoLimparFiltros = { aplicarFiltros(filtrosBiblioteca.limpar()) },
+                                            aoAbrirColecoes = {
+                                                origem = TELA_BIBLIOTECA
+                                                navegou = true
+                                                tela = TELA_COLECOES
+                                            },
+                                            aoSeguirContinuidade = { atual, acao -> seguirContinuidade(atual, acao) },
+                                            aoAbrirDetalhes = { atual ->
+                                                if (atual.id != fichaId) {
+                                                    revisaoId = ""
+                                                    historicoAberto = false
+                                                    vistaHistorico = null
+                                                }
+                                                origem = TELA_BIBLIOTECA
+                                                saindo.value = false
+                                                navegou = true
+                                                definirFila(PassoFila.AbriuFicha(atual.id))
+                                                ficha = atual
+                                                fichaId = atual.id
+                                                cliente = atual.cliente
+                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, atual.aprovada, "Detalhe")
+                                            },
+                                            aoAlternarFavorito = { grupo ->
+                                                favoritos = if (grupo in favoritos)favoritos - grupo else favoritos + grupo
+                                                preferir(CHAVE_FAVORITOS, gravarFavoritos(favoritos))
+                                            },
+                                            aoAlternarColecao = { colId, grupo, dentro ->
+                                                guardarColecoes(if (dentro)removerDaColecao(colecoes, colId, grupo) else incluirNaColecao(colecoes, colId, grupo))
+                                            },
+                                            corRascunho = corRascunho,
+                                            ocupadoModeloInicial = duplicandoModelo,
+                                            aoApresentarModeloInicial = { modelo -> abrirModeloInicial(modelo, TELA_BIBLIOTECA) },
+                                            aoDuplicarModeloInicial = { modelo -> duplicarModeloInicial(modelo, TELA_BIBLIOTECA) }
+                                        )
+                                        if (folhaFiltrosAberta) {
+                                            FolhaFiltrosBiblioteca(
+                                                filtrosAtuais = filtrosBiblioteca,
+                                                colecoes = colecoes,
+                                                aoAplicar = { aplicarFiltros(it) },
+                                                aoLimpar = { aplicarFiltros(filtrosBiblioteca.limpar()) },
+                                                aoFechar = { folhaFiltrosAberta = false }
+                                            )
+                                        }
+                                        val fichasParaModelos = remember(lista) { combinarComModelosIniciais(lista) }
+                                        ModelosTela(
+                                            fichas = fichasParaModelos,
+                                            corRascunho = corRascunho,
+                                            carregarMemoriaLigada = {
+                                                withContext(Dispatchers.IO) {
+                                                    val repo = repositorioDeMateriais(ctx)
+                                                    repo.carregar(repo.rascunhoAtual()).base.memoriaLigada
+                                                }
+                                            },
+                                            criarCopia = { escolha, origemModelo, nomeCliente ->
+                                                withContext(Dispatchers.IO) { Biblioteca.emOrdem { bib.copiarComoRascunho(escolha, origemModelo, nomeCliente) } }
+                                            },
+                                            aoCriarDoZero = {
+                                                origem = TELA_BIBLIOTECA
+                                                fila = emptyList()
+                                                ficha = null
+                                                pedido = ""
+                                                ajuste = ""
+                                                produto = ""
+                                                produtoManual = ""
+                                                manuais = emptyList()
+                                                tela = "Novo explicador"
+                                            },
+                                            aoCriarRascunho = { novo -> lista = atualizarListaComFicha(lista, novo) },
+                                            aoAbrirRascunho = { novo -> abrirFicha(novo, "Revisar", TELA_BIBLIOTECA) }
+                                        )
+                                    }
+                                    TELA_COLECOES -> {
+                                        ColecoesConteudo(
+                                            lista = lista,
+                                            favoritos = favoritos,
+                                            colecoes = colecoes,
+                                            corRascunho = corRascunho,
+                                            aoCriarColecao = { nome ->
+                                                val novo = criarColecao(colecoes, nome, id = UUID.randomUUID().toString())
+                                                if (novo != colecoes)guardarColecoes(novo)
+                                            },
+                                            aoRenomearColecao = { id, novoNome ->
+                                                val novo = renomearColecao(colecoes, id, novoNome)
+                                                if (novo != colecoes)guardarColecoes(novo)
+                                            },
+                                            aoRemoverDaColecao = { colId, grupo ->
+                                                guardarColecoes(removerDaColecao(colecoes, colId, grupo))
+                                            },
+                                            aoFiltrarNaBiblioteca = { colId ->
+                                                colecaoFiltroId = colId
+                                                navegou = true
+                                                tela = TELA_BIBLIOTECA
+                                            },
+                                            aoSeguirContinuidade = { atual, acao -> seguirContinuidade(atual, acao) },
+                                            aoAlternarFavorito = { grupo ->
+                                                favoritos = if (grupo in favoritos)favoritos - grupo else favoritos + grupo
+                                                preferir(CHAVE_FAVORITOS, gravarFavoritos(favoritos))
+                                            },
+                                            abrirDialogoCriar = criarColecaoAberto,
+                                            aoFecharDialogoCriar = { criarColecaoAberto = false }
+                                        )
+                                    }
+                                    "Novo explicador" -> {
+                                        Text("O que você quer explicar ao cliente?")
+                                        Escolha(produtos, produto) {
+                                            produto = it
+                                            produtoManual = it
+                                            pedidoAposEscolherProduto(pedido, it, sessaoEstado.value.ouvindo)?.let { novo -> mudarPedido(novo) }
+                                        }
+                                        Campo(if (ouvir)"Transcrição ao vivo" else "Seu pedido", pedido, true) { mudarPedido(it) }
+                                        Botao(if (ouvir)"Microfone ativo · Parar" else "Ditar pedido") { tentarDitar() }
+                                        if (ouvir)Botao("Cancelar ditado") { soltarDitado(FimCaptura.CANCELAR) }
+                                        Botao("Conferir pedido") {
+                                            limparTroca()
+                                            conferir()
+                                        }
+                                        MateriaisAtendimento(aoIncluirNoPedido = { lista -> materiaisNoPedido = blocoDoPedido(lista) })
+                                    }
+                                    "Confira antes de gerar" -> {
+                                        val erroPedidoAtual = validacaoConferencia.erroPedido ?: if (pedido.length > ComposicaoPedido.MAXIMO_PEDIDO)"Pedido longo demais (${pedido.length} / ${ComposicaoPedido.MAXIMO_PEDIDO}). Resuma o texto." else null
+                                        Campo("Pedido transcrito", pedido, multi = true, erro = erroPedidoAtual, apoio = "${pedido.length} / ${ComposicaoPedido.MAXIMO_PEDIDO}") {
+                                            refazerConferencia(it)
+                                            validacaoConferencia = validacaoConferencia.copy(
+                                                erroPedido = null,
+                                                erroProduto = if (produto.isNotBlank())null else validacaoConferencia.erroProduto,
+                                                erroReserva = if (produto != "Consórcio")null else validacaoConferencia.erroReserva
+                                            )
+                                        }
+                                        if (materiaisNoPedido.isNotBlank())Text("Materiais no pedido (só leitura):\n" + materiaisNoPedido, style = MaterialTheme.typography.bodySmall)
+                                        if (painelDitado.ambiguidades.isNotEmpty()) {
+                                            Text("Ambiguidades")
+                                            painelDitado.ambiguidades.forEach { Text(it.pergunta + " (" + it.trecho + ")") }
+                                        }
+                                        if (painelDitado.correcoes.isNotEmpty()) {
+                                            Text("Correções aplicadas")
+                                            painelDitado.correcoes.forEach { Text(it.original + " → " + it.normalizado) }
+                                        }
+                                        Campo("Produto", produto, erro = validacaoConferencia.erroProduto) {
+                                            produto = it
+                                            produtoManual = it
+                                            painelDitado = painelDitado.copy(ambiguidades = painelDitado.ambiguidades.filter { a -> a.campo != CampoDitado.PRODUTO } + ambiguidadesDeProduto(it, pedido))
+                                            validacaoConferencia = validacaoConferencia.copy(
+                                                erroProduto = null,
+                                                erroReserva = if (it != "Consórcio")null else validacaoConferencia.erroReserva
+                                            )
+                                        }
+                                        Campo("Cliente", cliente) {
+                                            cliente = it
+                                            manuais = marcarEditado(manuais, CampoConferido.CLIENTE)
+                                        }
+                                        Campo("Valor", valor) {
+                                            valor = it
+                                            manuais = marcarEditado(manuais, CampoConferido.VALOR)
+                                        }
+                                        Campo("Prazo em meses", prazo) {
+                                            prazo = it
+                                            manuais = marcarEditado(manuais, CampoConferido.PRAZO)
+                                        }
+                                        Campo("Taxas", taxa) {
+                                            taxa = it
+                                            manuais = marcarEditado(manuais, CampoConferido.TAXA)
+                                        }
+                                        if (produto == "Consórcio") {
+                                            Campo("Fundo de reserva (%) · exemplo editável", reserva, erro = validacaoConferencia.erroReserva) {
+                                                reserva = it
+                                                manuais = marcarEditado(manuais, CampoConferido.RESERVA)
+                                                validacaoConferencia = validacaoConferencia.copy(erroReserva = null)
+                                            }
+                                        }
+                                        val efeitoModo = efeitoNaTela(modo, pedido, produto, valor, prazo, taxa, modoManual, instrucaoTravada, textoTravado)
+                                        PainelDoModo(efeitoModo, trocaPendente, { trocaPendente = it }, {
+                                            val base = efeitoNaTela(modo, pedido, produto, valor, prazo, taxa, "", "", "")
+                                            modoManual = trocaPendente
+                                            instrucaoTravada = base.instrucao ?: ""
+                                            textoTravado = pedido
+                                            trocaPendente = ""
+                                        })
+                                        Botao("Gerar com $prov") { gerarAgora() }
+                                    }
+                                    "Conectando", "Gerando" -> {
+                                        CircularProgressIndicator()
+                                        Text(if (tela == "Gerando")"Montando seu explicador · Meta de até 1 min\nBanco Central · Cálculos · Memória e fontes" else "Conectando sua conta...")
+                                        Botao("Cancelar") { voltar() }
+                                    }
+                                    "Erro" -> {
+                                        Surface(color = cores.errorContainer, contentColor = cores.onErrorContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(erro.texto(prov), color = cores.onErrorContainer)
+                                                if (detalhe.isNotEmpty())Text(detalhe, style = MaterialTheme.typography.bodySmall, color = cores.onErrorContainer)
+                                            }
+                                        }
+                                        val outro = if (prov == GPT)GEM else GPT
+                                        val principal = acaoPrincipalErro(erro, desligado(prov), desligado(outro))
+                                        if (erro.tentarNovamente && !desligado(prov)) {
+                                            if (principal == AcaoErro.TENTAR_NOVAMENTE) {
+                                                Botao("Tentar novamente") { gerarAgora() }
+                                            } else {
+                                                BotaoSecundario("Tentar novamente") { gerarAgora() }
+                                            }
+                                        }
+                                        if (!desligado(prov)) {
+                                            if (principal == AcaoErro.ENTRAR) {
+                                                Botao("Entrar com $prov") { login(prov) }
+                                            } else {
+                                                BotaoSecundario("Entrar com $prov") { login(prov) }
+                                            }
+                                        }
+                                        if (!desligado(outro)) {
+                                            val abrirOutro: () -> Unit = {
+                                                prov = outro
+                                                conectado = cofre.ativo(outro)
+                                                if (conectado || packageName.endsWith(".qa"))tela = if (ficha == null)"Confira antes de gerar" else "Ajustar pedido" else login(outro)
+                                            }
+                                            if (principal == AcaoErro.OUTRO_PROVEDOR) {
+                                                Botao("Gerar com $outro", acao = abrirOutro)
+                                            } else {
+                                                BotaoSecundario("Gerar com $outro", acao = abrirOutro)
+                                            }
+                                        }
+                                        if (principal == AcaoErro.USAR_SALVO) {
+                                            Botao("Usar explicador salvo") { tela = "Biblioteca" }
+                                        } else {
+                                            BotaoTerciario("Usar explicador salvo") { tela = "Biblioteca" }
+                                        }
+                                    }
+                                    "Ajustar pedido" -> {
+                                        Escolha(listOf("Linguagem mais simples", "Mais visual", "Adicionar exemplo do dia a dia"), ajuste) {
+                                            ajuste = it
+                                            avisoAjuste = ""
+                                        }
+                                        Campo("O que mudar?", ajuste, true) {
+                                            ajuste = it
+                                            avisoAjuste = ""
+                                        }
+                                        if (avisoAjuste.isNotBlank())Text(avisoAjuste, color = cores.error)
+                                        Botao("Gerar nova versão") { gerarAgora() }
+                                    }
+                                    "Detalhe" -> if (f != null) {
+                                        Text(f.produto + " · " + f.cliente, style = MaterialTheme.typography.titleLarge)
+                                        Campo("Trocar cliente", cliente) { cliente = it }
+                                        Botao("Trocar cliente") {
+                                            val origemFicha = f
+                                            val nome = cliente
+                                            scope.launch {
+                                                runCatching { withContext(Dispatchers.IO) { bib.trocarCliente(origemFicha, nome) } }
+                                                    .onSuccess { copia ->
+                                                        lista = atualizarListaComFicha(lista, copia.ficha)
+                                                        ficha = copia.ficha
+                                                        fichaId = copia.ficha.id
+                                                        cliente = copia.ficha.cliente
+                                                        saindo.value = false
+                                                        tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, false, "Revisar")
+                                                        if (copia.restos.isNotEmpty())avisoCurto("Confira restos do nome anterior: " + copia.restos.joinToString())
+                                                    }
+                                                    .onFailure { avisoCurto(it.message ?: "Não foi possível trocar o cliente.") }
+                                            }
+                                        }
+                                        Botao("Abrir offline") {
+                                            definirFila(PassoFila.AbriuFicha(f.id))
+                                            saindo.value = false
+                                            ficha = f
+                                            fichaId = f.id
+                                            tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, f.aprovada, "Abrir offline")
+                                        }
+                                        Text("Versões")
+                                        lista.filter { it.grupo == f.grupo }.forEach { v ->
+                                            TextButton({
+                                                definirFila(PassoFila.AbriuFicha(v.id))
+                                                saindo.value = false
+                                                ficha = v
+                                                fichaId = v.id
+                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, v.aprovada, "Abrir offline")
+                                            }) { Text((if (v.aprovada)"Aprovado" else "Rascunho") + " v" + v.versao + " · " + DateFormat.getDateInstance(DateFormat.MEDIUM, java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data))) }
+                                        }
+                                        TextButton({ confirmar = true }) { Text("Apagar explicador") }
+                                        if (confirmar) {
+                                            AlertDialog({ confirmar = false }, title = { Text("Apagar todas as versões?") }, confirmButton = {
+                                                TextButton({
+                                                    confirmar = false
+                                                    val grupo = f.grupo
+                                                    scope.launch {
+                                                        val apagou = withContext(Dispatchers.IO) { bib.excluirComConfirmacao(grupo, true) }
+                                                        if (apagou) {
+                                                            lista = removerGrupoDaLista(lista, grupo)
+                                                            tela = "Biblioteca"
+                                                        }
+                                                    }
+                                                }) { Text("Apagar") }
+                                            }, dismissButton = { TextButton({ confirmar = false }) { Text("Cancelar") } })
+                                        }
+                                    }
+                                    "Configurações" -> {
+                                        Text("Conta de IA · $prov " + if (conectado)"conectado" else "desconectado")
+                                        Escolha(listOf(GPT, GEM), prov) {
+                                            if (!desligado(it)) {
+                                                prov = it
+                                                preferir("ia", it)
+                                                conectado = cofre.ativo(it)
+                                            }
+                                        }
+                                        Botao(if (conectado)"Desconectar" else "Entrar com $prov") {
+                                            if (conectado) {
+                                                cofre.sessoes.desconectar(servico(prov))
+                                                conectado = false
+                                            } else {
+                                                login(prov)
+                                            }
+                                        }
+                                        Text("Aparência")
+                                        Escolha(listOf("Claro", "Escuro", "Sistema"), tema) {
+                                            tema = it
+                                            preferir("tema", it)
+                                        }
+                                        Text("Formato padrão")
+                                        Escolha(listOf("PDF", "HTML"), formato) {
+                                            formato = it
+                                            preferir("formato", it)
+                                        }
+                                        Text("Organização")
+                                        OutlinedButton({
+                                            origem = TELA_AJUSTES
+                                            navegou = true
+                                            tela = TELA_COLECOES
+                                        }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text("Coleções e favoritos") }
+                                        PortabilidadeTela(
+                                            ctx, bib, previaPortavel, mensagemPortavel, fasePortavel,
+                                            { iniciarExportacaoPortavel() }, { if (!controlePortavel.ocupada)importar.launch(arrayOf("application/json")) },
+                                            { substituir -> confirmarPortabilidade(substituir) },
+                                            {
+                                                controlePortavel.executarCancelamento {
+                                                    previaPortavel = null
+                                                    mensagemPortavel = mensagemResultado(ResultadoRestauracao.NaoConfirmada)
+                                                }
+                                            }
+                                        )
+                                        val versaoApp = remember(ctx) { versaoInstalada(ctx) }
+                                        Text(rotuloVersaoApp(versaoApp))
+                                    }
+                                }
+                                if (ver && f != null) {
+                                    if (!apresentar)Text(if (f.aprovada)"✓ Aprovado v" + f.versao else "Rascunho · Revisar", color = if (f.aprovada)cores.primary else corRascunho)
+                                    val laudoRevisao = if (chrome.laudo && tela == "Revisar")laudoParaRevisao(f.produto, f.dados) else null
+                                    if (laudoRevisao != null) {
+                                        Text(
+                                            textoLaudo(laudoRevisao),
+                                            color = when (laudoRevisao.classificacao) {
+                                                ClassificacaoConferencia.Verificado -> cores.primary
+                                                ClassificacaoConferencia.RevisaoNecessaria -> corRascunho
+                                                ClassificacaoConferencia.Inconsistencia -> cores.error
+                                            }
+                                        )
+                                    }
+                                    if (chrome.notas && tela == "Revisar" && !historicoAberto) {
+                                        val p = painelRevisao
+                                        Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                                            if (p == null) {
+                                                Text("Carregando revisão…")
+                                            } else {
+                                                Text("Revisão ativa", fontWeight = FontWeight.Bold)
+                                                Text(p.ativa)
+                                                Text("Comparação com a anterior", fontWeight = FontWeight.Bold)
+                                                Text(p.comparacao)
+                                                Text("Memória", fontWeight = FontWeight.Bold)
+                                                Text(p.memoria)
+                                                Text("Fontes", fontWeight = FontWeight.Bold)
+                                                Text(p.fontes)
+                                                Text("Riscos", fontWeight = FontWeight.Bold)
+                                                Text(p.riscos)
+                                            }
+                                        }
+                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre) { guardarLocal(it) }
+                                    }
+                                    var web by remember { mutableStateOf<WebViewIsolada?>(null) }
+                                    val guardaAprovacao = remember(f.id) { GuardaReentrada() }
+                                    correcao?.takeIf { it.first == f.id && !f.aprovada }?.let { Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.") }
+                                    fun transitar(destino: String) {
+                                        if (!podeExportarOuApresentar(f.aprovada, destino)) {
+                                            tela = "Revisar"
+                                            return
+                                        }
+                                        f.verificar()
+                                        val leitor = web ?: run {
+                                            avisoCurto("Aguarde o carregamento do explicador.")
+                                            return
+                                        }
+                                        leitor.capturar { raw ->
+                                            runCatching {
+                                                val dados = org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0)
+                                                validar(JSONObject(dados))
+                                                val aoVivo = tela == "Apresentar" && entraEmApresentacao(f.aprovada)
+                                                if (aoVivo) {
+                                                    val gravada = versaoGravada(f.dadosDoLeitor())
+                                                    val explorado = if (webViewJsonEquivalente(dados, gravada))gravada else estadoDeExploracao(gravada, dados, f.controlesDoPacote())
+                                                    if (explorado == null) {
+                                                        avisoCurto("A exploração ficou fora dos limites aprovados.")
+                                                        return@capturar
+                                                    }
+                                                    sessaoFicha = f.id
+                                                    sessaoControles = conservarControles(explorado, PassoApresentacao.ABRIR_PREVIA)
+                                                    tela = destino
+                                                } else if (webViewJsonEquivalente(dados, f.dadosDoLeitor())) {
+                                                    tela = destino
+                                                } else {
+                                                    val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
+                                                    if (copia != null) {
+                                                        ficha = copia
+                                                        guardarLocal(copia)
+                                                    }
+                                                    tela = "Revisar"
+                                                }
+                                            }.onFailure { avisoCurto("Aguarde o carregamento do explicador.") }
+                                        }
+                                    }
+                                    var dadosEstaveis by remember(f.id) { mutableStateOf(f.dados) }
+                                    var falhaLeitor by remember(f.id) { mutableStateOf("") }
+                                    var reabertura by remember(f.id) { mutableIntStateOf(0) }
+                                    val temExploracao = sessaoFicha == f.id && sessaoControles.isNotBlank() && !webViewJsonEquivalente(sessaoControles, f.dadosDoLeitor())
+                                    var modoExportacao by remember(f.id, tela) { mutableStateOf(if (temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO) }
+                                    var erroCompartilhar by remember(f.id, tela) { mutableStateOf("") }
+                                    DisposableEffect(f.id, tela) {
+                                        onDispose {
+                                            val exploracaoPreservada = sessaoFicha == f.id && sessaoControles.isNotBlank() && !webViewJsonEquivalente(sessaoControles, f.dadosDoLeitor())
+                                            if (tela == "Compartilhar com o cliente" && exploracaoPreservada && modoExportacao == ModoExportacao.APROVADO) {
+                                                web?.aplicarEstado(conservarControles(sessaoControles, PassoApresentacao.APRESENTAR))
+                                            }
+                                        }
+                                    }
+                                    val previaModifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
+                                    key(f.id, f.aprovada) {
+                                        if (historicoAberto) {
+                                            HistoricoPainel(linhasHistorico, escolhasHistorico, diferencasHistorico, vistaHistorico, corRascunho, {
+                                                historicoAberto = false
+                                                revisaoId = ""
+                                                vistaHistorico = null
+                                            }, { id ->
+                                                val proxima = if (id in escolhasHistorico) {
+                                                    escolhasHistorico - id
+                                                } else if (escolhasHistorico.size < 2) {
+                                                    escolhasHistorico + id
+                                                } else {
+                                                    listOf(escolhasHistorico.last(), id)
+                                                }
+                                                escolhasHistorico = proxima
+                                                diferencasHistorico = null
+                                                if (proxima.size == 2) {
+                                                    scope.launch {
+                                                        val diff = runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                val h = Historico(bib.revisoes, f.grupo)
+                                                                val a = h.reabrir(proxima[0])
+                                                                val b = h.reabrir(proxima[1])
+                                                                val par = if (a.numero <= b.numero)a to b else b to a
+                                                                valoresAlterados(h.comparar(par.first, par.second))
+                                                            }
+                                                        }.getOrElse { emptyList() }
+                                                        if (escolhasHistorico == proxima)diferencasHistorico = diff
+                                                    }
+                                                }
+                                            }, { id ->
+                                                revisaoId = id
+                                                tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
+                                            }, modifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO) else Modifier.weight(1f))
+                                        } else if (falhaLeitor.isNotEmpty()) {
+                                            Text(falhaLeitor)
+                                            Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
+                                                falhaLeitor = ""
+                                                web = null
+                                                reabertura++
+                                            }
+                                        } else {
+                                            key(reabertura, escuro) {
+                                                var htmlAberto by remember { mutableStateOf<String?>(null) }
+                                                LaunchedEffect(escuro) {
+                                                    val item = f
+                                                    val lido = runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            bib.recuperarPendencia(item)
+                                                            bib.reabrir(item, escuro)
+                                                        }
+                                                    }.getOrElse {
+                                                        falhaLeitor = "Não foi possível abrir o explicador."
+                                                        return@LaunchedEffect
+                                                    }
+                                                    if (ficha?.id != item.id || ficha?.aprovada != item.aprovada)return@LaunchedEffect
+                                                    val html = documentoDeAbertura(lido)
+                                                    if (html == null) {
+                                                        falhaLeitor = "O arquivo aprovado não está no aparelho. Nada foi regenerado."
+                                                    } else {
+                                                        htmlAberto = html
+                                                    }
+                                                }
+                                                val html = htmlAberto
+                                                if (html == null) {
+                                                    Text("Abrindo explicador…", previaModifier)
+                                                } else {
+                                                    AndroidView(factory = { c ->
+                                                        WebViewIsolada(c).also { leitor ->
+                                                            web = leitor
+                                                            leitor.abrir(html, aoReceberSnapshot = { raw ->
+                                                                runCatching { org.json.JSONArray("[$raw]").getString(0).also { validar(JSONObject(it)) } }
+                                                                    .onSuccess { dados ->
+                                                                        if (!webViewJsonEquivalente(dados, dadosEstaveis)) {
+                                                                            dadosEstaveis = dados
+                                                                            val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && f.aprovada
+                                                                            if (aoVivo) {
+                                                                                if (!leitor.aplicacaoEmCurso) {
+                                                                                    val transicao = avaliarSnapshotAoVivo(tela, f.aprovada, modoExportacao, dados, f.dadosDoLeitor(), f.controlesDoPacote())
+                                                                                    if (transicao.atualizarSessao && transicao.sessaoControles != null) {
+                                                                                        val novo = transicao.sessaoControles
+                                                                                        if (sessaoFicha != f.id || !webViewJsonEquivalente(novo, sessaoControles)) {
+                                                                                            sessaoFicha = f.id
+                                                                                            sessaoControles = novo
+                                                                                        }
+                                                                                        if (modoExportacao != transicao.modoExportacao) {
+                                                                                            modoExportacao = transicao.modoExportacao
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            } else if (!deixouFicha()) {
+                                                                                val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
+                                                                                if (copia != null) {
+                                                                                    ficha = copia
+                                                                                    guardarLocal(copia)
+                                                                                } else if (!f.aprovada) {
+                                                                                    val atualizada = f.copy(dados = comVisualPreservado(f.dados, dados))
+                                                                                    ficha = atualizada
+                                                                                    guardarLocal(atualizada)
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                            }, aoFalhar = { motivo ->
+                                                                val atual = ficha ?: f
+                                                                val recuperado = webViewDadosAposFalha(atual.aprovada, atual.dados, dadosEstaveis)
+                                                                val seguinte = atual.copy(dados = if (atual.aprovada)recuperado else comVisualPreservado(atual.dados, recuperado))
+                                                                if (!deixouFicha()) {
+                                                                    ficha = seguinte
+                                                                    if (!seguinte.aprovada)guardarLocal(seguinte)
+                                                                }
+                                                                falhaLeitor = motivo
+                                                            })
+                                                            val estado = sessaoControles
+                                                            val aplicarAoAbrir = tela == "Apresentar" || (tela == "Compartilhar com o cliente" && modoExportacao == ModoExportacao.EXPLORACAO)
+                                                            if (aplicarAoAbrir && sessaoFicha == f.id && estado.isNotBlank() && !webViewJsonEquivalente(estado, f.dadosDoLeitor())) {
+                                                                leitor.aplicarEstado(conservarControles(estado, if (tela == "Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
+                                                            }
+                                                        }
+                                                    }, modifier = previaModifier.clipToBounds(), onReset = null, onRelease = { leitor ->
+                                                        leitor.encerrar()
+                                                        if (web === leitor)web = null
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    }
+                                    val restaurarAprovados: () -> Unit = {
+                                        val original = restaurarValores(f.dadosDoLeitor())
+                                        sessaoFicha = f.id
+                                        sessaoControles = conservarControles(original, if (apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+                                        modoExportacao = ModoExportacao.APROVADO
+                                        erroCompartilhar = ""
+                                        web?.aplicarEstado(original)
+                                    }
+                                    if (!historicoAberto && falhaLeitor.isEmpty() && f.aprovada && (apresentar || tela == "Compartilhar com o cliente")) {
+                                        val visivel = if (temExploracao && (apresentar || modoExportacao == ModoExportacao.EXPLORACAO))sessaoControles else f.dadosDoLeitor()
+                                        val textoCenario = cenarioAtual(visivel, f.dadosDoLeitor(), f.controlesDoPacote())
+                                        val emExploracao = textoCenario == "Cenário: exploração" || (temExploracao && textoCenario.contains(" × "))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (emExploracao)Box(Modifier.size(8.dp).background(corRascunho, RoundedCornerShape(50)))
+                                                Text(textoCenario, color = if (emExploracao)corRascunho else cores.onSurfaceVariant, fontWeight = if (emExploracao)FontWeight.SemiBold else FontWeight.Normal)
+                                            }
+                                            TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores") }
+                                        }
+                                    }
+                                    if (!historicoAberto && falhaLeitor.isEmpty() && !f.aprovada) {
+                                        if (chrome.edicao && fila.isEmpty())TextButton({ tela = "Ajustar pedido" }) { Text("Ajustar pedido") }
+                                        if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
+                                        val liberado = laudoRevisao == null || podeAprovar(laudoRevisao.classificacao, conferenciaExplicita)
+                                        if (laudoRevisao?.classificacao == ClassificacaoConferencia.RevisaoNecessaria && !conferenciaExplicita)Botao("Conferi esta revisão") { conferenciaExplicita = true }
+                                        if (liberado) {
+                                            Botao("Aprovar e salvar") {
+                                                if (!guardaAprovacao.entrar())return@Botao
+                                                val atual = web
+                                                if (atual == null) {
+                                                    guardaAprovacao.liberar()
+                                                    avisoCurto("Aguarde o carregamento do explicador.")
+                                                    return@Botao
+                                                }
+                                                val base = f
+                                                atual.capturar { raw ->
+                                                    val dados = runCatching { org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0).also { validar(JSONObject(it)) } }.getOrNull()
+                                                    if (dados == null) {
+                                                        guardaAprovacao.liberar()
+                                                        avisoCurto("Aguarde o carregamento do explicador.")
+                                                        return@capturar
+                                                    }
+                                                    val gravado = comVisualPreservado(base.dados, dados)
+                                                    val laudoSalvo = laudoParaRevisao(base.produto, gravado)
+                                                    if (laudoSalvo != null && !podeAprovar(laudoSalvo.classificacao, conferenciaExplicita)) {
+                                                        guardaAprovacao.liberar()
+                                                        avisoCurto("Inconsistência impede aprovar. Não há liberação manual.")
+                                                        return@capturar
+                                                    }
+                                                    val agora = if (fila.isEmpty())System.currentTimeMillis() else base.data
+                                                    val congelado = runCatching { congelar(base, dados, agora) }.getOrElse {
+                                                        guardaAprovacao.liberar()
+                                                        avisoCurto("Falha ao salvar.")
+                                                        return@capturar
+                                                    }
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                Biblioteca.emOrdem { bib.aprovarCongelado(congelado) }
+                                                                runCatching { Historico(bib.revisoes, congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes, congelado.ficha.grupo, congelado.ficha.id, congelado.ficha.dados).id) }
+                                                            }
+                                                        }.onSuccess {
+                                                            lista = atualizarListaComFicha(lista, congelado.ficha)
+                                                            definirFila(PassoFila.Aprovou)
+                                                            ficha = fila.firstOrNull() ?: congelado.ficha
+                                                            avisoCurto("Aprovado e salvo na biblioteca")
+                                                        }.onFailure {
+                                                            guardaAprovacao.liberar()
+                                                            avisoCurto("Falha ao salvar.")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (laudoRevisao?.classificacao == ClassificacaoConferencia.Inconsistencia) {
+                                            Text("Inconsistência impede aprovar. Não há liberação manual.")
+                                        }
+                                    } else if (!historicoAberto && falhaLeitor.isEmpty() && tela == "Compartilhar com o cliente" && f.aprovada) {
+                                        if (erroCompartilhar.isNotEmpty()) {
+                                            Surface(color = cores.errorContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(erroCompartilhar, color = cores.onErrorContainer)
+                                                    TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores", color = cores.onErrorContainer, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                        }
+                                        if (temExploracao) {
+                                            Text("Versão para envio", color = cores.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                                            val fundoAmbar = if (escuro)Color(0xff3b2408) else Color(0xfffff3e0)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                FilterChip(
+                                                    selected = modoExportacao == ModoExportacao.APROVADO,
+                                                    onClick = {
+                                                        modoExportacao = ModoExportacao.APROVADO
+                                                        erroCompartilhar = ""
+                                                        web?.aplicarEstado(f.dadosDoLeitor())
+                                                    },
+                                                    label = { Text("Valores aprovados") },
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                                )
+                                                FilterChip(
+                                                    selected = modoExportacao == ModoExportacao.EXPLORACAO,
+                                                    onClick = {
+                                                        modoExportacao = ModoExportacao.EXPLORACAO
+                                                        erroCompartilhar = ""
+                                                        web?.aplicarEstado(sessaoControles)
+                                                    },
+                                                    label = { Text("Exploração atual") },
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = fundoAmbar, selectedLabelColor = corRascunho),
+                                                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = modoExportacao == ModoExportacao.EXPLORACAO, selectedBorderColor = corRascunho, selectedBorderWidth = 1.dp)
+                                                )
+                                            }
+                                            Text(
+                                                if (modoExportacao == ModoExportacao.EXPLORACAO) {
+                                                    "O arquivo identificará que os valores vêm da exploração ao vivo."
+                                                } else {
+                                                    "O arquivo usará os valores oficiais aprovados na versão v${f.versao}."
+                                                },
+                                                color = cores.onSurfaceVariant
+                                            )
+                                        }
+                                        CentralCompartilhamento(
+                                            ctx,
+                                            f,
+                                            formato,
+                                            aoPdf = { i ->
+                                                erroCompartilhar = ""
+                                                web?.let { compartilhar(ctx, f, it, true, i, modoExportacao) { motivo -> erroCompartilhar = motivo } }
+                                            },
+                                            aoHtmlExplicador = { i ->
+                                                erroCompartilhar = ""
+                                                web?.let { compartilhar(ctx, f, it, false, i, modoExportacao) { motivo -> erroCompartilhar = motivo } }
+                                            },
+                                            painelMp4 = { i, trocarFormato ->
+                                                var capitulosVideo by remember(f.id) { mutableStateOf(CapituloVideo.entries.toSet()) }
+                                                PainelVideoExport(ctx, f, web, i, capitulosVideo, { capitulosVideo = it }) { rotulo ->
+                                                    erroCompartilhar = ""
+                                                    trocarFormato(rotulo)
+                                                }
+                                            }
+                                        )
+                                    } else if (!historicoAberto && falhaLeitor.isEmpty() && f.aprovada) {
+                                        if (chrome.edicao && fila.isEmpty()) {
+                                            TextButton({
+                                                val campos = camposDaFicha(f)
+                                                cliente = f.cliente
+                                                produto = f.produto
+                                                produtoManual = f.produto
+                                                valor = campos.valor
+                                                prazo = campos.prazo
+                                                taxa = campos.taxa
+                                                reserva = campos.reserva
+                                                pedido = "Explique " + produto
+                                                ajuste = ""
+                                                avisoAjuste = ""
+                                                tela = "Ajustar pedido"
+                                            }) { Text("Criar nova versão") }
+                                        }
+                                        if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
+                                        if (!apresentar)Botao("Apresentar") { transitar("Apresentar") }
+                                        if (chrome.compartilhar)TextButton({ transitar("Compartilhar com o cliente") }) { Text("Compartilhar") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (tela == TELA_BIBLIOTECA) {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                origem = TELA_BIBLIOTECA
+                                fila = emptyList()
+                                ficha = null
+                                pedido = ""
+                                ajuste = ""
+                                produto = ""
+                                produtoManual = ""
+                                manuais = emptyList()
+                                tela = "Novo explicador"
+                            },
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = cores.primary,
+                            contentColor = cores.onPrimary
+                        ) { Text("+ Novo explicador") }
+                    }
+                    if (tela == TELA_COLECOES) {
+                        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Botao("Criar coleção") { criarColecaoAberto = true }
+                        }
+                    }
+                }
+                if (abas) {
+                    BarraPrincipal(tela) {
+                        navegou = true
+                        saindo.value = false
+                        tela = it
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Chaves que fazem o painel "Revisão ativa" recarregar. */
-internal fun chavesDoPainel(tela:String,ficha:Ficha?):List<Any?> = listOf(tela,ficha?.id,ficha?.dados,ficha?.aprovada)
+internal fun chavesDoPainel(tela: String, ficha: Ficha?): List<Any?> = listOf(tela, ficha?.id, ficha?.dados, ficha?.aprovada)

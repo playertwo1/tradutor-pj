@@ -19,8 +19,11 @@ class WebViewIsoladaTest {
 
     @Test fun nenhumaUrlDeNavegacaoOuRecursoEPermitida() {
         listOf(
-            "https://example.com/", "http://127.0.0.1/", "file:///data/local/tmp/a.html",
-            "content://br.com.notefael.tradutorpj/item", "intent://open/#Intent;scheme=https;end",
+            "https://example.com/",
+            "http://127.0.0.1/",
+            "file:///data/local/tmp/a.html",
+            "content://br.com.notefael.tradutorpj/item",
+            "intent://open/#Intent;scheme=https;end",
             "data:text/html,<script>alert(1)</script>"
         ).forEach { assertFalse("URL deveria ser recusada: $it", webViewPermiteUrl(it)) }
     }

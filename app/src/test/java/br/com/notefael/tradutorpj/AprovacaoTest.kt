@@ -17,12 +17,18 @@ class AprovacaoTest {
     private val contexto get() = RuntimeEnvironment.getApplication()
     private var bib: Biblioteca? = null
 
-    @After fun fechar() { bib?.db?.close() }
+    @After fun fechar() {
+        bib?.db?.close()
+    }
 
     private fun <T> noFundo(acao: (Biblioteca) -> T): T {
         val b = bib ?: Biblioteca(contexto).also { bib = it }
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        try { return executor.submit(java.util.concurrent.Callable { acao(b) }).get() } finally { executor.shutdown() }
+        try {
+            return executor.submit(java.util.concurrent.Callable { acao(b) }).get()
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private fun dados(valor: Int = 1000) = JSONObject()
@@ -33,15 +39,17 @@ class AprovacaoTest {
         .put("formula", "crédito × (1 + administração + reserva) ÷ prazo")
         .put("calculo", "$valor / 10")
         .put("valor", valor).put("prazo", 10).put("taxa", 1)
-        .put("visual", JSONObject()
-            .put("html", "<p id=\"titulo\"></p>")
-            .put("css", "p{background:url(resource://marca)}")
-            .put("js", "el('titulo').textContent=String(d.valor);")
-            .put("recursos", JSONObject().put("marca", "RECURSO-FICTICIO")))
+        .put(
+            "visual",
+            JSONObject()
+                .put("html", "<p id=\"titulo\"></p>")
+                .put("css", "p{background:url(resource://marca)}")
+                .put("js", "el('titulo').textContent=String(d.valor);")
+                .put("recursos", JSONObject().put("marca", "RECURSO-FICTICIO"))
+        )
         .toString()
 
-    private fun ficha(id: String = "f-aurora", aprovada: Boolean = false, d: String = dados(), versao: Int = 1) =
-        Ficha(id, "g-aurora", "Consórcio", "Padaria Aurora Ltda", versao, d, 1_700_000_000_000, promptVersao, modeloVersao, aprovada)
+    private fun ficha(id: String = "f-aurora", aprovada: Boolean = false, d: String = dados(), versao: Int = 1) = Ficha(id, "g-aurora", "Consórcio", "Padaria Aurora Ltda", versao, d, 1_700_000_000_000, promptVersao, modeloVersao, aprovada)
 
     @Test fun congelarGuardaEstadoVersoesRecursosEData() = noFundo { b ->
         val origem = ficha()
@@ -83,7 +91,9 @@ class AprovacaoTest {
             assertEquals("Falha ao salvar (arquivo-final)", erro.message)
             assertEquals(antes, b.dao.todas())
             assertFalse(File(contexto.filesDir, nomeTemp(rascunho.id)).exists())
-        } finally { destino.deleteRecursively() }
+        } finally {
+            destino.deleteRecursively()
+        }
     }
 
     @Test fun alteracaoSubstantivaCriaRascunhoENaoAlteraOAprovado() = noFundo { b ->
@@ -130,12 +140,15 @@ class AprovacaoTest {
         var temp: String? = null
         var arquivo: String? = null
         var room: Ficha? = null
-        val r = executarAprovacao(f, html,
+        val r = executarAprovacao(
+            f,
+            html,
             escreverTemp = { temp = it },
             gravarRoom = { throw IllegalStateException("room") },
             promover = { arquivo = temp },
             apagarTemp = { temp = null },
-            reverterRoom = { room = room?.copy(aprovada = false) })
+            reverterRoom = { room = room?.copy(aprovada = false) }
+        )
         assertEquals("room", (r as ResultadoAprovacao.Falhou).etapa)
         assertNull(room)
         assertNull(temp)
@@ -168,12 +181,15 @@ class AprovacaoTest {
         var room = congelado.ficha
         var temp: String? = congelado.html
         var arquivo: String? = null
-        val revertida = executarAprovacao(congelado.ficha, congelado.html,
+        val revertida = executarAprovacao(
+            congelado.ficha,
+            congelado.html,
             escreverTemp = { temp = it },
             gravarRoom = { room = it },
             promover = { throw IllegalStateException("disco") },
             apagarTemp = { temp = null },
-            reverterRoom = { room = room.copy(aprovada = false) })
+            reverterRoom = { room = room.copy(aprovada = false) }
+        )
         assertEquals("arquivo-final", (revertida as ResultadoAprovacao.Falhou).etapa)
         assertFalse(room.aprovada)
         assertNull(temp)
@@ -223,7 +239,7 @@ class AprovacaoTest {
     @Test fun painelMostraRevisaoAtivaComparacaoMemoriaFontesERiscos() {
         val linhas = listOf(
             LinhaHistorico("a", 1, "01/12/2026", "Versão inicial", false, false),
-            LinhaHistorico("b", 2, "02/12/2026", "Mudou valores (valor)", false, true),
+            LinhaHistorico("b", 2, "02/12/2026", "Mudou valores (valor)", false, true)
         )
         val painel = painelDaRevisao(dados(), linhas, listOf(ValorAlterado("valor", "1000.0", "2000.0")))
         assertTrue(painel.ativa.contains("Revisão 2"))

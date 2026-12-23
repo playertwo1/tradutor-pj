@@ -5,7 +5,13 @@ import org.junit.Test
 
 /** M08 · dados fictícios. O provedor simulado conta chamadas: recalcular offline não pode chamar a IA. */
 class ComponentesFinanceirosTest {
-    private class ProvedorSimulado { var chamadas = 0; val ia = Ia { _, _ -> chamadas++; "{}" } }
+    private class ProvedorSimulado {
+        var chamadas = 0
+        val ia = Ia { _, _ ->
+            chamadas++
+            "{}"
+        }
+    }
 
     private fun avaliar(f: String, v: Map<String, Double> = emptyMap()) = Expressao.compilar(f, v.keys).avaliar(v)
 
@@ -38,15 +44,15 @@ class ComponentesFinanceirosTest {
         controles = listOf(
             Controle("producao", TipoControle.NUMERO, "peças/mês", 0.0, 500.0, 100.0),
             Controle("margem", TipoControle.NUMERO, "R$/peça", 0.0, 200.0, 50.0),
-            Controle("custo", TipoControle.NUMERO, "R$/mês", 0.0, 20000.0, 2000.0),
+            Controle("custo", TipoControle.NUMERO, "R$/mês", 0.0, 20000.0, 2000.0)
         ),
         constantes = mapOf("investimento" to 60000.0),
         resultados = listOf(
             // Declarado fora de ordem: depende de `lucro`, que vem depois.
             Resultado("retorno", "meses", "investimento / liquido", "Exemplo fictício"),
             Resultado("liquido", "R$/mês", "lucro - custo", "Exemplo fictício"),
-            Resultado("lucro", "R$/mês", "producao * margem", "Exemplo fictício"),
-        ),
+            Resultado("lucro", "R$/mês", "producao * margem", "Exemplo fictício")
+        )
     )
 
     @Test fun doisControlesAlteramDoisResultadosCoerentesSemChamarIa() {

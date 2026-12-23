@@ -22,8 +22,10 @@ class AjusteDinheiroDoClienteTest {
             "Considere o saldo de R$ 20 mil",
             "considere R$ 20 mil disponíveis",
             "o cliente conta com R$ 20 mil, considere isso",
-            "Considere que o cliente tem R$ 20 mil.",
-        )) assertEquals(t, LeituraDoAjuste.SoTexto, ler(t))
+            "Considere que o cliente tem R$ 20 mil."
+        )) {
+            assertEquals(t, LeituraDoAjuste.SoTexto, ler(t))
+        }
     }
 
     @Test fun pedidoExplicitoContinuaValendo() {
@@ -32,8 +34,10 @@ class AjusteDinheiroDoClienteTest {
             "mude o valor para 20 mil",
             "mude o valor para R$ 20 mil porque o cliente tem R$ 5 mil em caixa",
             "o cliente tem R$ 5 mil na conta, mude o valor para 20 mil",
-            "faça a conta com R$ 20 mil",
-        )) assertEquals(t, LeituraDoAjuste.Numeros(mapOf("valor" to 20000.0)), ler(t))
+            "faça a conta com R$ 20 mil"
+        )) {
+            assertEquals(t, LeituraDoAjuste.Numeros(mapOf("valor" to 20000.0)), ler(t))
+        }
     }
 
     @Test fun naDuvidaPergunta() {

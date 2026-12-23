@@ -32,7 +32,7 @@ class TransporteTest {
                 urlsSgs += url
                 """[{"data":"14/12/2026","valor":"10.50"}]"""
             },
-            hoje = { hoje },
+            hoje = { hoje }
         )
 
         val textoIndices = indicesOficiais("Consórcio", "Cliente Padaria Aurora Fictícia", cliente)
@@ -44,7 +44,7 @@ class TransporteTest {
         val consultasPublicas = mutableListOf<String>()
         val extracao = extrairQuestoes(
             "Para a Padaria Aurora Fictícia, qual foi a Selic entre 2022 e 2024? Só fontes oficiais.",
-            hoje,
+            hoje
         ) as Extracao.Questoes
         val resultados = pesquisar(extracao) { consulta ->
             consultasPublicas += consulta
@@ -52,7 +52,7 @@ class TransporteTest {
                 AchadoBruto(
                     "Série 432",
                     "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados",
-                    cobertura = Intervalo(LocalDate.of(2022, 1, 1), LocalDate.of(2024, 12, 31)),
+                    cobertura = Intervalo(LocalDate.of(2022, 1, 1), LocalDate.of(2024, 12, 31))
                 )
             )
         }
@@ -70,7 +70,7 @@ class TransporteTest {
                 chamadasSgs++
                 """[{"data":"14/12/2026","valor":"10.50"}]"""
             },
-            hoje = { hoje },
+            hoje = { hoje }
         )
         val ia = Ia { texto, token ->
             chamadasIa++
@@ -113,8 +113,8 @@ class TransporteTest {
                 texto = "Explicação para Padaria Aurora",
                 premissas = listOf("Administração 16% e reserva 2%"),
                 valores = mapOf("valor" to 200000.0, "prazo" to 120.0, "resultado" to 1966.67),
-                cenarios = emptyList(),
-            ),
+                cenarios = emptyList()
+            )
         )
 
         val proposta = proporRevisao(revisao, GPT, listOf("valor*(1+taxa+reserva)/prazo"), listOf("BCB SGS 432"))
@@ -205,19 +205,26 @@ class TransporteTest {
         // 1. Falha de índice em solicitar aborta antes de chamar Ia.
         var chamadasIa = 0
         assertThrows(IOException::class.java) {
-            solicitar("Consórcio R$ 200 mil", "Consórcio", "token", Ia { _, _ ->
-                chamadasIa++
-                respostaConsorcio200k
-            }) { throw IOException("Sem rede") }
+            solicitar(
+                "Consórcio R$ 200 mil",
+                "Consórcio",
+                "token",
+                Ia { _, _ ->
+                    chamadasIa++
+                    respostaConsorcio200k
+                }
+            ) { throw IOException("Sem rede") }
         }
         assertEquals(0, chamadasIa)
 
         // 2. Falha em ClienteSgs via indicesOficiais vira aviso sem número inventado.
         var chamadasSgs = 0
-        val clienteFalho = ClienteSgs(TransporteSgs {
-            chamadasSgs++
-            throw IOException("Timeout")
-        })
+        val clienteFalho = ClienteSgs(
+            TransporteSgs {
+                chamadasSgs++
+                throw IOException("Timeout")
+            }
+        )
         val aviso = indicesOficiais("Consórcio", "R$ 200 mil", clienteFalho)
         assertEquals(1, chamadasSgs)
         assertTrue(aviso.contains("indisponível"))
@@ -247,10 +254,13 @@ class TransporteTest {
         var chamadasRevisor = 0
         val revisao = Revisao("r1", "a1", 1, null, Conteudo("Resumo", emptyList(), mapOf("valor" to 200000.0), emptyList()))
         val autorizacao = proporRevisao(revisao, GPT, listOf("v/n"), listOf("BCB")).autorizar()
-        val falhaRevisao = pedirParecer(autorizacao, Revisor { _, _ ->
-            chamadasRevisor++
-            throw Falha(401)
-        })
+        val falhaRevisao = pedirParecer(
+            autorizacao,
+            Revisor { _, _ ->
+                chamadasRevisor++
+                throw Falha(401)
+            }
+        )
         assertEquals(1, chamadasRevisor)
         assertEquals(DesfechoRevisao.Falhou(FalhaRevisao.SEM_SESSAO), falhaRevisao)
     }

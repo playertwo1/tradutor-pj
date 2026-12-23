@@ -23,11 +23,9 @@ class PowerPointExportTest {
         .put("explicacao", "Explicação fictícia do Consórcio").put("risco", "Risco fictício de contemplação")
         .put("fonte", "Banco Central, série 4390, 10/12/2026").put("formula", "Fórmula fictícia").put("calculo", "cálculo fictício")
 
-    private fun cenario(nome: String, valor: Int) =
-        JSONObject().put("nome", nome).put("valor", valor).put("prazo", 12).put("taxa", 2.0).put("formula", "f").put("calculo", "c")
+    private fun cenario(nome: String, valor: Int) = JSONObject().put("nome", nome).put("valor", valor).put("prazo", 12).put("taxa", 2.0).put("formula", "f").put("calculo", "c")
 
-    private fun ficha(o: JSONObject = dados(), produto: String = "Consórcio", cliente: String = "Padaria Exemplo", aprovada: Boolean = true) =
-        Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 2, dados = o.toString(), data = data, aprovada = aprovada)
+    private fun ficha(o: JSONObject = dados(), produto: String = "Consórcio", cliente: String = "Padaria Exemplo", aprovada: Boolean = true) = Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 2, dados = o.toString(), data = data, aprovada = aprovada)
 
     private fun gerar(f: Ficha, cenario: Int? = null) = gerarPowerPoint(f, cenario, ZoneOffset.UTC)
 
@@ -65,7 +63,7 @@ class PowerPointExportTest {
         val slides = slides(bytes)
         assertEquals(
             listOf("Consórcio · Padaria Exemplo", "Premissas", "Cenários", "Gráfico", "Risco", "Memória de cálculo", "Fontes"),
-            slides.map(::titulo),
+            slides.map(::titulo)
         )
         slides.forEach { assertEquals(1, it.textos().count { t -> t == aviso }) }
         // Toda parte declarada existe e todo alvo de relação está no pacote.
@@ -116,7 +114,7 @@ class PowerPointExportTest {
     }
 
     @Test fun tituloLongoETextoLongoNaoSaoCortados() {
-        val cliente = "Cooperativa Fictícia de Produção e Comercialização " .repeat(5).trim()
+        val cliente = "Cooperativa Fictícia de Produção e Comercialização ".repeat(5).trim()
         val palavras = (1..900).joinToString(" ") { "ção$it" }
         val bytes = gerar(ficha(dados().put("risco", palavras), cliente = cliente))
         val slides = slides(bytes)

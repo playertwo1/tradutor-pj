@@ -32,18 +32,17 @@ private val PERGUNTAS = mapOf(
     "produto" to PERGUNTA_PRODUTO,
     "valor" to PERGUNTA_VALOR,
     "prazo" to PERGUNTA_PRAZO,
-    "taxa" to PERGUNTA_TAXA,
+    "taxa" to PERGUNTA_TAXA
 )
 
 /** Automático ou um dos três modos. Valor desconhecido volta ao padrão. */
-fun preferenciaGravada(valor: String?): String =
-    if (valor == SELECAO_AUTOMATICA || (valor != null && valor in MODOS_PEDIDO)) valor else SELECAO_AUTOMATICA
+fun preferenciaGravada(valor: String?): String = if (valor == SELECAO_AUTOMATICA || (valor != null && valor in MODOS_PEDIDO)) valor else SELECAO_AUTOMATICA
 
 data class CamposPedido(
     val produto: String? = null,
     val valor: String? = null,
     val prazo: String? = null,
-    val taxa: String? = null,
+    val taxa: String? = null
 )
 
 data class PlanoModo(
@@ -55,7 +54,7 @@ data class PlanoModo(
     val rotulosCenarios: List<String>,
     val riscos: String,
     val pesquisa: String,
-    val gerarAgora: Boolean,
+    val gerarAgora: Boolean
 )
 
 data class EfeitoModo(
@@ -66,7 +65,7 @@ data class EfeitoModo(
     val sugestao: String?,
     val instrucao: String?,
     val campos: CamposPedido,
-    val plano: PlanoModo,
+    val plano: PlanoModo
 )
 
 data class ConversaModo(
@@ -76,11 +75,16 @@ data class ConversaModo(
     val pendente: String?,
     val instrucaoNaTrava: String?,
     val formulario: CamposPedido,
-    val textoNaTrava: String? = null,
+    val textoNaTrava: String? = null
 )
 
 fun abrirConversa(preferencia: String) = ConversaModo(
-    preferenciaGravada(preferencia), "", null, null, null, CamposPedido(),
+    preferenciaGravada(preferencia),
+    "",
+    null,
+    null,
+    null,
+    CamposPedido()
 )
 
 fun ouvir(c: ConversaModo, texto: String): ConversaModo {
@@ -111,14 +115,14 @@ fun corrigirCampo(
     produto: String? = null,
     valor: String? = null,
     prazo: String? = null,
-    taxa: String? = null,
+    taxa: String? = null
 ) = c.copy(
     formulario = c.formulario.copy(
         produto = produto?.ifBlank { null } ?: c.formulario.produto,
         valor = valor?.ifBlank { null } ?: c.formulario.valor,
         prazo = prazo?.ifBlank { null } ?: c.formulario.prazo,
-        taxa = taxa?.ifBlank { null } ?: c.formulario.taxa,
-    ),
+        taxa = taxa?.ifBlank { null } ?: c.formulario.taxa
+    )
 )
 
 fun camposDe(texto: String) = efeito(ouvir(abrirConversa(SELECAO_AUTOMATICA), texto)).campos
@@ -133,7 +137,7 @@ fun efeitoNaTela(
     taxa: String,
     manual: String,
     instrucaoNaTrava: String,
-    textoNaTrava: String,
+    textoNaTrava: String
 ): EfeitoModo {
     var c = ouvir(abrirConversa(preferencia), texto)
     c = corrigirCampo(c, produto, valor, prazo, taxa)
@@ -141,7 +145,7 @@ fun efeitoNaTela(
         c = c.copy(
             manual = manual,
             instrucaoNaTrava = instrucaoNaTrava.ifBlank { null },
-            textoNaTrava = textoNaTrava,
+            textoNaTrava = textoNaTrava
         )
     }
     return efeito(c)
@@ -165,8 +169,14 @@ fun efeito(c: ConversaModo): EfeitoModo {
     }
     val sugestao = if (origem == ORIGEM_MANUAL || origem == ORIGEM_PREFERENCIA) auto.takeIf { it != modo } else null
     return EfeitoModo(
-        preferencia, modo, origem, c.pendente, sugestao, estado.instrucao, estado.campos,
-        planoDe(modo, c.texto, estado, faltam),
+        preferencia,
+        modo,
+        origem,
+        c.pendente,
+        sugestao,
+        estado.instrucao,
+        estado.campos,
+        planoDe(modo, c.texto, estado, faltam)
     )
 }
 
@@ -210,12 +220,12 @@ private data class Parcial(
     val editaveis: Set<String> = emptySet(),
     val modoInstrucao: String? = null,
     val instrucao: String? = null,
-    val gerarAgora: Boolean = false,
+    val gerarAgora: Boolean = false
 ) {
     fun campo(nome: String, valor: String) = copy(
         campos = campos.definir(nome, valor),
         naoSei = naoSei - nome,
-        editaveis = editaveis - nome,
+        editaveis = editaveis - nome
     )
 
     fun cobrir(nome: String, valor: String?): Parcial = if (valor.isNullOrBlank()) this else campo(nome, valor)
@@ -223,8 +233,11 @@ private data class Parcial(
     fun marcar(tipo: String, alvo: String?): Parcial {
         val nomes = alvo?.let { setOf(it) } ?: CAMPOS.filter { campos.vazio(it) }.toSet()
         val base = if (alvo == null) this else copy(campos = campos.limpar(alvo))
-        return if (tipo == "editavel") base.copy(editaveis = base.editaveis + nomes, naoSei = base.naoSei - nomes)
-        else base.copy(naoSei = base.naoSei + nomes, editaveis = base.editaveis - nomes)
+        return if (tipo == "editavel") {
+            base.copy(editaveis = base.editaveis + nomes, naoSei = base.naoSei - nomes)
+        } else {
+            base.copy(naoSei = base.naoSei + nomes, editaveis = base.editaveis - nomes)
+        }
     }
 }
 
@@ -238,10 +251,13 @@ private fun reduzir(texto: String): Parcial {
 private fun semSobreposicao(lista: List<Marco>): List<Marco> {
     val instrucoes = lista.filter { it.instrucao }
     return lista.filter { marco ->
-        !marco.instrucao || instrucoes.none { outra ->
-            outra !== marco && outra.indice <= marco.indice && outra.fim >= marco.fim &&
-                outra.fim - outra.indice > marco.fim - marco.indice
-        }
+        !marco.instrucao ||
+            instrucoes.none { outra ->
+                outra !== marco &&
+                    outra.indice <= marco.indice &&
+                    outra.fim >= marco.fim &&
+                    outra.fim - outra.indice > marco.fim - marco.indice
+            }
     }
 }
 
@@ -312,8 +328,7 @@ private fun inferir(texto: String, faltaDado: Boolean): String {
     return if (faltaDado) "Conversacional" else "Rápido"
 }
 
-private fun faltantes(estado: Parcial) =
-    CAMPOS.filter { estado.campos.vazio(it) && it !in estado.naoSei && it !in estado.editaveis }
+private fun faltantes(estado: Parcial) = CAMPOS.filter { estado.campos.vazio(it) && it !in estado.naoSei && it !in estado.editaveis }
 
 private fun planoDe(modo: String, texto: String, estado: Parcial, faltam: List<String>): PlanoModo {
     val rapido = modo == "Rápido"
@@ -321,14 +336,22 @@ private fun planoDe(modo: String, texto: String, estado: Parcial, faltam: List<S
     val perguntas = if (rapido || estado.gerarAgora) emptyList() else faltam.map { PERGUNTAS.getValue(it) }
     val detalhado = modo == "Detalhado" && !estado.gerarAgora
     val t = texto.busca()
-    val extras = if (!detalhado) emptyList() else listOfNotNull(
-        PERGUNTA_REUNIAO.takeUnless { t.contains("viabilidade") || t.contains("objetivo") },
-        PERGUNTA_CENARIO.takeUnless { t.contains("cenario") },
-    )
+    val extras = if (!detalhado) {
+        emptyList()
+    } else {
+        listOfNotNull(
+            PERGUNTA_REUNIAO.takeUnless { t.contains("viabilidade") || t.contains("objetivo") },
+            PERGUNTA_CENARIO.takeUnless { t.contains("cenario") }
+        )
+    }
     val questionario = if (detalhado) perguntas + extras else emptyList()
     val cenarios = if (detalhado) cenariosDe(estado.campos) else emptyList()
-    val rotulos = if (!detalhado) emptyList() else listOf("Cenário alternativo editável, sem número inventado.") +
-        if (cenarios.isEmpty()) listOf("Cenário base a preencher no questionário. Nenhum número foi inventado.") else emptyList()
+    val rotulos = if (!detalhado) {
+        emptyList()
+    } else {
+        listOf("Cenário alternativo editável, sem número inventado.") +
+            if (cenarios.isEmpty()) listOf("Cenário base a preencher no questionário. Nenhum número foi inventado.") else emptyList()
+    }
     return PlanoModo(
         modo = modo,
         hipoteses = hipoteses,
@@ -338,7 +361,7 @@ private fun planoDe(modo: String, texto: String, estado: Parcial, faltam: List<S
         rotulosCenarios = rotulos,
         riscos = RISCO_MODO,
         pesquisa = if (detalhado) PESQUISA_M24 else "",
-        gerarAgora = rapido || estado.gerarAgora,
+        gerarAgora = rapido || estado.gerarAgora
     )
 }
 

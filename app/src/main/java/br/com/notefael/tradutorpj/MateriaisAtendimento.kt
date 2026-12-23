@@ -95,18 +95,19 @@ fun rotuloEstado(anexo: Anexo): String = when (val estado = anexo.estado) {
     EstadoAnexo.Recebido -> "Aguardando leitura"
     EstadoAnexo.Processando -> "Lendo…"
     is EstadoAnexo.PreviaPronta ->
-        if (estado.texto.isNullOrBlank()) "Sem texto extraível: o arquivo fica guardado e nada dele vai para o pedido."
-        else "Prévia pronta"
+        if (estado.texto.isNullOrBlank()) {
+            "Sem texto extraível: o arquivo fica guardado e nada dele vai para o pedido."
+        } else {
+            "Prévia pronta"
+        }
     is EstadoAnexo.Falha -> rotuloFalha(estado.motivo)
     EstadoAnexo.Removido -> "Removido"
 }
 
-fun descricaoAnexo(anexo: Anexo): String =
-    listOf(rotuloTipo(anexo.tipo), rotuloOrigem(anexo.origem), tamanhoLegivel(anexo.tamanho)).joinToString(" · ")
+fun descricaoAnexo(anexo: Anexo): String = listOf(rotuloTipo(anexo.tipo), rotuloOrigem(anexo.origem), tamanhoLegivel(anexo.tamanho)).joinToString(" · ")
 
 /** Vazio: sem validade. Fora de dd/mm/aaaa: nulo. */
-fun validadeDigitada(texto: String): LocalDate? =
-    texto.trim().takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it, FORMATO_DATA) }.getOrNull() }
+fun validadeDigitada(texto: String): LocalDate? = texto.trim().takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it, FORMATO_DATA) }.getOrNull() }
 
 fun validadeInvalida(texto: String): Boolean = texto.isNotBlank() && validadeDigitada(texto) == null
 
@@ -165,19 +166,18 @@ fun avisosDeInstrucao(c: Comparacao): List<String> = c.instrucoes.map {
 class ExtratorDeMateriais(private val bytesMaximos: Long = LimitesDocumento.TAMANHO_MAXIMO_BYTES) : ExtratorAnexo {
     private val simples = ExtratorTextoSimples()
 
-    override fun extrair(tipo: TipoAnexo, conteudo: InputStream, limite: Int, cancelamento: Cancelamento): String? =
-        when (tipo) {
-            TipoAnexo.TEXTO, TipoAnexo.CSV -> simples.extrair(tipo, conteudo, limite, cancelamento)
-            TipoAnexo.PLANILHA -> {
-                val leitura = lerPlanilha(lerTudo(conteudo, cancelamento, bytesMaximos), LimitesDocumento.PADRAO)
-                revisao(leitura.recusa, textoParaRevisao(leitura))
-            }
-            TipoAnexo.DOCUMENTO -> {
-                val leitura = lerWord(lerTudo(conteudo, cancelamento, bytesMaximos), LimitesDocumento.PADRAO)
-                revisao(leitura.recusa, textoParaRevisao(leitura))
-            }
-            TipoAnexo.PDF, TipoAnexo.IMAGEM -> null
+    override fun extrair(tipo: TipoAnexo, conteudo: InputStream, limite: Int, cancelamento: Cancelamento): String? = when (tipo) {
+        TipoAnexo.TEXTO, TipoAnexo.CSV -> simples.extrair(tipo, conteudo, limite, cancelamento)
+        TipoAnexo.PLANILHA -> {
+            val leitura = lerPlanilha(lerTudo(conteudo, cancelamento, bytesMaximos), LimitesDocumento.PADRAO)
+            revisao(leitura.recusa, textoParaRevisao(leitura))
         }
+        TipoAnexo.DOCUMENTO -> {
+            val leitura = lerWord(lerTudo(conteudo, cancelamento, bytesMaximos), LimitesDocumento.PADRAO)
+            revisao(leitura.recusa, textoParaRevisao(leitura))
+        }
+        TipoAnexo.PDF, TipoAnexo.IMAGEM -> null
+    }
 
     /** Tira a linha de título da revisão. Sem texto útil, nulo. */
     private fun revisao(recusa: RecusaDocumento?, texto: String): String? {
@@ -200,8 +200,7 @@ class ExtratorDeMateriais(private val bytesMaximos: Long = LimitesDocumento.TAMA
 }
 
 /** Só anexos com texto entram na prévia. */
-private fun temTexto(anexo: Anexo): Boolean =
-    (anexo.estado as? EstadoAnexo.PreviaPronta)?.texto?.isNotBlank() == true
+private fun temTexto(anexo: Anexo): Boolean = (anexo.estado as? EstadoAnexo.PreviaPronta)?.texto?.isNotBlank() == true
 
 /**
  * Prévia do pedido: só as linhas escolhidas de cada anexo e os trechos escolhidos da base.
@@ -336,8 +335,7 @@ fun blocoDoPedido(incluidos: List<TrechoIncluido>): String {
 }
 
 /** Raiz única dos materiais, no armazenamento interno: usada pela tela e pela geração (vínculo ao grupo). */
-fun repositorioDeMateriais(contexto: Context): RepositorioMateriais =
-    RepositorioMateriais(File(contexto.filesDir, "materiais"))
+fun repositorioDeMateriais(contexto: Context): RepositorioMateriais = RepositorioMateriais(File(contexto.filesDir, "materiais"))
 
 /**
  * Estado dos materiais de um atendimento (M30, M32, M35). Sem Android, para testar na JVM.
@@ -358,14 +356,17 @@ class MateriaisAtendimentoEstado(
     private var origemTemporaria = false
     var sessao by mutableStateOf(SessaoConhecimento(atendimentoId))
         private set
+
     /** O que está incluído no pedido agora. Cada inclusão substitui a anterior. */
     var incluidos by mutableStateOf<List<TrechoIncluido>>(emptyList())
         private set
+
     /** Trechos escolhidos que a última inclusão recusou, com o motivo. */
     var recusas by mutableStateOf<List<String>>(emptyList())
         private set
     var carregado by mutableStateOf(false)
         private set
+
     /** Cópias na pasta do atendimento que nenhum anexo salvo usa. Ficam no aparelho; nada é apagado. */
     var copiasSemVinculo by mutableStateOf(0)
         private set
@@ -403,7 +404,10 @@ class MateriaisAtendimentoEstado(
     private fun dadosAtuais(): DadosAtendimento {
         val temporarios = base.materiais(sessao).filter { it.temporario }.map { it.id }.toSet()
         return DadosAtendimento(
-            atendimentoId, base, anexos.itens(), linhas.toMap(),
+            atendimentoId,
+            base,
+            anexos.itens(),
+            linhas.toMap(),
             trechos.filterKeys { it !in temporarios },
             incluidos.filterNot { i -> temporarios.any { i.chave.startsWith("base:$it:") } },
             origemTemporaria = origemTemporaria || temporarios.isNotEmpty()
@@ -521,8 +525,11 @@ class MateriaisAtendimentoEstado(
         val inclusao = montarInclusao(anexos.itens(), linhas.toMap(), trechos.toMap())
         incluidos = inclusao.incluidos
         recusas = inclusao.recusados
-        aviso = if (inclusao.incluidos.isEmpty()) "Nenhum trecho pôde entrar no pedido."
-        else "${inclusao.incluidos.size} trecho(s) no pedido."
+        aviso = if (inclusao.incluidos.isEmpty()) {
+            "Nenhum trecho pôde entrar no pedido."
+        } else {
+            "${inclusao.incluidos.size} trecho(s) no pedido."
+        }
         salvar()
         return true
     }
@@ -570,8 +577,11 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     val e = estado
     if (e == null || !e.carregado) {
         Text(
-            if (falhaNaCarga) "Não foi possível abrir os materiais deste atendimento. Nenhum arquivo foi apagado."
-            else "Carregando materiais deste atendimento…",
+            if (falhaNaCarga) {
+                "Não foi possível abrir os materiais deste atendimento. Nenhum arquivo foi apagado."
+            } else {
+                "Carregando materiais deste atendimento…"
+            },
             style = MaterialTheme.typography.bodyMedium
         )
         return
@@ -581,7 +591,12 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         escopo.launch {
             e.atualizar()
             // Gravar dentro do trabalho de IO: sair da tela no meio da leitura não perde a cópia nem o vínculo.
-            runCatching { withContext(Dispatchers.IO) { e.processar(id); e.salvar() } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    e.processar(id)
+                    e.salvar()
+                }
+            }
             e.atualizar()
         }
     }
@@ -610,7 +625,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     val proposta = montarInclusao(e.itens, e.linhas.toMap(), e.trechos.toMap())
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Materiais deste atendimento", style = MaterialTheme.typography.titleLarge)
+        TituloSecao("Materiais deste atendimento")
         Text(
             "Ficam neste aparelho e voltam ao reabrir. Só o que você incluir no pedido segue para a geração.",
             style = MaterialTheme.typography.bodyMedium
@@ -651,7 +666,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             aoRemoverFonte = { id -> e.removerFonte(id) }
         )
 
-        Text("Comparar materiais", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Comparar materiais")
         Text(
             "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
             style = MaterialTheme.typography.bodyMedium
@@ -667,7 +682,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         Botao("Comparar selecionados") { compararSelecionados() }
         comparacao?.let { TabelaComparacao(it) }
 
-        Text("Incluir no pedido", style = MaterialTheme.typography.titleMedium)
+        TituloSecao("Incluir no pedido")
         Text(
             "Escolha linhas de arquivos ou trechos da base. Ao tocar em Incluir no pedido, entra só o texto abaixo, com a origem, uma vez. " +
                 "Ele aparece na conferência antes de gerar.",

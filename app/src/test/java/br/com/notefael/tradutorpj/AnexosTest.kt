@@ -1,9 +1,5 @@
 package br.com.notefael.tradutorpj
 
-import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -11,6 +7,10 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** Dados fictícios. */
 class AnexosTest {
@@ -24,7 +24,9 @@ class AnexosTest {
             val copia = ByteArrayOutputStream()
             arquivos[caminho] = ByteArray(0)
             return object : OutputStream() {
-                override fun write(b: Int) { write(byteArrayOf(b.toByte()), 0, 1) }
+                override fun write(b: Int) {
+                    write(byteArrayOf(b.toByte()), 0, 1)
+                }
                 override fun write(b: ByteArray, off: Int, len: Int) {
                     if (falhaNaEscrita) throw IOException("falha fictícia")
                     copia.write(b, off, len)
@@ -33,7 +35,9 @@ class AnexosTest {
             }
         }
         override fun abrir(caminho: String): InputStream = ByteArrayInputStream(arquivos.getValue(caminho))
-        override fun apagar(caminho: String) { arquivos.remove(caminho) }
+        override fun apagar(caminho: String) {
+            arquivos.remove(caminho)
+        }
     }
 
     private class Fonte(
@@ -69,11 +73,9 @@ class AnexosTest {
     private var seq = 0
     private val pequenos = LimitesAnexo(porArquivo = 100, porAtendimento = 200, quantidade = 5, bloco = 4, reservaLivre = 0)
 
-    private fun atendimento(id: String = "atendimento-a", disco: ArmazenamentoAnexos = Memoria(), limites: LimitesAnexo = pequenos) =
-        AnexosAtendimento(id, disco, limites, novoId = { "anexo-${++seq}" })
+    private fun atendimento(id: String = "atendimento-a", disco: ArmazenamentoAnexos = Memoria(), limites: LimitesAnexo = pequenos) = AnexosAtendimento(id, disco, limites, novoId = { "anexo-${++seq}" })
 
-    private fun AnexosAtendimento.ler(f: FonteAnexo, c: Cancelamento = Cancelamento()) =
-        processar(selecionar(listOf(f)).single().id, c)
+    private fun AnexosAtendimento.ler(f: FonteAnexo, c: Cancelamento = Cancelamento()) = processar(selecionar(listOf(f)).single().id, c)
 
     private fun falha(a: Anexo) = (a.estado as EstadoAnexo.Falha).motivo
     private fun texto(a: Anexo) = (a.estado as EstadoAnexo.PreviaPronta).texto
@@ -270,7 +272,13 @@ class AnexosTest {
         val a = atendimento()
         val x = a.ler(fonte("cliente-ficticio.txt", "taxa de 16% em 120 meses"))
         var chamadas = 0
-        assertEquals(listOf("taxa de 16% em 120 meses"), a.enviar(listOf(x.id)) { chamadas++; it })
+        assertEquals(
+            listOf("taxa de 16% em 120 meses"),
+            a.enviar(listOf(x.id)) {
+                chamadas++
+                it
+            }
+        )
         assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id, x.id)) { chamadas++ } }
         a.remover(x.id)
         assertThrows(IllegalArgumentException::class.java) { a.enviar(listOf(x.id)) { chamadas++ } }

@@ -54,13 +54,16 @@ class PacoteHibridoTest {
     }
 
     @Test fun idDuplicadoFalha() {
-        val p = pacote(); val visual = p.getJSONObject("visual"); val controles = visual.getJSONArray("controles")
+        val p = pacote()
+        val visual = p.getJSONObject("visual")
+        val controles = visual.getJSONArray("controles")
         controles.put(JSONObject(controles.getJSONObject(0).toString()))
         assertThrows(IllegalArgumentException::class.java) { PacoteHibrido.ler(p.toString()) }
     }
 
     @Test fun recursoLocalAusenteFalha() {
-        val p = pacote(); val visual = p.getJSONObject("visual")
+        val p = pacote()
+        val visual = p.getJSONObject("visual")
         visual.put("recursos", JSONObject())
         assertThrows(IllegalArgumentException::class.java) { PacoteHibrido.ler(p.toString()) }
     }
@@ -73,10 +76,12 @@ class PacoteHibridoTest {
 
     @Test fun jsQueRedeclaraVariaveisDoLeitorFalha() {
         for (js in listOf("const d = {}", "let d=1", "var el", "function el(x){}")) {
-            val p = pacote(); p.getJSONObject("visual").put("js", js)
+            val p = pacote()
+            p.getJSONObject("visual").put("js", js)
             assertThrows(js, IllegalArgumentException::class.java) { PacoteHibrido.ler(p.toString()) }
         }
-        val ok = pacote(); ok.getJSONObject("visual").put("js", "const dado = 1; d.valor = 2; el('x')")
+        val ok = pacote()
+        ok.getJSONObject("visual").put("js", "const dado = 1; d.valor = 2; el('x')")
         assertTrue(PacoteHibrido.ler(ok.toString()) is PacoteHibrido.Leitura.Novo)
     }
 

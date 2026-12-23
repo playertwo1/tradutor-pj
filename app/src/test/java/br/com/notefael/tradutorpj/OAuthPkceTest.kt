@@ -1,12 +1,12 @@
 package br.com.notefael.tradutorpj
 
+import java.security.SecureRandom
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.SecureRandom
 
 class OAuthPkceTest {
 

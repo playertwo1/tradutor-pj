@@ -20,7 +20,7 @@ enum class SerieOficial(
     val periodicidade: PeriodicidadeSerie,
     val orgao: String,
     val significado: String,
-    val ficha: String,
+    val ficha: String
 ) {
     SELIC(
         432,
@@ -30,7 +30,7 @@ enum class SerieOficial(
         PeriodicidadeSerie.DIARIA,
         "Banco Central do Brasil (Copom)",
         "Meta da Selic, em percentual ao ano. A série repete o percentual a cada dia e a data pode estar à frente: vale até a véspera da reunião seguinte.",
-        "https://dadosabertos.bcb.gov.br/dataset/432-taxa-de-juros---meta-selic-definida-pelo-copom",
+        "https://dadosabertos.bcb.gov.br/dataset/432-taxa-de-juros---meta-selic-definida-pelo-copom"
     ),
     CDI(
         12,
@@ -40,7 +40,7 @@ enum class SerieOficial(
         PeriodicidadeSerie.DIARIA,
         "Banco Central do Brasil (SGS; apuração Cetip/B3)",
         "Taxa diária dos depósitos interfinanceiros de um dia, em percentual ao dia.",
-        "https://www3.bcb.gov.br/sgspub/consultarmetadados/consultarMetadadosSeries.do?method=consultarMetadadosSeriesInternet&hdOidSerieSelecionada=12",
+        "https://www3.bcb.gov.br/sgspub/consultarmetadados/consultarMetadadosSeries.do?method=consultarMetadadosSeriesInternet&hdOidSerieSelecionada=12"
     ),
     IPCA(
         433,
@@ -50,7 +50,7 @@ enum class SerieOficial(
         PeriodicidadeSerie.MENSAL,
         "IBGE, redistribuído pelo Banco Central do Brasil (SGS)",
         "Variação mensal do IPCA, em percentual. Não é o número-índice. O SGS grava o dia 1 do mês de referência.",
-        "https://www4.bcb.gov.br/pec/series/port/metadados/mg41Bp.htm",
+        "https://www4.bcb.gov.br/pec/series/port/metadados/mg41Bp.htm"
     ),
     TR(
         226,
@@ -60,14 +60,14 @@ enum class SerieOficial(
         PeriodicidadeSerie.DIARIA,
         "Banco Central do Brasil",
         "Taxa referencial do mês que começa na data de referência, em percentual. Sai um valor por dia útil, com data de fim cerca de um mês depois.",
-        "https://www3.bcb.gov.br/sgspub/consultarmetadados/consultarMetadadosSeries.do?method=consultarMetadadosSeriesInternet&hdOidSerieSelecionada=226",
-    ),
+        "https://www3.bcb.gov.br/sgspub/consultarmetadados/consultarMetadadosSeries.do?method=consultarMetadadosSeriesInternet&hdOidSerieSelecionada=226"
+    )
 }
 
 /** Atraso além do qual a última observação deixa de ser a vigente. Data de hoje ou futura não defasa. */
 enum class PeriodicidadeSerie(val atrasoMaximoDias: Long) {
     DIARIA(7),
-    MENSAL(50),
+    MENSAL(50)
 }
 
 fun serieDefasada(serie: SerieOficial, referencia: LocalDate, hoje: LocalDate): Boolean {
@@ -78,8 +78,7 @@ fun serieDefasada(serie: SerieOficial, referencia: LocalDate, hoje: LocalDate): 
 /**
  * URL do último ponto. Só entra o código numérico da série: nenhum texto de atendimento.
  */
-fun urlUltimo(serie: SerieOficial): String =
-    "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados/ultimos/1?formato=json"
+fun urlUltimo(serie: SerieOficial): String = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.${serie.codigo}/dados/ultimos/1?formato=json"
 
 /** Transporte da consulta. Implementação real fica de fora; o teste injeta a resposta ou a falha. */
 fun interface TransporteSgs {
@@ -93,7 +92,7 @@ data class LeituraOficial(
     val dataReferencia: LocalDate,
     val dataObtencao: LocalDate,
     /** Janela da TR. Ausente em Selic, CDI e IPCA. */
-    val dataFim: LocalDate? = null,
+    val dataFim: LocalDate? = null
 )
 
 sealed class ResultadoIndice {
@@ -135,7 +134,7 @@ sealed class Premissa {
  */
 class ClienteSgs(
     private val transporte: TransporteSgs,
-    private val hoje: () -> LocalDate = { LocalDate.now() },
+    private val hoje: () -> LocalDate = { LocalDate.now() }
 ) {
     private val confirmados = LinkedHashMap<Int, LeituraOficial>()
 
@@ -161,8 +160,11 @@ class ClienteSgs(
         }
         val leitura = LeituraOficial(valor, serie.orgao, serie, referencia, hoje(), fim)
         confirmados[serie.codigo] = leitura
-        return if (serieDefasada(serie, referencia, leitura.dataObtencao)) ResultadoIndice.Defasado(leitura)
-        else ResultadoIndice.Confirmado(leitura)
+        return if (serieDefasada(serie, referencia, leitura.dataObtencao)) {
+            ResultadoIndice.Defasado(leitura)
+        } else {
+            ResultadoIndice.Confirmado(leitura)
+        }
     }
 }
 
@@ -330,7 +332,7 @@ fun textoIndice(resultado: ResultadoIndice): String = when (resultado) {
     is ResultadoIndice.Defasado -> leituraTexto(resultado.leitura, "defasado")
     is ResultadoIndice.UltimoConfirmado -> leituraTexto(
         resultado.leitura,
-        "último confirmado; consulta nova indisponível" + if (resultado.defasado) "; defasado" else "",
+        "último confirmado; consulta nova indisponível" + if (resultado.defasado) "; defasado" else ""
     )
     is ResultadoIndice.Falha ->
         "Aviso: ${resultado.serie.rotulo} SGS ${resultado.serie.codigo} indisponível (${avisoFalha(resultado.motivo)}). Sem valor."
@@ -350,6 +352,6 @@ private fun leituraTexto(leitura: LeituraOficial, situacao: String): String {
         "${leitura.valor.toPlainString()} ${leitura.serie.unidade}",
         "referência ${leitura.dataReferencia.format(DATA_TEXTO)}$fim",
         "obtido ${leitura.dataObtencao.format(DATA_TEXTO)}",
-        situacao,
+        situacao
     ).joinToString(" · ")
 }

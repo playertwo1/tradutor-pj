@@ -9,8 +9,7 @@ class AjusteNumerosTest {
     private val atuais = mapOf("valor" to 80000.0, "prazo" to 18.0, "taxa" to 2.1, "reserva" to 0.0, "lance" to 0.0)
     private val consorcio = mapOf("valor" to 200000.0, "prazo" to 120.0, "taxa" to 16.0, "reserva" to 2.0, "lance" to 20.0)
 
-    private fun ler(texto: String, produto: String = "Capital de giro") =
-        numerosDoAjuste(texto, produto, if (produto == "Consórcio") consorcio else atuais)
+    private fun ler(texto: String, produto: String = "Capital de giro") = numerosDoAjuste(texto, produto, if (produto == "Consórcio") consorcio else atuais)
 
     private fun pede(texto: String, vararg novos: Pair<String, Double>, produto: String = "Capital de giro") {
         val lido = ler(texto, produto)
@@ -58,8 +57,10 @@ class AjusteNumerosTest {
             "mude a forma de explicar o prazo", "mantenha o prazo de 18 meses e deixe mais curto",
             "use linguagem de quem tem 40 anos", "quero mostrar que em 6 meses o caixa melhora", "não quero 24 meses",
             "compare com 36 meses", "adicione um cenário com prazo de 36 meses",
-            "prazo de 18 meses", "a taxa de 2,1% ao mês precisa ficar clara",
-        )) assertEquals(texto, LeituraDoAjuste.SoTexto, ler(texto))
+            "prazo de 18 meses", "a taxa de 2,1% ao mês precisa ficar clara"
+        )) {
+            assertEquals(texto, LeituraDoAjuste.SoTexto, ler(texto))
+        }
     }
 
     @Test fun duvidaPedeOValorEmVezDeChutar() {
@@ -69,7 +70,7 @@ class AjusteNumerosTest {
             "aumente o prazo em 12 meses", "aumente o valor em R$ 20 mil", "mais 6 parcelas", "dobre o valor",
             "mude a parcela para 5 mil", "quero uma parcela menor", "mude para 36",
             "mude o prazo para 24 meses ou 36 meses", "mude o prazo para 24 meses e depois para 36 meses de prazo",
-            "mude o valor para US$ 100 mil", "mude o fundo de reserva para 3%", "mude o prazo para 2000 meses",
+            "mude o valor para US$ 100 mil", "mude o fundo de reserva para 3%", "mude o prazo para 2000 meses"
         )) {
             val lido = ler(texto)
             assertTrue("$texto -> $lido", lido is LeituraDoAjuste.Falta)
@@ -97,9 +98,14 @@ class AjusteNumerosTest {
         }
         var i = 0
         val dados = solicitar(
-            historico.contextoDoAjuste(origem, ajuste), "Capital de giro", "teste",
-            Ia { envio, _ -> envios += envio; respostas[minOf(i++, respostas.lastIndex)] },
-            Opcoes(maximoPedido = MAXIMO_CONTEXTO, conferir = conferirConstantes(origem.conteudo, ajuste)),
+            historico.contextoDoAjuste(origem, ajuste),
+            "Capital de giro",
+            "teste",
+            Ia { envio, _ ->
+                envios += envio
+                respostas[minOf(i++, respostas.lastIndex)]
+            },
+            Opcoes(maximoPedido = MAXIMO_CONTEXTO, conferir = conferirConstantes(origem.conteudo, ajuste))
         ) { "" }
         val nova = historico.ajustar(origem, ajuste, conteudoDe(JSONObject(dados)))
         assertEquals("v1", historico.aprovada()!!.id)
@@ -107,8 +113,7 @@ class AjusteNumerosTest {
         return historico to nova
     }
 
-    private fun mudou(h: Historico, nova: Revisao) =
-        valoresAlterados(h.comparar(h.reabrir("v1"), nova)).map { "${it.campo}: ${it.antes} → ${it.depois}" }
+    private fun mudou(h: Historico, nova: Revisao) = valoresAlterados(h.comparar(h.reabrir("v1"), nova)).map { "${it.campo}: ${it.antes} → ${it.depois}" }
 
     @Test fun prazoValorETaxaNovosSaoAceitos() {
         val envios = mutableListOf<String>()
@@ -155,8 +160,7 @@ class AjusteNumerosTest {
         assertThrows(RascunhoBloqueado::class.java) { ajustar("Linguagem mais simples", resposta(prazo = 24)) }
     }
 
-    private fun cenario(nome: String, prazo: Double, taxa: Double) =
-        Cenario(nome, mapOf("valor" to 80000.0, "prazo" to prazo, "taxa" to taxa))
+    private fun cenario(nome: String, prazo: Double, taxa: Double) = Cenario(nome, mapOf("valor" to 80000.0, "prazo" to prazo, "taxa" to taxa))
 
     @Test fun cenariosSaoRefeitosSemMudarNumeroNaoPedido() {
         val cenarios = listOf(cenario("Base", 18.0, 2.1), cenario("Prazo maior", 30.0, 2.1), cenario("Conservador", 18.0, 2.5))

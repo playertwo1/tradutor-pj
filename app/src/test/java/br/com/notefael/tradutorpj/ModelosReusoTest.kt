@@ -32,17 +32,31 @@ class ModelosReusoTest {
     private fun legado() = Ficha("a", "grupo-a", "Consórcio", "Padaria Aurora Teste", 2, registro().toString(), 1_700_000_000_000, 2, 3, true)
 
     private fun envelope(js: String = JS): Ficha {
-        val iniciais = registro().apply { remove("indices"); remove("metadado"); put("faturamentoMensal", 8642753) }
+        val iniciais = registro().apply {
+            remove("indices")
+            remove("metadado")
+            put("faturamentoMensal", 8642753)
+        }
         val visual = JSONObject()
             .put("html", """<!-- NOTA-SECRETA-A --><h1>Padaria Aurora Teste</h1><p>Base R$ 137.911,00</p><img alt="logo" src="resource://logoPadariaAurora">""")
             .put("css", "/* NOTA-SECRETA-A */ h1{color:#123456}")
             .put("js", js)
             .put("recursos", JSONObject().put("logoPadariaAurora", "data:image/png;base64,QUxGQQ=="))
             .put("dadosIniciais", iniciais)
-            .put("controles", JSONArray().put(JSONObject().put("id", "valor").put("tipo", "numero").put("unidade", "BRL")
-                .put("minimo", 1).put("maximo", 413733).put("valorInicial", 137911).put("resultadoIds", JSONArray().put("total"))))
-            .put("resultados", JSONArray().put(JSONObject().put("id", "total").put("unidade", "BRL")
-                .put("valorInicial", 139800.38).put("formula", "valor*(1+taxa)")))
+            .put(
+                "controles",
+                JSONArray().put(
+                    JSONObject().put("id", "valor").put("tipo", "numero").put("unidade", "BRL")
+                        .put("minimo", 1).put("maximo", 413733).put("valorInicial", 137911).put("resultadoIds", JSONArray().put("total"))
+                )
+            )
+            .put(
+                "resultados",
+                JSONArray().put(
+                    JSONObject().put("id", "total").put("unidade", "BRL")
+                        .put("valorInicial", 139800.38).put("formula", "valor*(1+taxa)")
+                )
+            )
             .put("fontes", JSONArray().put(JSONObject().put("orgao", "Banco Central").put("referencia", "METADADO-A").put("data", "2025-01-10")))
             .put("limites", JSONObject().put("maximoExecucoes", 10).put("timeoutMs", 1000))
         val dados = JSONObject().put("formato", PacoteHibrido.VERSAO)
@@ -58,8 +72,7 @@ class ModelosReusoTest {
         return (r as ResultadoReuso.Criado).ficha
     }
 
-    private fun semMarcadores(nome: String, texto: String) =
-        marcadores.forEach { assertFalse("$nome contém $it", texto.contains(it, ignoreCase = true)) }
+    private fun semMarcadores(nome: String, texto: String) = marcadores.forEach { assertFalse("$nome contém $it", texto.contains(it, ignoreCase = true)) }
 
     private fun conferirSaidas(b: Ficha) {
         semMarcadores("dados", b.dados)
@@ -80,8 +93,10 @@ class ModelosReusoTest {
             val a = legado()
             val antes = a.copy()
             val b = criado(a, caminho)
-            assertNotEquals(a.id, b.id); assertNotEquals(a.grupo, b.grupo)
-            assertFalse(b.aprovada); assertEquals(1, b.versao)
+            assertNotEquals(a.id, b.id)
+            assertNotEquals(a.grupo, b.grupo)
+            assertFalse(b.aprovada)
+            assertEquals(1, b.versao)
             assertEquals(antes, a)
             conferirSaidas(b)
         }

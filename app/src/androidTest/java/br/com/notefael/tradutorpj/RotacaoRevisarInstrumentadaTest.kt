@@ -26,10 +26,14 @@ class RotacaoRevisarInstrumentadaTest {
     private val automacao get() = instrumentacao.uiAutomation
     private val bib by lazy { Biblioteca.doProcesso(instrumentacao.targetContext) }
     private val rascunho = Ficha(
-        "rotacao-ficticia", "g-rotacao-ficticia", "Consórcio", "Cliente Rotação Fictício", 1,
+        "rotacao-ficticia",
+        "g-rotacao-ficticia",
+        "Consórcio",
+        "Cliente Rotação Fictício",
+        1,
         JSONObject().put("valor", 200000).put("prazo", 246).put("taxa", 16).put("reserva", 2).put("lance", 20)
             .put("explicacao", "Cenário de teste.").put("risco", "Lance sem garantia.").put("fonte", "Exemplo fictício")
-            .put("formula", "v*(1+i+r)/n").put("calculo", "Exemplo sintético").put("resultado", 959.35).toString(),
+            .put("formula", "v*(1+i+r)/n").put("calculo", "Exemplo sintético").put("resultado", 959.35).toString()
     )
     private lateinit var scenario: ActivityScenario<MainActivity>
 
@@ -80,7 +84,11 @@ class RotacaoRevisarInstrumentadaTest {
             visivel && area.height() >= if (tela.width() > tela.height()) tela.height() / 2 else 200
         }
         if (achar("Conferi esta revisão") != null) clicar("Conferi esta revisão")
-        for (texto in listOf("Aprovar e salvar", "Ajustar pedido", "Histórico de revisões")) alcancar(texto)
+        alcancar("Aprovar e salvar")
+        // Ajuste e histórico ficam na aba Revisão; volta à Prévia para a próxima conferência.
+        clicar("Revisão")
+        for (texto in listOf("Ajustar pedido", "Histórico de revisões")) alcancar(texto)
+        clicar("Prévia")
     }
 
     private fun nos(): Sequence<AccessibilityNodeInfo> = sequence {
@@ -129,7 +137,12 @@ class RotacaoRevisarInstrumentadaTest {
         val leitor = leitor() ?: return ""
         val pronto = CountDownLatch(1)
         val ref = AtomicReference("")
-        instrumentacao.runOnMainSync { leitor.evaluateJavascript(script) { ref.set(it ?: ""); pronto.countDown() } }
+        instrumentacao.runOnMainSync {
+            leitor.evaluateJavascript(script) {
+                ref.set(it ?: "")
+                pronto.countDown()
+            }
+        }
         pronto.await(5, TimeUnit.SECONDS)
         return ref.get()
     }

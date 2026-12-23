@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:standard:filename")
+
 package br.com.notefael.tradutorpj
 
 import java.math.BigDecimal
@@ -36,16 +38,17 @@ private const val VERBO =
 private val verbo = rx(VERBO)
 private val pedeMudanca = rx("""$FORTE|$INICIO(?:pass[ea]\p{L}*|consider\p{L}*|coloqu?\p{L}*|refa[çz]\p{L}*|recalcul\p{L}*|simul\p{L}*|use$FIM|usar$FIM|utiliz\p{L}*)""")
 private val explicacao = rx(
-    """$INICIO(?:expli|simplifi|detalh|destac|destaqu|refor[çc]|esclare|coment|resum)\p{L}*|$INICIO(?:mostr|diz|dig|fal|deix|lembr|mencion|ressalt)\p{L}*(?:\s+\p{L}+){0,2}\s+que$FIM""",
+    """$INICIO(?:expli|simplifi|detalh|destac|destaqu|refor[çc]|esclare|coment|resum)\p{L}*|$INICIO(?:mostr|diz|dig|fal|deix|lembr|mencion|ressalt)\p{L}*(?:\s+\p{L}+){0,2}\s+que$FIM"""
 )
 
 /** Exemplo, número de fora da operação e negação: saem até o fim da frase ou até o próximo verbo. */
 private val ignorado = rx(
-    """$INICIO(?:por exemplo|exemplos?|ex\.:|imagin\p{L}*|como se|suponha|compar\p{L}*|(?:novo|outro|um|mais um)\s+cen[áa]rio|n[ãa]o\s+(?:quero|queremos|use|usar)|faturamento|fatura|receita|lucro|renda|(?:sem|n[ãa]o)\s+(?:(?:[ée]|precisa|quero|deve|para|queremos)\s+){0,3}(?:mud|alter|mex|troc|troqu|aument|diminu|reduz)\p{L}*|manten\p{L}*|manter|preserv\p{L}*)$FIM.*?(?=[;!?\n]|\.(?!\d)|(?:,|\se$FIM|\smas$FIM)\s*$VERBO|$)""",
+    """$INICIO(?:por exemplo|exemplos?|ex\.:|imagin\p{L}*|como se|suponha|compar\p{L}*|(?:novo|outro|um|mais um)\s+cen[áa]rio|n[ãa]o\s+(?:quero|queremos|use|usar)|faturamento|fatura|receita|lucro|renda|(?:sem|n[ãa]o)\s+(?:(?:[ée]|precisa|quero|deve|para|queremos)\s+){0,3}(?:mud|alter|mex|troc|troqu|aument|diminu|reduz)\p{L}*|manten\p{L}*|manter|preserv\p{L}*)$FIM.*?(?=[;!?\n]|\.(?!\d)|(?:,|\se$FIM|\smas$FIM)\s*$VERBO|$)"""
 )
+
 /** Número que não é de campo: tamanho do texto, tempo de fala, idade. */
 private val outraUnidade = rx(
-    """$N\s*(?:palavras|caracteres|linhas|frases|t[óo]picos|pessoas|funcion[áa]rios|dias|minutos|segundos|horas|slides|p[áa]ginas|cen[áa]rios)$FIM|$INICIO(?:tem|t[êe]m)\s+$N\s*anos$FIM|$N\s*anos\s+de\s+(?:idade|mercado|empresa|casa|hist[óo]ria)$FIM""",
+    """$N\s*(?:palavras|caracteres|linhas|frases|t[óo]picos|pessoas|funcion[áa]rios|dias|minutos|segundos|horas|slides|p[áa]ginas|cen[áa]rios)$FIM|$INICIO(?:tem|t[êe]m)\s+$N\s*anos$FIM|$N\s*anos\s+de\s+(?:idade|mercado|empresa|casa|hist[óo]ria)$FIM"""
 )
 
 private const val QUANTIA =
@@ -60,7 +63,7 @@ private const val RECHEIO =
 private val dinheiroDoCliente = rx(
     """$INICIO(?:tem|t[êe]m|tinha|possu\p{L}*|disp[õo]e(?:\s+de)?|juntou|guardou|est[áa]o?\s+com|(?:cliente|empresa|ele|ela)\s+conta\s+com)$FIM$RECHEIO\s*:?\s*$QUANTIA""" +
         """|$INICIO(?:saldo|caixa)$FIM(?:\s+(?:atual|dispon[íi]vel))?(?:\s+(?:de|é de|é|em))?\s*:?\s*$QUANTIA""" +
-        """|(?<!(?:valor|cr[eé]dito|carta) de )(?<![\d.,])$QUANTIA\s*(?:(?:que\s+(?:est[áãa]o?|tem|t[êe]m)\s+)?(?:de\s+saldo|em\s+(?:caixa|conta|saldo|m[ãa]os|dinheiro|poupan[çc]a)|n[ao]\s+(?:conta|poupan[çc]a|caixa|banco)|guardad[oa]s?|dispon[íi]ve(?:l|is)|aplicad[oa]s?|investid[oa]s?))$FIM""",
+        """|(?<!(?:valor|cr[eé]dito|carta) de )(?<![\d.,])$QUANTIA\s*(?:(?:que\s+(?:est[áãa]o?|tem|t[êe]m)\s+)?(?:de\s+saldo|em\s+(?:caixa|conta|saldo|m[ãa]os|dinheiro|poupan[çc]a)|n[ao]\s+(?:conta|poupan[çc]a|caixa|banco)|guardad[oa]s?|dispon[íi]ve(?:l|is)|aplicad[oa]s?|investid[oa]s?))$FIM"""
 )
 
 private const val VALOR_ANTIGO =
@@ -74,28 +77,29 @@ private const val NOME_CAMPO =
 
 private val alvoDoVerbo = rx("""$FORTE\s+$ARTIGO$NOME_CAMPO""")
 private val comparativo = rx(
-    """$INICIO$NOME_CAMPO(?:\s+(?:mensal|anual|de juros|de administra[çc][ãa]o))?\s+(?:mais\s+)?(?:maior|menor|baix[oa]|alt[oa]|long[oa]|curt[oa])$FIM|$INICIO(?:mais|menos)\s+(prazo)$FIM""",
+    """$INICIO$NOME_CAMPO(?:\s+(?:mensal|anual|de juros|de administra[çc][ãa]o))?\s+(?:mais\s+)?(?:maior|menor|baix[oa]|alt[oa]|long[oa]|curt[oa])$FIM|$INICIO(?:mais|menos)\s+(prazo)$FIM"""
 )
 
 /** "em 12 meses a mais", "aumente o valor em R$ 20 mil": relativo, o app não faz a soma sozinho. */
 private val relativo = rx(
-    """$INICIO(?:aument|diminu|reduz|baix|suba|subir|sobe|estend|estiqu|encurt|along)\p{L}*\s+$ARTIGO$NOME_CAMPO(?:(?!para$FIM)[^;!?\n])*?$INICIO(?:em|mais)\s+(?:r\$\s*)?\d|$INICIO(?:mais|menos)\s+(?:r\$\s*\d|$N\s*(?:meses|parcelas|reais)|\d{4,})|$N\s*(?:%|meses|parcelas|reais)?\s+a\s+(?:mais|menos)$FIM|$INICIO(?:dobr\p{L}*|tripli\p{L}*|metade)\s+(?:d[oae]\s+)?$ARTIGO$NOME_CAMPO""",
+    """$INICIO(?:aument|diminu|reduz|baix|suba|subir|sobe|estend|estiqu|encurt|along)\p{L}*\s+$ARTIGO$NOME_CAMPO(?:(?!para$FIM)[^;!?\n])*?$INICIO(?:em|mais)\s+(?:r\$\s*)?\d|$INICIO(?:mais|menos)\s+(?:r\$\s*\d|$N\s*(?:meses|parcelas|reais)|\d{4,})|$N\s*(?:%|meses|parcelas|reais)?\s+a\s+(?:mais|menos)$FIM|$INICIO(?:dobr\p{L}*|tripli\p{L}*|metade)\s+(?:d[oae]\s+)?$ARTIGO$NOME_CAMPO"""
 )
 
 /** A parcela é resultado da conta: não se escolhe. */
 private val parcelaComoAlvo = rx(
-    """$INICIO(?:parcela|presta[çc][ãa]o|mensalidade)$FIM(?:\s+mensal)?\s*(?:(?:de|para|em|é|=|:)\s*(?:r\$\s*)?\d|(?:mais\s+)?(?:menor|maior|baixa|alta)$FIM)|$FORTE\s+$ARTIGO(?:parcela|presta[çc][ãa]o|mensalidade)$FIM""",
+    """$INICIO(?:parcela|presta[çc][ãa]o|mensalidade)$FIM(?:\s+mensal)?\s*(?:(?:de|para|em|é|=|:)\s*(?:r\$\s*)?\d|(?:mais\s+)?(?:menor|maior|baixa|alta)$FIM)|$FORTE\s+$ARTIGO(?:parcela|presta[çc][ãa]o|mensalidade)$FIM"""
 )
 
 private val rotuloPara = rx(
-    """$INICIO(prazo|valor|taxa|juros|administra[çc][ãa]o|reserva|lance|cr[eé]dito|carta|parcelamento|montante|empr[eé]stimo|financiamento)((?:\s+(?:mensal|de juros|de administra[çc][ãa]o))?)(?:\s+para$FIM|\s*=)\s*""",
+    """$INICIO(prazo|valor|taxa|juros|administra[çc][ãa]o|reserva|lance|cr[eé]dito|carta|parcelamento|montante|empr[eé]stimo|financiamento)((?:\s+(?:mensal|de juros|de administra[çc][ãa]o))?)(?:\s+para$FIM|\s*=)\s*"""
 )
+
 /** "Mude para 36": pede um número sem dizer de qual campo. */
 private val semCampo = rx("""$FORTE\s+(?:para|em)\s+(?:r\$\s*)?\d""")
 private val lanceDito = rx("""${INICIO}lance(?:\s+(?:livre|embutido))?(?:\s+(?:de|é|em))?\s*:?\s*($N)""")
 
 private val semMaisNada = rx(
-    """$N|r\$|%|$INICIO(?:meses|m[eê]s|anos?|parcelas|vezes|reais|mil|para|de|em|ao|a|o|com|agora|e|por|favor|meio|ent[ãa]o)$FIM|[\s,.:=-]""",
+    """$N|r\$|%|$INICIO(?:meses|m[eê]s|anos?|parcelas|vezes|reais|mil|para|de|em|ao|a|o|com|agora|e|por|favor|meio|ent[ãa]o)$FIM|[\s,.:=-]"""
 )
 
 private val NOMES = mapOf("valor" to "valor", "prazo" to "prazo", "taxa" to "taxa", "reserva" to "fundo de reserva", "lance" to "lance")
@@ -105,7 +109,7 @@ private val PEDIR = mapOf(
     "prazo" to "Informe o novo prazo em meses. Ex.: prazo de 24 meses.",
     "taxa" to "Informe a nova taxa. Ex.: taxa de 1,8% ao mês.",
     "reserva" to "Informe o novo fundo de reserva. Ex.: reserva de 3%.",
-    "lance" to "Informe o novo lance. Ex.: lance de 30%.",
+    "lance" to "Informe o novo lance. Ex.: lance de 30%."
 )
 
 private fun chaveDe(nome: String): String = nome.lowercase().let {
@@ -171,20 +175,29 @@ fun numerosDoAjuste(texto: String, produto: String, atuais: Map<String, Double>)
                 if (ambiguo(CampoDitado.PRAZO)) perguntar("Há mais de um prazo no pedido. Informe só o novo, em meses.")
             } else {
                 val meses = d.prazoMeses
-                if (d.unidadePrazo != Periodo.MES || meses == null) perguntar("Informe o prazo em meses. Ex.: prazo de 24 meses.")
-                else achar("prazo", meses.toBigDecimal())
+                if (d.unidadePrazo != Periodo.MES || meses == null) {
+                    perguntar("Informe o prazo em meses. Ex.: prazo de 24 meses.")
+                } else {
+                    achar("prazo", meses.toBigDecimal())
+                }
             }
         }
 
         val rotuloValor = tem("""$INICIO(?:valor|valores|cr[eé]dito|carta|montante|empr[eé]stimo|financiamento)$FIM""")
-        val ancoraValor = rotuloValor || soNumero ||
-            temVerbo && (tem("""r\$|${INICIO}reais$FIM""") || tem("""(?:$INICIO(?:para|por|e)|$VERBO)\s+\d{4,}"""))
+        val ancoraValor = rotuloValor ||
+            soNumero ||
+            temVerbo &&
+            (tem("""r\$|${INICIO}reais$FIM""") || tem("""(?:$INICIO(?:para|por|e)|$VERBO)\s+\d{4,}"""))
         if (ancoraValor) {
             val valor = d.valor
-            if (ambiguo(CampoDitado.VALOR)) perguntar("Há mais de um valor no pedido. Informe só o novo.")
-            else if (valor != null) {
-                if (d.moeda != null && d.moeda != "BRL") perguntar("O app só calcula em reais. Informe o valor em R$.")
-                else achar("valor", valor)
+            if (ambiguo(CampoDitado.VALOR)) {
+                perguntar("Há mais de um valor no pedido. Informe só o novo.")
+            } else if (valor != null) {
+                if (d.moeda != null && d.moeda != "BRL") {
+                    perguntar("O app só calcula em reais. Informe o valor em R$.")
+                } else {
+                    achar("valor", valor)
+                }
             }
         }
 
@@ -204,8 +217,9 @@ fun numerosDoAjuste(texto: String, produto: String, atuais: Map<String, Double>)
 
         d.reserva?.let { achar("reserva", it) }
         lanceDito.find(s)?.let { achar("lance", it.groupValues[1].replace(',', '.').toBigDecimal()) }
-        if (achados.values.sumOf { it.size } == antes && semCampo.containsMatchIn(frase))
+        if (achados.values.sumOf { it.size } == antes && semCampo.containsMatchIn(frase)) {
             perguntar("Qual número muda? Informe valor, prazo em meses ou taxa.")
+        }
     }
 
     (alvos - achados.keys).firstOrNull()?.let { perguntar(PEDIR.getValue(it)) }
@@ -216,8 +230,9 @@ fun numerosDoAjuste(texto: String, produto: String, atuais: Map<String, Double>)
         val v = valores.singleOrNull()
             ?: return LeituraDoAjuste.Falta("Há mais de um número para ${NOMES.getValue(campo)}. Informe só o novo.")
         if (atuais[campo]?.let { kotlin.math.abs(it - v) < 1e-9 } == true) continue
-        if (!consorcio && (campo == "reserva" || campo == "lance"))
+        if (!consorcio && (campo == "reserva" || campo == "lance")) {
             return LeituraDoAjuste.Falta("Fundo de reserva e lance só existem no consórcio.")
+        }
         val faixa = when (campo) {
             "valor" -> 1.0..1e10
             "prazo" -> 1.0..1200.0

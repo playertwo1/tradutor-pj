@@ -15,8 +15,7 @@ class CardsExportTest {
         .put("indices", "SGS 432 Selic · 14.25 % ao ano · referência 10/12/2026 · obtido 12/12/2026")
         .put("comentarioInterno", "segredo interno")
 
-    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Consórcio", cliente: String = "Padaria Exemplo") =
-        Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 3, dados = o.toString(), aprovada = aprovada)
+    private fun ficha(o: JSONObject = dados(), aprovada: Boolean = true, produto: String = "Consórcio", cliente: String = "Padaria Exemplo") = Ficha(grupo = "g", produto = produto, cliente = cliente, versao = 3, dados = o.toString(), aprovada = aprovada)
 
     private fun tudo(cards: List<CardExplicador>) = cards.flatMap { it.linhas }.joinToString("") { it.texto }.filterNot { it == ' ' }
     private fun semEspaco(s: String) = s.filterNot { it == ' ' }
@@ -26,7 +25,8 @@ class CardsExportTest {
         val cards = montarCards(ficha(), medida)
         assertEquals(
             listOf("Resumo", "Valor principal", "Premissas", "Composição e custos", "Riscos", "Memória e fonte", "Aviso"),
-            cards.map { it.secao })
+            cards.map { it.secao }
+        )
         cards.forEachIndexed { i, c ->
             val t = texto(c)
             assertTrue(t, t.startsWith("${i + 1} de 7 · ${c.secao}"))
@@ -36,8 +36,9 @@ class CardsExportTest {
         }
         val s = tudo(cards)
         // 100000 × 1,20 ÷ 80
-        for (parte in listOf(reais(1500.0), reais(18000.0), "Administração", "contemplação", "4390", "SGS432Selic", "versão3"))
+        for (parte in listOf(reais(1500.0), reais(18000.0), "Administração", "contemplação", "4390", "SGS432Selic", "versão3")) {
             assertTrue(parte, s.contains(semEspaco(parte)))
+        }
         assertFalse(s.contains("segredo"))
         // Rótulo e valor da memória ficam na mesma linha.
         val memoria = cards.single { it.secao == "Memória e fonte" }.corpo.map { it.texto }
@@ -78,8 +79,10 @@ class CardsExportTest {
     @Test fun graficoDensoViraMaisCards() {
         val cenarios = JSONArray()
         repeat(10) {
-            cenarios.put(JSONObject().put("nome", "Cenário fictício $it com descrição comprida ".repeat(4)).put("valor", 1000 + it)
-                .put("prazo", 12).put("taxa", 1).put("formula", "f").put("calculo", "c"))
+            cenarios.put(
+                JSONObject().put("nome", "Cenário fictício $it com descrição comprida ".repeat(4)).put("valor", 1000 + it)
+                    .put("prazo", 12).put("taxa", 1).put("formula", "f").put("calculo", "c")
+            )
         }
         val o = dados().put("cenarios", cenarios).put("risco", "Risco fictício repetido. ".repeat(200))
         val cards = montarCards(ficha(o, produto = "Investimento"), medida, cenario = 9)

@@ -10,19 +10,22 @@ import org.junit.Test
  * não pelo código testado. Provas de HTML aqui são estruturais; a execução do JS é conferida à parte em docs/reviews/M11.md.
  */
 class ExemploCncTest {
-    private fun base(prod: Double = 300.0, custo: Double = 4000.0, taxa: Double = 1.45, entrada: Double = 20.0, prazo: Int = 60) =
-        ExemploCnc.calcular(CenarioCnc("t", EntradaCnc(entrada, taxa, if (entrada == 100.0) 0 else prazo, prod, 60.0, custo)))
+    private fun base(prod: Double = 300.0, custo: Double = 4000.0, taxa: Double = 1.45, entrada: Double = 20.0, prazo: Int = 60) = ExemploCnc.calcular(CenarioCnc("t", EntradaCnc(entrada, taxa, if (entrada == 100.0) 0 else prazo, prod, 60.0, custo)))
 
     @Test fun cenarioAVista() {
         val r = ExemploCnc.calcularTodos()[0]
-        assertEquals(350_000.0, r.aporteProprio, 0.0); assertEquals(0.0, r.parcela, 0.0)
-        assertEquals(14_000.0, r.fluxoComParcela, 1e-9); assertEquals(25, r.prazoRetornoMeses)
+        assertEquals(350_000.0, r.aporteProprio, 0.0)
+        assertEquals(0.0, r.parcela, 0.0)
+        assertEquals(14_000.0, r.fluxoComParcela, 1e-9)
+        assertEquals(25, r.prazoRetornoMeses)
     }
 
     @Test fun cenarioFinanciadoSeparaInvestimentoTotalDeAporte() {
         val r = ExemploCnc.calcularTodos()[1]
-        assertEquals(70_000.0, r.aporteProprio, 0.0); assertEquals(280_000.0, r.financiado, 0.0)
-        assertEquals(7019.084753, r.parcela, 1e-6); assertEquals(6980.915247, r.fluxoComParcela, 1e-6)
+        assertEquals(70_000.0, r.aporteProprio, 0.0)
+        assertEquals(280_000.0, r.financiado, 0.0)
+        assertEquals(7019.084753, r.parcela, 1e-6)
+        assertEquals(6980.915247, r.fluxoComParcela, 1e-6)
         assertEquals(11, r.prazoRetornoMeses)
         assertEquals(141_145.085178, r.jurosTotais, 1e-5)
         assertEquals(491_145.085178, r.totalPago, 1e-5)
@@ -46,14 +49,17 @@ class ExemploCncTest {
 
     @Test fun produtividadeNaoEhContadaDuasVezes() {
         // Só o lucro depende da produtividade; o custo operacional não muda com ela.
-        val a = base(prod = 300.0); val b = base(prod = 250.0)
+        val a = base(prod = 300.0)
+        val b = base(prod = 250.0)
         assertEquals(a.lucroMensal - b.lucroMensal, 50 * 60.0, 1e-9)
         assertEquals(a.fluxoAposPrazo - b.fluxoAposPrazo, 50 * 60.0, 1e-9)
     }
 
     @Test fun jurosZeroUsaRamoSemDivisaoPorZero() {
         val r = base(taxa = 0.0)
-        assertEquals(4666.666667, r.parcela, 1e-6); assertEquals(8, r.prazoRetornoMeses); assertEquals(0.0, r.jurosTotais, 1e-6)
+        assertEquals(4666.666667, r.parcela, 1e-6)
+        assertEquals(8, r.prazoRetornoMeses)
+        assertEquals(0.0, r.jurosTotais, 1e-6)
     }
 
     @Test fun semAporteNaoHaRetornoSobreAporte() {
@@ -79,13 +85,16 @@ class ExemploCncTest {
 
     @Test fun htmlEhAutocontidoEExplicaOsTresCenarios() {
         val h = ExemploCnc.html()
-        assertTrue(h.contains("Content-Security-Policy")); assertTrue(h.contains("default-src 'none'"))
+        assertTrue(h.contains("Content-Security-Policy"))
+        assertTrue(h.contains("default-src 'none'"))
         assertFalse(Regex("(?i)https?://|\\ssrc=|<link|@import|url\\(|//cdn").containsMatchIn(h))
         assertFalse(Regex("fetch\\(|XMLHttpRequest|WebSocket|eval\\(|new Function|import\\(").containsMatchIn(h))
         assertEquals(2, Regex("<script").findAll(h).count())
         for (c in ExemploCnc.CENARIOS) assertTrue(h.contains(c.nome))
-        assertTrue(h.contains(ExemploCnc.AVISO)); assertTrue(h.contains(ExemploCnc.FONTE))
-        assertTrue(h.contains("Não recupera o aporte")); assertTrue(h.contains("Como calculei"))
+        assertTrue(h.contains(ExemploCnc.AVISO))
+        assertTrue(h.contains(ExemploCnc.FONTE))
+        assertTrue(h.contains("Não recupera o aporte"))
+        assertTrue(h.contains("Como calculei"))
         assertEquals(18, Regex("<input ").findAll(h).count())
         assertFalse(h.contains("Infinity"))
     }

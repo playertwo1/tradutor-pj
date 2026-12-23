@@ -214,9 +214,7 @@ class WebViewIsoladaInstrumentadaTest {
             val pedido = object : PermissionRequest() {
                 override fun getOrigin(): Uri = Uri.parse("https://example.invalid")
                 override fun getResources(): Array<String> = arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                override fun grant(resources: Array<String>) {
-                    throw AssertionError("Permissão jamais deveria ser concedida")
-                }
+                override fun grant(resources: Array<String>): Unit = throw AssertionError("Permissão jamais deveria ser concedida")
                 override fun deny() {
                     permissaoNegada.set(true)
                 }

@@ -17,7 +17,7 @@ private fun br(data: LocalDate) = data.format(DATA_BR)
 
 private val TRECHO_INDICE = Regex(
     "SGS (\\d+) [^·]+ · (-?\\d+(?:\\.\\d+)?) [^·]+ · referência (\\d{2}/\\d{2}/\\d{4})" +
-        "(?: até (\\d{2}/\\d{2}/\\d{4}))? · obtido (\\d{2}/\\d{2}/\\d{4})",
+        "(?: até (\\d{2}/\\d{2}/\\d{4}))? · obtido (\\d{2}/\\d{2}/\\d{4})"
 )
 
 /** Lê o campo `indices` de um explicador (formato de [textoDosIndices]). Aviso sem número não vira observação. */
@@ -26,8 +26,12 @@ fun observacoesDoTexto(indices: String): List<LeituraOficial> = TRECHO_INDICE.fi
     val serie = SerieOficial.entries.firstOrNull { it.codigo.toString() == codigo } ?: return@mapNotNull null
     runCatching {
         LeituraOficial(
-            BigDecimal(valor), serie.orgao, serie, LocalDate.parse(referencia, DATA_BR),
-            LocalDate.parse(obtido, DATA_BR), fim.ifEmpty { null }?.let { LocalDate.parse(it, DATA_BR) },
+            BigDecimal(valor),
+            serie.orgao,
+            serie,
+            LocalDate.parse(referencia, DATA_BR),
+            LocalDate.parse(obtido, DATA_BR),
+            fim.ifEmpty { null }?.let { LocalDate.parse(it, DATA_BR) }
         )
     }.getOrNull()
 }.toList()
@@ -59,7 +63,7 @@ sealed class Atualizacao {
 class HistoricoIndices(
     private val transporte: TransporteSgs,
     private val hoje: () -> LocalDate = { LocalDate.now() },
-    iniciais: List<LeituraOficial> = emptyList(),
+    iniciais: List<LeituraOficial> = emptyList()
 ) {
     private val registro = LinkedHashSet<LeituraOficial>(iniciais)
     private val integro = LinkedHashMap<SerieOficial, LeituraOficial>()
@@ -124,8 +128,12 @@ class HistoricoIndices(
             "?formato=json&dataInicial=${br(data)}&dataFinal=${br(data)}"
         val ponto = analisarSgs(transporte.obter(url))!!.single { it["data"] == br(data) }
         LeituraOficial(
-            lerDecimal(ponto.getValue("valor"))!!, serie.orgao, serie, data, hoje(),
-            ponto["dataFim"]?.let { LocalDate.parse(it, DATA_BR) },
+            lerDecimal(ponto.getValue("valor"))!!,
+            serie.orgao,
+            serie,
+            data,
+            hoje(),
+            ponto["dataFim"]?.let { LocalDate.parse(it, DATA_BR) }
         )
     }.getOrNull()
 }
@@ -162,7 +170,7 @@ data class EfeitoResultado(val campo: CampoConferencia, val antes: BigDecimal, v
 enum class DecisaoReabertura(val rotulo: String) {
     MANTER("Manter original"),
     ATUALIZAR("Atualizar"),
-    COMPARAR("Comparar"),
+    COMPARAR("Comparar")
 }
 
 data class Reabertura(
@@ -172,7 +180,7 @@ data class Reabertura(
     /** Só em [DecisaoReabertura.ATUALIZAR] com algo novo. Sempre outro id e sem aprovação (D7). */
     val rascunho: Ficha? = null,
     val falhas: List<SerieOficial> = emptyList(),
-    val aviso: String = "",
+    val aviso: String = ""
 )
 
 private const val SEM_TAXA_NOVA =
@@ -189,7 +197,7 @@ fun reabrirExplicador(
     taxaNova: BigDecimal? = null,
     versao: Int = original.versao + 1,
     novoId: String = UUID.randomUUID().toString(),
-    agora: Long = System.currentTimeMillis(),
+    agora: Long = System.currentTimeMillis()
 ): Reabertura {
     if (decisao == DecisaoReabertura.MANTER) return Reabertura(original, aviso = "Original mantido, com os valores e datas de antes.")
     val dados = JSONObject(original.dados)
@@ -200,21 +208,29 @@ fun reabrirExplicador(
     val atualizacao = historico.atualizar(anteriores.map { it.serie }, anteriores)
     if (atualizacao is Atualizacao.Incompleta) {
         return Reabertura(
-            original, falhas = atualizacao.falhas,
-            aviso = "Atualização incompleta (${atualizacao.falhas.joinToString { it.rotulo }}). Nada foi substituído.",
+            original,
+            falhas = atualizacao.falhas,
+            aviso = "Atualização incompleta (${atualizacao.falhas.joinToString { it.rotulo }}). Nada foi substituído."
         )
     }
     atualizacao as Atualizacao.Completa
     val variacoes = anteriores.map { antes ->
         val depois = atualizacao.conjunto.first { it.serie == antes.serie }
-        val correcao = if (depois.dataReferencia == antes.dataReferencia) depois
-        else atualizacao.revisitadas.firstOrNull { it.serie == antes.serie && it.dataReferencia == antes.dataReferencia }
+        val correcao = if (depois.dataReferencia == antes.dataReferencia) {
+            depois
+        } else {
+            atualizacao.revisitadas.firstOrNull { it.serie == antes.serie && it.dataReferencia == antes.dataReferencia }
+        }
         VariacaoIndicador(antes, depois, correcao)
     }
 
     fun laudo(taxa: BigDecimal) = laudoDosNumeros(
-        original.produto, BigDecimal(registro.get("valor").toString()), registro.getInt("prazo"), taxa,
-        BigDecimal(registro.optString("reserva", "0")), BigDecimal(registro.optString("lance", "0")),
+        original.produto,
+        BigDecimal(registro.get("valor").toString()),
+        registro.getInt("prazo"),
+        taxa,
+        BigDecimal(registro.optString("reserva", "0")),
+        BigDecimal(registro.optString("lance", "0"))
     )
     var efeitos = emptyList<EfeitoResultado>()
     var avisoCusto = SEM_TAXA_NOVA
@@ -240,10 +256,18 @@ fun reabrirExplicador(
     var rascunho: Ficha? = null
     if (decisao == DecisaoReabertura.ATUALIZAR && mudou) {
         // `registro` é parte de `dados`, uma cópia lida do texto: a ficha original não muda.
-        registro.put("indices", textoDosIndices(atualizacao.conjunto.map {
-            if (serieDefasada(it.serie, it.dataReferencia, it.dataObtencao)) ResultadoIndice.Defasado(it)
-            else ResultadoIndice.Confirmado(it)
-        }))
+        registro.put(
+            "indices",
+            textoDosIndices(
+                atualizacao.conjunto.map {
+                    if (serieDefasada(it.serie, it.dataReferencia, it.dataObtencao)) {
+                        ResultadoIndice.Defasado(it)
+                    } else {
+                        ResultadoIndice.Confirmado(it)
+                    }
+                }
+            )
+        )
         taxaAplicada?.let { taxa ->
             val campo = campoDoResultado(original.produto)
             registro.put("taxa", taxa.toDouble())

@@ -71,7 +71,7 @@ class ConsultasBibliotecaTest {
     private data class AmbienteTeste(
         val bib: Biblioteca,
         val dao: CatalogoContado,
-        val sqls: CopyOnWriteArrayList<String>,
+        val sqls: CopyOnWriteArrayList<String>
     ) {
         fun limparMetricas() {
             dao.zerar()
@@ -89,7 +89,7 @@ class ConsultasBibliotecaTest {
             .addMigrations(MIGRACAO_1_2)
             .setQueryCallback(
                 RoomDatabase.QueryCallback { sql, _ -> sqls.add(sql) },
-                Executor { it.run() },
+                Executor { it.run() }
             )
             .build()
         bancosAbertos += db
@@ -122,7 +122,7 @@ class ConsultasBibliotecaTest {
                 JSONObject()
                     .put("html", "<p>" + "a".repeat(preenchimento) + "</p>")
                     .put("css", "p{color:#111}")
-                    .put("js", ""),
+                    .put("js", "")
             )
         }
         return o.toString()
@@ -135,7 +135,7 @@ class ConsultasBibliotecaTest {
         versao: Int = 1,
         data: Long = 1_700_000_000_000L,
         aprovada: Boolean = false,
-        dados: String = dadosFicha(),
+        dados: String = dadosFicha()
     ) = Ficha(id, grupo, "Consórcio", cliente, versao, dados, data, promptVersao, modeloVersao, aprovada)
 
     @Test
@@ -282,7 +282,7 @@ class ConsultasBibliotecaTest {
                 versao = if (i % 2 == 0) 2 else 1,
                 data = 1_700_000_000_000L + i * 1_000L,
                 aprovada = i % 2 == 1,
-                dados = dadosFicha(valor = 10_000 + i, preenchimento = tamanhoDados),
+                dados = dadosFicha(valor = 10_000 + i, preenchimento = tamanhoDados)
             )
         }
         iniciais.forEach { b.dao.gravar(it) }

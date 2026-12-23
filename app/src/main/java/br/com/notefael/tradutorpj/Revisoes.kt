@@ -23,7 +23,7 @@ data class Conteudo(
     val texto: String,
     val premissas: List<String>,
     val valores: Map<String, Double>,
-    val cenarios: List<Cenario>,
+    val cenarios: List<Cenario>
 ) {
     init {
         require(texto.isNotBlank() && texto.length <= 20_000) { "Texto inválido" }
@@ -38,7 +38,7 @@ data class Revisao(
     val atendimentoId: String,
     val numero: Int,
     val origemId: String?,
-    val conteudo: Conteudo,
+    val conteudo: Conteudo
 )
 
 /** Pedido pontual de ajuste. Cada tipo define o que deve permanecer constante. */
@@ -66,8 +66,7 @@ sealed class Ajuste(val pedido: String) {
         else -> origem.valores.keys.map { "valor:$it" }.toSet() + "premissas" + "cenarios"
     }
 
-    internal fun valoresEsperados(origem: Conteudo): Map<String, Double> =
-        if (this is MudarNumeros) origem.valores + novos else origem.valores
+    internal fun valoresEsperados(origem: Conteudo): Map<String, Double> = if (this is MudarNumeros) origem.valores + novos else origem.valores
 
     /**
      * Num ajuste de números, a quantidade de cenários se mantém e número não pedido não muda. Quem repetia o número
@@ -76,13 +75,19 @@ sealed class Ajuste(val pedido: String) {
     internal fun cenariosConferem(origem: Conteudo, proposta: List<Cenario>): Boolean = when (this) {
         is SoLinguagem -> proposta == origem.cenarios
         is NovoCenario -> proposta == origem.cenarios + cenario
-        is MudarNumeros -> proposta.size == origem.cenarios.size && origem.cenarios.zip(proposta).all { (antes, depois) ->
-            antes.valores.keys == depois.valores.keys && antes.valores.all { (campo, v) ->
-                val novo = novos[campo]
-                if (novo == null) depois.valores[campo] == v
-                else v != origem.valores[campo] || depois.valores[campo] == novo
-            }
-        }
+        is MudarNumeros ->
+            proposta.size == origem.cenarios.size &&
+                origem.cenarios.zip(proposta).all { (antes, depois) ->
+                    antes.valores.keys == depois.valores.keys &&
+                        antes.valores.all { (campo, v) ->
+                            val novo = novos[campo]
+                            if (novo == null) {
+                                depois.valores[campo] == v
+                            } else {
+                                v != origem.valores[campo] || depois.valores[campo] == novo
+                            }
+                        }
+                }
     }
 }
 
@@ -117,7 +122,7 @@ class RepositorioMemoria : RepositorioRevisoes {
 class Historico(
     private val repositorio: RepositorioRevisoes,
     val atendimentoId: String,
-    private val novoId: () -> String = { UUID.randomUUID().toString() },
+    private val novoId: () -> String = { UUID.randomUUID().toString() }
 ) {
     init {
         require(atendimentoId.isNotBlank()) { "Atendimento inválido" }
@@ -198,9 +203,11 @@ class Historico(
             appendLine("Revisão de origem: ${origem.numero}")
             appendLine("Texto atual: ${c.texto}")
             if (!refazer) appendLine("Premissas: ${c.premissas.joinToString("; ")}")
-            if (ajuste is Ajuste.MudarNumeros) appendLine(
-                "Valores novos pedidos: " + ajuste.novos.keys.sorted().joinToString("; ") { "$it (antes ${c.valores[it] ?: "—"})" },
-            )
+            if (ajuste is Ajuste.MudarNumeros) {
+                appendLine(
+                    "Valores novos pedidos: " + ajuste.novos.keys.sorted().joinToString("; ") { "$it (antes ${c.valores[it] ?: "—"})" }
+                )
+            }
             appendLine("Não altere: ${ajuste.camposConstantes(c).sorted().joinToString(", ")}")
             for ((k, v) in ajuste.valoresEsperados(c).toSortedMap()) appendLine("$k = $v")
             append("Cenários existentes: ${c.cenarios.joinToString { it.nome }}")

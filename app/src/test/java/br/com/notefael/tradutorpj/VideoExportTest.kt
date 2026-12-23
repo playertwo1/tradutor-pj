@@ -33,14 +33,14 @@ class VideoExportTest {
         o: JSONObject = dadosConsorcio(),
         aprovada: Boolean = true,
         produto: String = "Consórcio",
-        cliente: String = "Padaria Exemplo",
+        cliente: String = "Padaria Exemplo"
     ) = Ficha(
         grupo = "g1",
         produto = produto,
         cliente = cliente,
         versao = 3,
         dados = o.toString(),
-        aprovada = aprovada,
+        aprovada = aprovada
     )
 
     private fun assertSemTemporarios(dir: File) {
@@ -124,7 +124,7 @@ class VideoExportTest {
         assertTrue(linhas.all { it.length <= 24 })
         assertEquals(
             "Texto longo de teste financeiro para conferir que nenhuma palavra é cortada no vídeo.",
-            linhas.joinToString(" "),
+            linhas.joinToString(" ")
         )
         assertEquals("Tradutor-PJ-Consorcio-Acai-Cia-v3.mp4", nomeVideo(ficha(cliente = "Açaí & Cia")))
     }
@@ -141,7 +141,7 @@ class VideoExportTest {
                 roteiro = roteiro,
                 destinoFinal = destino,
                 verificadorEspaco = { 1024L },
-                motor = { _, _, _, _ -> motorChamado = true },
+                motor = { _, _, _, _ -> motorChamado = true }
             )
 
             assertFalse(motorChamado)
@@ -174,7 +174,7 @@ class VideoExportTest {
                     cancelar = true
                     if (isCancelado()) return@MotorCodificacaoVideo
                 },
-                cancelado = { cancelar },
+                cancelado = { cancelar }
             )
 
             assertTrue(res is ResultadoVideo.Cancelado)
@@ -199,7 +199,7 @@ class VideoExportTest {
                 motor = { _, temp, _, _ ->
                     temp.writeBytes(byteArrayOf(1, 2, 3))
                     throw IOException("write failed: ENOSPC (No space left on device)")
-                },
+                }
             )
             assertTrue(resEnospc is ResultadoVideo.Falha)
             assertTrue((resEnospc as ResultadoVideo.Falha).faltaEspaco)
@@ -213,7 +213,7 @@ class VideoExportTest {
                 motor = { _, temp, _, _ ->
                     temp.writeBytes(byteArrayOf(1, 2, 3))
                     throw IllegalStateException("Codificador AVC indisponível")
-                },
+                }
             )
             assertTrue(resCodec is ResultadoVideo.Falha)
             assertFalse((resCodec as ResultadoVideo.Falha).faltaEspaco)
@@ -242,7 +242,7 @@ class VideoExportTest {
                     onQuadro(0, 1)
                     onQuadro(r.cenas.lastIndex, r.totalQuadros)
                 },
-                onProgresso = { progressos += it },
+                onProgresso = { progressos += it }
             )
 
             assertTrue(res is ResultadoVideo.Sucesso)
@@ -281,7 +281,7 @@ class VideoExportTest {
                             cena: CenaVideo,
                             progressoTransicao: Float,
                             quadroGlobal: Int,
-                            redesenhar: Boolean,
+                            redesenhar: Boolean
                         ) = Unit
 
                         override fun sinalizarFimDoFluxo() {
@@ -303,9 +303,7 @@ class VideoExportTest {
                         override fun iniciarMuxer() = Unit
                         override fun gravarAmostra(indice: Int, presentationTimeUs: Long) = Unit
                         override fun liberarBufferSaida(indice: Int) = Unit
-                        override fun pararMuxer() {
-                            throw IllegalStateException("Falha tardia ao gravar moov no muxer.stop")
-                        }
+                        override fun pararMuxer(): Unit = throw IllegalStateException("Falha tardia ao gravar moov no muxer.stop")
 
                         override fun liberarRecursos() {
                             recursosLiberados = true
@@ -313,7 +311,7 @@ class VideoExportTest {
                     }
                     executarCicloCodificacao(r, sessao, isCancelado, onQuadro)
                 },
-                onProgresso = { progressos += it },
+                onProgresso = { progressos += it }
             )
 
             assertTrue(res is ResultadoVideo.Falha)
@@ -350,7 +348,7 @@ class VideoExportTest {
                             cena: CenaVideo,
                             progressoTransicao: Float,
                             quadroGlobal: Int,
-                            redesenhar: Boolean,
+                            redesenhar: Boolean
                         ) = Unit
 
                         override fun sinalizarFimDoFluxo() {
@@ -378,7 +376,7 @@ class VideoExportTest {
                         override fun liberarRecursos() = Unit
                     }
                     executarCicloCodificacao(r, sessao, isCancelado, onQuadro)
-                },
+                }
             )
 
             assertTrue(res is ResultadoVideo.Falha)
@@ -406,7 +404,7 @@ class VideoExportTest {
                 motor = { _, temp, _, _ ->
                     temp.writeBytes("PARCIAL_NOVO".toByteArray())
                     throw IOException("Erro antes de publicar")
-                },
+                }
             )
             assertTrue(falha is ResultadoVideo.Falha)
             assertArrayEquals(conteudoAnterior, destino.readBytes())
@@ -418,7 +416,7 @@ class VideoExportTest {
                 verificadorEspaco = { 500L * 1024L * 1024L },
                 motor = { _, temp, _, _ ->
                     temp.writeBytes(ByteArray(0))
-                },
+                }
             )
             assertTrue(vazio is ResultadoVideo.Falha)
             assertArrayEquals(conteudoAnterior, destino.readBytes())
@@ -431,7 +429,7 @@ class VideoExportTest {
                 verificadorEspaco = { 500L * 1024L * 1024L },
                 motor = { _, temp, _, _ ->
                     temp.writeBytes(conteudoNovo)
-                },
+                }
             )
             assertTrue(sucesso is ResultadoVideo.Sucesso)
             assertArrayEquals(conteudoNovo, destino.readBytes())
@@ -466,7 +464,7 @@ class VideoExportTest {
                         ambosCriados.countDown()
                         assertTrue("Timeout aguardando temporário concorrente", ambosCriados.await(5, TimeUnit.SECONDS))
                         temp.writeBytes(bytes)
-                    },
+                    }
                 )
                 saida.set(r)
             }
@@ -523,7 +521,7 @@ class VideoExportTest {
                             cena: CenaVideo,
                             progressoTransicao: Float,
                             quadroGlobal: Int,
-                            redesenhar: Boolean,
+                            redesenhar: Boolean
                         ) = Unit
 
                         override fun sinalizarFimDoFluxo() {
@@ -562,10 +560,10 @@ class VideoExportTest {
                         cancelado = isCancelado,
                         onQuadro = onQuadro,
                         prazoDrenagemEosMs = 500L,
-                        relogioMs = { relogioMs },
+                        relogioMs = { relogioMs }
                     )
                 },
-                onProgresso = { progressos += it },
+                onProgresso = { progressos += it }
             )
 
             assertTrue(res is ResultadoVideo.Falha)
@@ -610,7 +608,7 @@ class VideoExportTest {
                             cena: CenaVideo,
                             progressoTransicao: Float,
                             quadroGlobal: Int,
-                            redesenhar: Boolean,
+                            redesenhar: Boolean
                         ) = Unit
 
                         override fun sinalizarFimDoFluxo() {
@@ -649,11 +647,11 @@ class VideoExportTest {
                         sessao = sessao,
                         cancelado = isCancelado,
                         onQuadro = onQuadro,
-                        prazoDrenagemEosMs = 5_000L,
+                        prazoDrenagemEosMs = 5_000L
                     )
                 },
                 cancelado = { cancelar.get() },
-                onProgresso = { progressos += it },
+                onProgresso = { progressos += it }
             )
 
             assertTrue(res is ResultadoVideo.Cancelado)

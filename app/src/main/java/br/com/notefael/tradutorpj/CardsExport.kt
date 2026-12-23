@@ -23,6 +23,7 @@ fun interface MedidaTexto {
 
 const val CARD_LARGURA = 1080
 const val CARD_ALTURA = 1920
+
 /** Acima disso o bitmap da imagem única pesa demais; a saída é a série. */
 const val IMAGEM_ALTURA_MAXIMA = 12000
 private const val MARGEM = 64
@@ -36,6 +37,7 @@ private const val TITULO_MIN = 40
 private const val VALOR_MAX = 112
 private const val VALOR_MIN = 56
 private const val CORPO = 42
+
 /** Menor fonte aceita numa imagem de 1080 px (cerca de 11 sp num celular de 360 dp). */
 const val FONTE_MINIMA = 34
 
@@ -54,7 +56,7 @@ data class CardExplicador(
     val cabecalho: List<LinhaCard>,
     val corpo: List<LinhaCard>,
     val barras: List<BarraCard>,
-    val rodape: List<LinhaCard>,
+    val rodape: List<LinhaCard>
 ) {
     val sequencia: String get() = "$numero de $total"
     val linhas: List<LinhaCard> get() = cabecalho + corpo + rodape
@@ -80,7 +82,7 @@ private fun conteudoDosCards(f: Ficha, cenario: Int?): ConteudoCards {
         cenario = cenario,
         cenarioPadrao = "valores aprovados",
         incluirTaxaVazia = true,
-        erroValorPrazo = "Faltam valor e prazo no explicador.",
+        erroValorPrazo = "Faltam valor e prazo no explicador."
     )
     val maior = expl.barras.maxOfOrNull { it.valor }?.coerceAtLeast(1.0) ?: 1.0
     val memoria = listOf(expl.formula, expl.calculo).filter { it.isNotEmpty() } +
@@ -96,12 +98,12 @@ private fun conteudoDosCards(f: Ficha, cenario: Int?): ConteudoCards {
         SecaoCard(
             "Memória e fonte",
             listOf(forte("Como calculei")) + memoria.map(::texto) + forte("Fonte") +
-                (listOf(expl.fonte) + expl.indices.split('\n').filter { it.isNotBlank() }).map(::texto) + texto(origem),
+                (listOf(expl.fonte) + expl.indices.split('\n').filter { it.isNotBlank() }).map(::texto) + texto(origem)
         ),
         SecaoCard(
             "Aviso",
-            listOf(texto(aviso), texto("Cenário: ${expl.nomeCenario}. $origem"), texto("Os riscos, a memória de cálculo e a fonte estão nos cards anteriores.")),
-        ),
+            listOf(texto(aviso), texto("Cenário: ${expl.nomeCenario}. $origem"), texto("Os riscos, a memória de cálculo e a fonte estão nos cards anteriores."))
+        )
     ).filter { it.itens.isNotEmpty() }
     require(secoes.any { it.nome == "Composição e custos" }) { "Explicador sem valores para mostrar." }
 
@@ -121,7 +123,10 @@ fun quebrarEmLinhas(texto: String, largura: Int, tamanho: Int, negrito: Boolean,
         // Só o espaço comum separa: o de "R$ 1,00" é não separável.
         for (palavra in paragrafo.split(' ', '\t', '\r').filter { it.isNotEmpty() }) {
             val junto = if (atual.isEmpty()) palavra else "$atual $palavra"
-            if (cabe(junto)) { atual = junto; continue }
+            if (cabe(junto)) {
+                atual = junto
+                continue
+            }
             if (atual.isNotEmpty()) linhas += atual
             var resto = palavra
             while (!cabe(resto) && resto.codePointCount(0, resto.length) > 1) {
@@ -156,14 +161,15 @@ private fun passo(tamanho: Int) = tamanho * 13 / 10
 /** Pedaço indivisível do corpo, com coordenadas relativas ao próprio topo. */
 private data class PecaCard(val altura: Int, val linhas: List<LinhaCard>, val barra: BarraCard? = null)
 
-private fun linhasDe(textos: List<String>, tamanho: Int, negrito: Boolean) =
-    textos.map { PecaCard(passo(tamanho), listOf(LinhaCard(it, MARGEM, tamanho, tamanho, negrito))) }
+private fun linhasDe(textos: List<String>, tamanho: Int, negrito: Boolean) = textos.map { PecaCard(passo(tamanho), listOf(LinhaCard(it, MARGEM, tamanho, tamanho, negrito))) }
 
 private fun pecas(item: ItemCard, corpo: Int, medida: MedidaTexto): List<PecaCard> = when (item) {
     is ItemCard.Texto -> {
         val lista = if (item.grande) {
             ajustarFonte(item.texto, VALOR_MAX, VALOR_MIN, 1, true, medida).let { (tam, l) -> linhasDe(l, tam, true) }
-        } else linhasDe(quebrarEmLinhas(item.texto, UTIL, corpo, item.negrito, medida), corpo, item.negrito)
+        } else {
+            linhasDe(quebrarEmLinhas(item.texto, UTIL, corpo, item.negrito, medida), corpo, item.negrito)
+        }
         if (lista.isEmpty()) lista else lista.dropLast(1) + lista.last().let { it.copy(altura = it.altura + VAO) }
     }
     is ItemCard.Grafico -> {
@@ -181,7 +187,10 @@ private fun repartir(pecas: List<PecaCard>, alturaUtil: Int): List<List<PecaCard
     var usado = 0
     for (p in pecas) {
         require(p.altura <= alturaUtil) { "Imagem incompleta: um trecho não cabe no card." }
-        if (usado + p.altura > alturaUtil) { cards += mutableListOf<PecaCard>(); usado = 0 }
+        if (usado + p.altura > alturaUtil) {
+            cards += mutableListOf<PecaCard>()
+            usado = 0
+        }
         cards.last() += p
         usado += p.altura
     }
@@ -339,7 +348,9 @@ fun pngCompleto(bytes: ByteArray, largura: Int, altura: Int): Boolean {
     val fim = byteArrayOf(0, 0, 0, 0, 73, 69, 78, 68, -82, 66, 96, -126)
     if (bytes.size < 33 + fim.size) return false
     val ihdr = ByteBuffer.wrap(bytes, 16, 8)
-    return bytes.copyOfRange(0, 8).contentEquals(assinatura) && ihdr.int == largura && ihdr.int == altura &&
+    return bytes.copyOfRange(0, 8).contentEquals(assinatura) &&
+        ihdr.int == largura &&
+        ihdr.int == altura &&
         bytes.copyOfRange(bytes.size - fim.size, bytes.size).contentEquals(fim)
 }
 

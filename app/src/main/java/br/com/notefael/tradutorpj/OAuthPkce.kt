@@ -1,10 +1,10 @@
 package br.com.notefael.tradutorpj
 
-import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import org.json.JSONObject
 
 class PkceUtil(private val random: SecureRandom = SecureRandom()) {
 
@@ -20,15 +20,14 @@ class PkceUtil(private val random: SecureRandom = SecureRandom()) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
-    fun criarDesafio(verificador: String, metodo: MetodoDesafio = MetodoDesafio.S256): String =
-        when (metodo) {
-            MetodoDesafio.PLAIN -> verificador
-            MetodoDesafio.S256 -> {
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest(verificador.toByteArray(Charsets.UTF_8))
-                Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-            }
+    fun criarDesafio(verificador: String, metodo: MetodoDesafio = MetodoDesafio.S256): String = when (metodo) {
+        MetodoDesafio.PLAIN -> verificador
+        MetodoDesafio.S256 -> {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(verificador.toByteArray(Charsets.UTF_8))
+            Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
         }
+    }
 
     fun gerarEstado(tamanhoBytes: Int = 32): String {
         require(tamanhoBytes > 0) { "tamanhoBytes deve ser positivo." }
@@ -76,15 +75,13 @@ data class ErroOAuth(
     val descricao: String? = null
 ) {
     companion object {
-        fun deJsonOuPadrao(corpo: String): ErroOAuth {
-            return try {
-                val obj = JSONObject(corpo)
-                val codigo = obj.textoNaoVazio("error") ?: "unknown"
-                val descricao = obj.textoNaoVazio("error_description")
-                ErroOAuth(codigo = codigo, descricao = descricao)
-            } catch (_: Exception) {
-                ErroOAuth(codigo = "unknown")
-            }
+        fun deJsonOuPadrao(corpo: String): ErroOAuth = try {
+            val obj = JSONObject(corpo)
+            val codigo = obj.textoNaoVazio("error") ?: "unknown"
+            val descricao = obj.textoNaoVazio("error_description")
+            ErroOAuth(codigo = codigo, descricao = descricao)
+        } catch (_: Exception) {
+            ErroOAuth(codigo = "unknown")
         }
     }
 }
@@ -142,10 +139,9 @@ class ServicoOAuthHttp(
         return RespostaTokenOAuth.deJson(resposta)
     }
 
-    private fun codificarForm(vararg pares: Pair<String, String>): String =
-        pares.joinToString("&") { (chave, valor) ->
-            "${URLEncoder.encode(chave, "UTF-8")}=${URLEncoder.encode(valor, "UTF-8")}"
-        }
+    private fun codificarForm(vararg pares: Pair<String, String>): String = pares.joinToString("&") { (chave, valor) ->
+        "${URLEncoder.encode(chave, "UTF-8")}=${URLEncoder.encode(valor, "UTF-8")}"
+    }
 }
 
 private fun JSONObject.textoNaoVazio(chave: String): String? {

@@ -26,8 +26,7 @@ const val WEBVIEW_LOAD_TIMEOUT_MS = 10_000L
 const val WEBVIEW_SCRIPT_TIMEOUT_MS = 2_000L
 const val WEBVIEW_SNAPSHOT_INTERVAL_MS = 1_000L
 
-fun webViewDocumentoCabe(html: String): Boolean =
-    html.toByteArray(StandardCharsets.UTF_8).size <= WEBVIEW_MAX_DOCUMENT_BYTES
+fun webViewDocumentoCabe(html: String): Boolean = html.toByteArray(StandardCharsets.UTF_8).size <= WEBVIEW_MAX_DOCUMENT_BYTES
 
 /** O leitor é offline e autocontido: nenhum pedido de navegação ou recurso é necessário. */
 fun webViewPermiteUrl(url: String): Boolean = false
@@ -46,7 +45,7 @@ private const val URL_DOCUMENTO = "https://leitor.invalid/"
  */
 private val CABECALHOS_DOCUMENTO = mapOf(
     "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-        "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; worker-src 'none'",
+        "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; worker-src 'none'"
 )
 
 /** Proxy em porta privilegiada sem ouvinte: preconnect, dns-prefetch e TCP morrem no aparelho, inclusive para loopback. */
@@ -55,8 +54,7 @@ private val proxyMorto by lazy {
 }
 
 /** Após falha do leitor, só um rascunho recebe o último snapshot validado. Um aprovado mantém exatamente os dados que já tinha. */
-fun webViewDadosAposFalha(aprovada: Boolean, dadosDaFicha: String, ultimoEstavel: String): String =
-    if (aprovada) dadosDaFicha else ultimoEstavel
+fun webViewDadosAposFalha(aprovada: Boolean, dadosDaFicha: String, ultimoEstavel: String): String = if (aprovada) dadosDaFicha else ultimoEstavel
 
 /** JSON.stringify no JavaScript omite decimais terminados em zero; compare valores, não texto. */
 fun webViewJsonEquivalente(primeiro: String, segundo: String): Boolean = runCatching {
@@ -67,14 +65,16 @@ private fun valoresJsonEquivalentes(primeiro: Any?, segundo: Any?): Boolean = wh
     primeiro is Number && segundo is Number -> primeiro.toDouble() == segundo.toDouble()
     primeiro is JSONObject && segundo is JSONObject -> {
         val chaves = primeiro.keys().asSequence().toSet()
-        chaves == segundo.keys().asSequence().toSet() && chaves.all {
-            valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
-        }
+        chaves == segundo.keys().asSequence().toSet() &&
+            chaves.all {
+                valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
+            }
     }
     primeiro is JSONArray && segundo is JSONArray ->
-        primeiro.length() == segundo.length() && (0 until primeiro.length()).all {
-            valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
-        }
+        primeiro.length() == segundo.length() &&
+            (0 until primeiro.length()).all {
+                valoresJsonEquivalentes(primeiro.get(it), segundo.get(it))
+            }
     else -> primeiro == segundo
 }
 
@@ -87,8 +87,10 @@ class WebViewIsolada(context: Context) : WebView(context) {
     private var estadoPedido: String? = null
     var aplicacaoEmCurso = false
         private set
+
     /** Sem os dois recursos da WebView não há como barrar a rede: o documento não é aberto. */
     private var redeBarrada = false
+
     @Volatile private var documento = ""
     private val callbacksSnapshot = mutableListOf<(String?) -> Unit>()
     private var observador: ((String) -> Unit)? = null
@@ -139,19 +141,16 @@ class WebViewIsolada(context: Context) : WebView(context) {
         webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message) = false
-            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
-                callback.invoke(origin, false, false)
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) = callback.invoke(origin, false, false)
         }
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                !webViewPermiteUrl(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !webViewPermiteUrl(request.url.toString())
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                if (request.isForMainFrame && request.url.toString() == URL_DOCUMENTO) {
-                    WebResourceResponse("text/html", "UTF-8", 200, "OK", CABECALHOS_DOCUMENTO, documento.byteInputStream())
-                } else {
-                    WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-                }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = if (request.isForMainFrame && request.url.toString() == URL_DOCUMENTO) {
+                WebResourceResponse("text/html", "UTF-8", 200, "OK", CABECALHOS_DOCUMENTO, documento.byteInputStream())
+            } else {
+                WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+            }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (carregada || (url != "about:blank" && url != URL_DOCUMENTO)) falhar("Navegação externa bloqueada.")

@@ -118,9 +118,9 @@ class DitadoTelaTest {
                 CorrecaoDitado("duzentos mil", "200000"),
                 CorrecaoDitado("cento e vinte", "120"),
                 CorrecaoDitado("um vírgula quarenta e cinco por cento", "1,45%"),
-                CorrecaoDitado("três por cento", "3%"),
+                CorrecaoDitado("três por cento", "3%")
             ),
-            p.correcoes,
+            p.correcoes
         )
         assertTrue(p.ambiguidades.isEmpty())
         val cheio = completarComDitado("Capital de giro", "9", "8", "7%", "6", pedido)
@@ -168,8 +168,12 @@ class DitadoTelaTest {
 
     @Test fun estudoDeConsorcioNaoViraCnc() {
         val p = completarComDitado(
-            "", "", "", "", "",
-            "Estudo de caso fictício de consórcio de duzentos mil reais em cento e vinte meses",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "Estudo de caso fictício de consórcio de duzentos mil reais em cento e vinte meses"
         )
         assertEquals("Consórcio", p.produto)
         assertTrue(p.ambiguidades.none { it.campo == CampoDitado.PRODUTO })
@@ -239,14 +243,13 @@ class DitadoTelaTest {
         assertTrue(ambiguidadesDeProduto("", pedidoCnc).isEmpty())
         assertEquals(
             "estudo de caso",
-            ambiguidadesDeProduto("", "Estudo de caso fictício de duzentos mil reais").single().trecho,
+            ambiguidadesDeProduto("", "Estudo de caso fictício de duzentos mil reais").single().trecho
         )
     }
 
     // ---------- M15.2 a M15.4: editar o pedido na conferência refaz o que foi inferido ----------
 
-    private fun lido(pedido: String, manual: String = "", cliente: String = "") =
-        camposInferidos(completarComDitado(manual, "", "", "", "", pedido), cliente)
+    private fun lido(pedido: String, manual: String = "", cliente: String = "") = camposInferidos(completarComDitado(manual, "", "", "", "", pedido), cliente)
 
     private val pedidoA = "Consórcio de duzentos mil reais em cento e vinte meses"
     private val pedidoB = "Consórcio de trezentos mil reais em cento e oitenta meses"

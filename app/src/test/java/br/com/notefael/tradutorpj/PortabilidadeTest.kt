@@ -17,34 +17,50 @@ import org.robolectric.annotation.Config
 class PortabilidadeTest {
     private var bib: Biblioteca? = null
 
-    @After fun fechar() { bib?.db?.close() }
+    @After fun fechar() {
+        bib?.db?.close()
+    }
 
     // O Room recusa acesso na thread principal.
     private fun <T> noFundo(acao: (Biblioteca) -> T): T {
         val b = bib ?: Biblioteca(RuntimeEnvironment.getApplication()).also { bib = it }
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        try { return executor.submit(java.util.concurrent.Callable { acao(b) }).get() } finally { executor.shutdown() }
+        try {
+            return executor.submit(java.util.concurrent.Callable { acao(b) }).get()
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private fun dados(explicacao: String = "Plano de estudo") = JSONObject()
         .put("explicacao", explicacao).put("risco", "Sem garantia").put("fonte", "Exemplo fictício")
         .put("formula", "v/n").put("calculo", "1000/10").put("valor", 1000).put("prazo", 10).put("taxa", 1).toString()
 
-    private fun ficha(id: String, grupo: String = "g-$id", versao: Int = 1, aprovada: Boolean = true,
-                      cliente: String = "Padaria Aurora Ltda", d: String = dados("Plano $id")) =
-        Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000, 2, 3, aprovada)
+    private fun ficha(
+        id: String,
+        grupo: String = "g-$id",
+        versao: Int = 1,
+        aprovada: Boolean = true,
+        cliente: String = "Padaria Aurora Ltda",
+        d: String = dados("Plano $id")
+    ) = Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000, 2, 3, aprovada)
 
     private val origem = AcervoLocal(
         fichas = listOf(
-            ficha("a1", "ga", 1), ficha("a2", "ga", 2), ficha("b", "gb"),
-            ficha("outra", "gr", cliente = "Oficina Modelo"), ficha("rascunho", aprovada = false),
-            ficha("temp", "gt", cliente = "Loja Temporária"),
+            ficha("a1", "ga", 1),
+            ficha("a2", "ga", 2),
+            ficha("b", "gb"),
+            ficha("outra", "gr", cliente = "Oficina Modelo"),
+            ficha("rascunho", aprovada = false),
+            ficha("temp", "gt", cliente = "Loja Temporária")
         ),
-        colecoes = EstadoColecoes(listOf(
-            Colecao("c1", "Comércio", setOf("ga", "gr")),
-            Colecao("c2", "Mesa", setOf("gr")),
-        )),
-        favoritos = setOf("ga", "gr", "gt"),
+        colecoes = EstadoColecoes(
+            listOf(
+                Colecao("c1", "Comércio", setOf("ga", "gr")),
+                Colecao("c2", "Mesa", setOf("gr"))
+            )
+        ),
+        favoritos = setOf("ga", "gr", "gt")
     )
 
     private fun pacote() = exportarPortavel(origem, gruposTemporarios = setOf("gt"))
@@ -56,29 +72,44 @@ class PortabilidadeTest {
         override fun ler() = estado
         override fun <T> transacao(acao: () -> T): T {
             val antes = estado
-            try { return acao() } catch (e: Exception) { estado = antes; throw e }
+            try {
+                return acao()
+            } catch (e: Exception) {
+                estado = antes
+                throw e
+            }
         }
-        private fun escrever() { if (++escritas == falhaNaGravacao) throw java.io.IOException("No space left on device") }
+        private fun escrever() {
+            if (++escritas == falhaNaGravacao) throw java.io.IOException("No space left on device")
+        }
         override fun gravar(ficha: Ficha) {
-            escrever(); estado = estado.copy(fichas = estado.fichas.filter { it.id != ficha.id } + ficha)
+            escrever()
+            estado = estado.copy(fichas = estado.fichas.filter { it.id != ficha.id } + ficha)
         }
         override fun definir(preferencia: Preferencia) {
             escrever()
-            estado = if (preferencia.chave == CHAVE_COLECOES) estado.copy(colecoes = lerColecoes(preferencia.valor))
-                else estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            estado = if (preferencia.chave == CHAVE_COLECOES) {
+                estado.copy(colecoes = lerColecoes(preferencia.valor))
+            } else {
+                estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            }
         }
         override fun excluirAprovacao(grupo: String) = Unit
-        override fun apagarCongelado(ficha: Ficha) { apagados += ficha.id }
+        override fun apagarCongelado(ficha: Ficha) {
+            apagados += ficha.id
+        }
     }
 
     @Test fun medeCategoriasETratarTemporarioUnicoComoNaoRecriavel() {
-        val listagem = ListagemArquivos { listOf(
-            ArquivoListado("files/a1.html", 10), ArquivoListado("files/a2.html", 20),
-            ArquivoListado("files/b.html.parte", 30), ArquivoListado("files/a2.html.parte", 1),
-            ArquivoListado("files/anexos/x/y", 40), ArquivoListado("files/foto.png", 50),
-            ArquivoListado("databases/biblioteca.db", 60), ArquivoListado("databases/biblioteca.db-wal", 2),
-            ArquivoListado("databases/biblioteca.db-shm", 3), ArquivoListado("cache/envios/u/e.html", 70),
-        ) }
+        val listagem = ListagemArquivos {
+            listOf(
+                ArquivoListado("files/a1.html", 10), ArquivoListado("files/a2.html", 20),
+                ArquivoListado("files/b.html.parte", 30), ArquivoListado("files/a2.html.parte", 1),
+                ArquivoListado("files/anexos/x/y", 40), ArquivoListado("files/foto.png", 50),
+                ArquivoListado("databases/biblioteca.db", 60), ArquivoListado("databases/biblioteca.db-wal", 2),
+                ArquivoListado("databases/biblioteca.db-shm", 3), ArquivoListado("cache/envios/u/e.html", 70)
+            )
+        }
         val medicao = medirEspaco(listagem, origem.fichas)
         val bytes = medicao.usos.associate { it.categoria to it.bytes }
         assertEquals(10L, bytes[CategoriaEspaco.VERSOES])
@@ -96,8 +127,9 @@ class PortabilidadeTest {
         val p = pacote()
         assertEquals(4, p.fichas)
         assertEquals(0, p.recusadas)
-        for (fora in listOf("rascunho", "Loja Temporária", "\"gt\""))
+        for (fora in listOf("rascunho", "Loja Temporária", "\"gt\"")) {
             assertFalse(fora, p.texto.contains(fora))
+        }
         val inventario = JSONObject(p.texto).getJSONArray("inventario")
         assertEquals(6, inventario.length())
         for (i in 0 until inventario.length()) assertEquals(64, inventario.getJSONObject(i).getString("sha256").length)
@@ -234,11 +266,11 @@ class PortabilidadeTest {
                 File(pastaMateriais, "vinculos.json").writeText("{corrompido")
                 assertEquals(
                     PreparoExportacao.Bloqueado("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
-                    prepararExportacaoBiblioteca(app, b),
+                    prepararExportacaoBiblioteca(app, b)
                 )
                 assertEquals(
                     ResultadoExportacao.Falhou("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
-                    exportarBibliotecaPara(app, b, Uri.fromFile(destinoBloqueado)),
+                    exportarBibliotecaPara(app, b, Uri.fromFile(destinoBloqueado))
                 )
                 assertFalse(destinoBloqueado.exists())
             }

@@ -41,6 +41,7 @@ enum class OrigemAnexo { ARQUIVOS, GALERIA, CAMERA, COMPARTILHADO }
 interface FonteAnexo {
     val nome: String
     val mime: String?
+
     /** Tamanho declarado pelo provedor; nulo quando desconhecido. O limite vale também para os bytes lidos. */
     val tamanho: Long?
     val origem: OrigemAnexo
@@ -111,6 +112,7 @@ enum class FalhaAnexo(val podeRepetir: Boolean) {
 sealed class EstadoAnexo {
     object Recebido : EstadoAnexo()
     object Processando : EstadoAnexo()
+
     /** [texto] nulo: não há extrator para o tipo; o arquivo fica disponível, mas nada dele pode ir à IA. */
     class PreviaPronta(val texto: String?) : EstadoAnexo()
     data class Falha(val motivo: FalhaAnexo) : EstadoAnexo()
@@ -141,8 +143,12 @@ class Cancelamento {
     @Volatile var cancelado = false
         private set
 
-    fun cancelar() { cancelado = true }
-    fun verificar() { if (cancelado) throw LeituraCancelada() }
+    fun cancelar() {
+        cancelado = true
+    }
+    fun verificar() {
+        if (cancelado) throw LeituraCancelada()
+    }
 }
 
 /** Extração local. Retorna nulo quando não sabe ler o tipo. Deve conferir o cancelamento em trabalhos longos. */
@@ -255,7 +261,9 @@ class AnexosAtendimento(
                 itens[id] = processando
                 emCurso[id] = cancelamento
                 processando to fontes.getValue(id)
-            } else atual to null
+            } else {
+                atual to null
+            }
         }
         if (fonte == null) return@synchronized inicial
 
@@ -276,7 +284,10 @@ class AnexosAtendimento(
                 cancelamento.verificar()
                 if (itens.getValue(id).estado == EstadoAnexo.Processando) {
                     itens[id] = inicial.copy(
-                        estado = EstadoAnexo.PreviaPronta(texto), tamanho = tamanho, caminho = caminho, hash = hash
+                        estado = EstadoAnexo.PreviaPronta(texto),
+                        tamanho = tamanho,
+                        caminho = caminho,
+                        hash = hash
                     )
                     mantido = true
                 }
@@ -363,8 +374,11 @@ class AnexosAtendimento(
         // Item cancelado cuja leitura ainda não retornou continua em curso.
         if (!falha.motivo.podeRepetir || id in emCurso || atual.tipo == null) return atual
         val novo = atual.copy(
-            estado = if (ocupados() >= limites.quantidade) EstadoAnexo.Falha(FalhaAnexo.QUANTIDADE_EXCEDIDA)
-            else EstadoAnexo.Recebido
+            estado = if (ocupados() >= limites.quantidade) {
+                EstadoAnexo.Falha(FalhaAnexo.QUANTIDADE_EXCEDIDA)
+            } else {
+                EstadoAnexo.Recebido
+            }
         )
         itens[id] = novo
         return novo

@@ -20,17 +20,25 @@ class PortabilidadeTelaTest {
         .put("explicacao", explicacao).put("risco", "Sem garantia").put("fonte", "Exemplo fictício")
         .put("formula", "v/n").put("calculo", "1000/10").put("valor", 1000).put("prazo", 10).put("taxa", 1).toString()
 
-    private fun ficha(id: String, grupo: String = "g-$id", versao: Int = 1, aprovada: Boolean = true,
-                      cliente: String = "Cliente Exemplo Um", d: String = dados("Plano $id")) =
-        Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000, 2, 3, aprovada)
+    private fun ficha(
+        id: String,
+        grupo: String = "g-$id",
+        versao: Int = 1,
+        aprovada: Boolean = true,
+        cliente: String = "Cliente Exemplo Um",
+        d: String = dados("Plano $id")
+    ) = Ficha(id, grupo, "Consórcio", cliente, versao, d, 1_700_000_000_000, 2, 3, aprovada)
 
     private val origem = AcervoLocal(
         fichas = listOf(
-            ficha("a1", "ga", 1), ficha("a2", "ga", 2), ficha("b", "gb"),
-            ficha("outra", "gr", cliente = "Cliente Exemplo Dois"), ficha("rascunho", aprovada = false),
+            ficha("a1", "ga", 1),
+            ficha("a2", "ga", 2),
+            ficha("b", "gb"),
+            ficha("outra", "gr", cliente = "Cliente Exemplo Dois"),
+            ficha("rascunho", aprovada = false)
         ),
         colecoes = EstadoColecoes(listOf(Colecao("c1", "Comércio", setOf("ga", "gr")), Colecao("c2", "Mesa", setOf("gr")))),
-        favoritos = setOf("ga", "gr"),
+        favoritos = setOf("ga", "gr")
     )
 
     private fun pacote() = exportarPortavel(origem)
@@ -42,26 +50,43 @@ class PortabilidadeTelaTest {
         override fun ler() = estado
         override fun <T> transacao(acao: () -> T): T {
             val antes = estado
-            try { return acao() } catch (e: Exception) { estado = antes; throw e }
+            try {
+                return acao()
+            } catch (e: Exception) {
+                estado = antes
+                throw e
+            }
         }
-        private fun escrever() { if (++escritas == falhaNaGravacao) throw IOException("No space left on device") }
+        private fun escrever() {
+            if (++escritas == falhaNaGravacao) throw IOException("No space left on device")
+        }
         override fun gravar(ficha: Ficha) {
-            escrever(); estado = estado.copy(fichas = estado.fichas.filter { it.id != ficha.id } + ficha)
+            escrever()
+            estado = estado.copy(fichas = estado.fichas.filter { it.id != ficha.id } + ficha)
         }
         override fun definir(preferencia: Preferencia) {
             escrever()
-            estado = if (preferencia.chave == CHAVE_COLECOES) estado.copy(colecoes = lerColecoes(preferencia.valor))
-                else estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            estado = if (preferencia.chave == CHAVE_COLECOES) {
+                estado.copy(colecoes = lerColecoes(preferencia.valor))
+            } else {
+                estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            }
         }
         override fun excluirAprovacao(grupo: String) = Unit
-        override fun apagarCongelado(ficha: Ficha) { apagados += ficha.id }
+        override fun apagarCongelado(ficha: Ficha) {
+            apagados += ficha.id
+        }
     }
 
     @Test fun medicaoMostraTodasAsCategoriasEMarcaOsRecriaveis() {
-        val listagem = ListagemArquivos { listOf(
-            ArquivoListado("files/a1.html", 1536), ArquivoListado("files/foto.png", 50),
-            ArquivoListado("databases/biblioteca.db-shm", 3), ArquivoListado("cache/envios/e.html", 70),
-        ) }
+        val listagem = ListagemArquivos {
+            listOf(
+                ArquivoListado("files/a1.html", 1536),
+                ArquivoListado("files/foto.png", 50),
+                ArquivoListado("databases/biblioteca.db-shm", 3),
+                ArquivoListado("cache/envios/e.html", 70)
+            )
+        }
         val medicao = medirEspaco(listagem, origem.fichas)
         val linhas = linhasDeEspaco(medicao)
         assertEquals(CategoriaEspaco.values().map { it.rotulo }, linhas.map { it.rotulo })
@@ -170,13 +195,18 @@ class PortabilidadeTelaTest {
 
     @Test fun exportacaoSemEspacoNaoAbreOArquivoDeDestino() {
         var abriu = false
-        val r = gravarPacoteSeguro(pacote(), espacoLivre = 10, abrirSaida = { abriu = true; ByteArrayOutputStream() }, reler = { null })
+        val r = gravarPacoteSeguro(pacote(), espacoLivre = 10, abrirSaida = {
+            abriu = true
+            ByteArrayOutputStream()
+        }, reler = { null })
         assertTrue(r is ResultadoExportacao.Falhou)
         assertFalse(abriu)
     }
 
     @Test fun exportacaoComFalhaDeEscritaInformaArquivoIncompleto() {
-        val cheio = object : OutputStream() { override fun write(b: Int) { throw IOException("No space left on device") } }
+        val cheio = object : OutputStream() {
+            override fun write(b: Int): Unit = throw IOException("No space left on device")
+        }
         val r = gravarPacoteSeguro(pacote(), Long.MAX_VALUE, abrirSaida = { cheio }, reler = { null })
         assertEquals(ResultadoExportacao.Falhou(MENSAGEM_ESPACO_FALHA), r)
         assertTrue(mensagemExportacao(r).contains("incompleto"))
@@ -208,8 +238,10 @@ class PortabilidadeTelaTest {
         assertTrue(perfil.estado.fichas.none { it.aprovada })
 
         // Lista da 0.1.0, sem id nem soma.
-        val lista = org.json.JSONArray().put(JSONObject().put("grupo", "g-x").put("cliente", "Cliente Exemplo Tres")
-            .put("produto", "Consórcio").put("versao", 1).put("dados", dados("Plano x")).put("data", 1_700_000_000_000)).toString()
+        val lista = org.json.JSONArray().put(
+            JSONObject().put("grupo", "g-x").put("cliente", "Cliente Exemplo Tres")
+                .put("produto", "Consórcio").put("versao", 1).put("dados", dados("Plano x")).put("data", 1_700_000_000_000)
+        ).toString()
         assertEquals(1, previaRestauracao(lista, emptyList()).acervo.novos.size)
 
         // A soma do acervo antigo continua valendo.
@@ -234,7 +266,7 @@ class PortabilidadeTelaTest {
             origem.colecoes.colecoes.map { if (it.id == "c1") it.copy(grupos = it.grupos + "gt") else it } +
                 Colecao("c3", "So Temporario", setOf("gt"))
         ),
-        favoritos = origem.favoritos + "gt",
+        favoritos = origem.favoritos + "gt"
     )
 
     @Test fun acervoMistoExportaOIndependenteESoCortaOMaterialDaConversaTemporaria() {
@@ -274,7 +306,7 @@ class PortabilidadeTelaTest {
         assertEquals(MENSAGEM_TEMPORARIO_DESCONHECIDO, falha.message)
         assertEquals(
             "$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado.",
-            mensagemFalhaExportacao(falha),
+            mensagemFalhaExportacao(falha)
         )
         // Conjunto vazio informado é uma afirmação do chamador e segue o caminho normal.
         assertEquals(5, montarPacoteDoAcervo(acervoMisto(), emptySet()).getOrThrow().fichas)
@@ -291,7 +323,7 @@ class PortabilidadeTelaTest {
     @Test fun colecaoVaziaDesdeSempreContinuaESoACheiaDeTemporariosSai() {
         val local = AcervoLocal(
             listOf(ficha("a1", "ga"), ficha("t1", "gt")),
-            colecoes = EstadoColecoes(listOf(Colecao("vazia", "Vazia", emptySet()), Colecao("so-t", "Só T", setOf("gt")))),
+            colecoes = EstadoColecoes(listOf(Colecao("vazia", "Vazia", emptySet()), Colecao("so-t", "Só T", setOf("gt"))))
         )
         val perfil = PerfilFalso()
         val p = exportarPortavel(local, setOf("gt"))
@@ -302,10 +334,12 @@ class PortabilidadeTelaTest {
     @Test fun exportacaoDoAcervoMistoComFalhaDeGravacaoEIntegridadeInformaSemAlterarOAcervo() {
         val local = acervoMisto()
         val p = montarPacoteDoAcervo(local, setOf("gt")).getOrThrow()
-        val cheio = object : OutputStream() { override fun write(b: Int) { throw IOException("No space left on device") } }
+        val cheio = object : OutputStream() {
+            override fun write(b: Int): Unit = throw IOException("No space left on device")
+        }
         assertEquals(
             ResultadoExportacao.Falhou(MENSAGEM_ESPACO_FALHA),
-            gravarPacoteSeguro(p, Long.MAX_VALUE, abrirSaida = { cheio }, reler = { null }),
+            gravarPacoteSeguro(p, Long.MAX_VALUE, abrirSaida = { cheio }, reler = { null })
         )
         val saida = ByteArrayOutputStream()
         val divergente = gravarPacoteSeguro(p, Long.MAX_VALUE, abrirSaida = { saida }, reler = { saida.toString("UTF-8").dropLast(3) })
@@ -318,7 +352,7 @@ class PortabilidadeTelaTest {
         // Local já tem "b" diferente e uma ficha temporária própria: a importação não toca nelas sem a escolha explícita.
         val local = AcervoLocal(
             listOf(ficha("b", "gb", d = dados("Texto local")), ficha("t1", "gt", cliente = textoTemporario)),
-            favoritos = setOf("gt"),
+            favoritos = setOf("gt")
         )
         val previa = previaRestauracao(pacote().texto, local.fichas)
         assertEquals(1, resumoDaPrevia(previa).conflitos)
@@ -364,7 +398,7 @@ class PortabilidadeTelaTest {
                 p,
                 espacoLivre = Long.MAX_VALUE,
                 abrirSaida = { saida },
-                reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) },
+                reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) }
             )
             assertEquals(ResultadoExportacao.Exportada(p), exportado)
             val textoGravado = saida.toByteArray().toString(Charsets.UTF_8)
@@ -397,7 +431,7 @@ class PortabilidadeTelaTest {
                 val preparo = prepararExportacaoDoAcervo(acervoMisto(), grupos, Long.MAX_VALUE)
                 assertEquals(
                     PreparoExportacao.Bloqueado("$MENSAGEM_TEMPORARIO_DESCONHECIDO. Nada foi gravado."),
-                    preparo,
+                    preparo
                 )
             }
         } finally {
@@ -409,21 +443,21 @@ class PortabilidadeTelaTest {
         val semAprovados = prepararExportacaoDoAcervo(
             AcervoLocal(listOf(ficha("r1", aprovada = false))),
             gruposTemporarios = emptySet(),
-            espacoLivre = Long.MAX_VALUE,
+            espacoLivre = Long.MAX_VALUE
         )
         assertEquals(
             PreparoExportacao.Bloqueado("Não há explicador aprovado que possa ser exportado. Nada foi gravado."),
-            semAprovados,
+            semAprovados
         )
 
         val semEspaco = prepararExportacaoDoAcervo(
             origem,
             gruposTemporarios = emptySet(),
-            espacoLivre = 128L,
+            espacoLivre = 128L
         )
         assertEquals(
             PreparoExportacao.Bloqueado("Espaço livre insuficiente para exportar. Nada foi gravado."),
-            semEspaco,
+            semEspaco
         )
     }
 
@@ -448,7 +482,7 @@ class PortabilidadeTelaTest {
             noTeto,
             espacoLivre = Long.MAX_VALUE,
             abrirSaida = { saida },
-            reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) },
+            reler = { lerPacote(ByteArrayInputStream(saida.toByteArray())) }
         )
         assertEquals(ResultadoExportacao.Exportada(noTeto), gravado)
         assertEquals(LIMITE_PACOTE_BYTES, saida.size())
@@ -459,7 +493,7 @@ class PortabilidadeTelaTest {
         assertTrue(montarPacoteDoAcervo(acervoAcima, emptySet()).isFailure)
         assertEquals(
             PreparoExportacao.Bloqueado("Acervo grande demais para um pacote. Nada foi gravado."),
-            prepararExportacaoDoAcervo(acervoAcima, emptySet(), Long.MAX_VALUE),
+            prepararExportacaoDoAcervo(acervoAcima, emptySet(), Long.MAX_VALUE)
         )
 
         var abriuDestino = false
@@ -468,8 +502,11 @@ class PortabilidadeTelaTest {
         val recusaGravacao = gravarPacoteSeguro(
             pacoteAcimaDireto,
             espacoLivre = Long.MAX_VALUE,
-            abrirSaida = { abriuDestino = true; ByteArrayOutputStream() },
-            reler = { null },
+            abrirSaida = {
+                abriuDestino = true
+                ByteArrayOutputStream()
+            },
+            reler = { null }
         )
         assertEquals(ResultadoExportacao.Falhou("Acervo grande demais para um pacote. Nada foi gravado."), recusaGravacao)
         assertFalse(abriuDestino)
@@ -485,7 +522,7 @@ class PortabilidadeTelaTest {
             FasePortabilidade.PREPARANDO_EXPORTACAO,
             FasePortabilidade.EXPORTANDO,
             FasePortabilidade.LENDO_PREVIA,
-            FasePortabilidade.RESTAURANDO,
+            FasePortabilidade.RESTAURANDO
         )
         for (fase in ocupadas) {
             assertTrue(fase.name, fase.ocupada)
@@ -534,9 +571,9 @@ class PortabilidadeTelaTest {
                 FasePortabilidade.LENDO_PREVIA,
                 FasePortabilidade.OCIOSA,
                 FasePortabilidade.RESTAURANDO,
-                FasePortabilidade.OCIOSA,
+                FasePortabilidade.OCIOSA
             ),
-            historico,
+            historico
         )
 
         // Depois da falha, uma nova operação volta a entrar normalmente.

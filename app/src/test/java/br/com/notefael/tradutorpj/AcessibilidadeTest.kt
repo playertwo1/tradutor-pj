@@ -47,28 +47,30 @@ class AcessibilidadeTest {
             val tema = if (escuro) "escuro" else "claro"
             fun texto(nome: String, frente: Color, fundo: Color) = Cores("$tema $nome", frente.rgb(), fundo.rgb(), 4.5)
             fun grafico(nome: String, frente: Color, fundo: Color) = Cores("$tema $nome", frente.rgb(), fundo.rgb(), 3.0)
-            conferir(listOf(
-                texto("texto/fundo", c.onSurface, c.background),
-                texto("texto/superfície", c.onSurface, c.surface),
-                texto("texto/cartão", c.onSurface, c.surfaceContainerHighest),
-                texto("ação/fundo", c.primary, c.background),
-                texto("ação/cartão", c.primary, c.surfaceContainerHighest),
-                texto("botão", c.onPrimary, c.primary),
-                texto("rascunho/fundo", rascunho, c.background),
-                texto("rascunho/cartão", rascunho, c.surfaceContainerHighest),
-                texto("erro/fundo", c.error, c.background),
-                texto("chip e rótulo de campo", c.onSurfaceVariant, c.background),
-                texto("chip selecionado", c.onSecondaryContainer, c.secondaryContainer),
-                texto("navegação", c.onSurfaceVariant, c.surfaceContainer),
-                texto("navegação selecionada", c.secondary, c.surfaceContainer),
-                texto("navegação ícone selecionado", c.onSecondaryContainer, c.secondaryContainer),
-                texto("diálogo título", c.onSurface, c.surfaceContainerHigh),
-                texto("diálogo texto", c.onSurfaceVariant, c.surfaceContainerHigh),
-                texto("diálogo ação", c.primary, c.surfaceContainerHigh),
-                texto("faixa de boas-vindas", Color.White, Color(0xff0d3b7a)),
-                grafico("borda de campo", c.outline, c.background),
-                grafico("indicador de espera", c.primary, c.background),
-            ))
+            conferir(
+                listOf(
+                    texto("texto/fundo", c.onSurface, c.background),
+                    texto("texto/superfície", c.onSurface, c.surface),
+                    texto("texto/cartão", c.onSurface, c.surfaceContainerHighest),
+                    texto("ação/fundo", c.primary, c.background),
+                    texto("ação/cartão", c.primary, c.surfaceContainerHighest),
+                    texto("botão", c.onPrimary, c.primary),
+                    texto("rascunho/fundo", rascunho, c.background),
+                    texto("rascunho/cartão", rascunho, c.surfaceContainerHighest),
+                    texto("erro/fundo", c.error, c.background),
+                    texto("chip e rótulo de campo", c.onSurfaceVariant, c.background),
+                    texto("chip selecionado", c.onSecondaryContainer, c.secondaryContainer),
+                    texto("navegação", c.onSurfaceVariant, c.surfaceContainer),
+                    texto("navegação selecionada", c.secondary, c.surfaceContainer),
+                    texto("navegação ícone selecionado", c.onSecondaryContainer, c.secondaryContainer),
+                    texto("diálogo título", c.onSurface, c.surfaceContainerHigh),
+                    texto("diálogo texto", c.onSurfaceVariant, c.surfaceContainerHigh),
+                    texto("diálogo ação", c.primary, c.surfaceContainerHigh),
+                    texto("faixa de boas-vindas", Color.White, Color(0xff0d3b7a)),
+                    grafico("borda de campo", c.outline, c.background),
+                    grafico("indicador de espera", c.primary, c.background)
+                )
+            )
         }
     }
 
@@ -107,7 +109,7 @@ class AcessibilidadeTest {
                 Cores("$tema título/página", hex(r.getValue("h2 color")), pagina, 4.5),
                 Cores("$tema destaque/cartão", hex(r.getValue("strong color")), cartao, 4.5),
                 Cores("$tema barra/cartão", hex(r.getValue("i background")), cartao, 3.0),
-                Cores("$tema slider/página", hex(r.getValue("input accent-color")), pagina, 3.0),
+                Cores("$tema slider/página", hex(r.getValue("input accent-color")), pagina, 3.0)
             )
             val partes = listOf("--c1", "--c2", "--c3")
             partes.forEach { pares += Cores("$tema composição $it/cartão", hex(r.getValue(":root $it")), cartao, 3.0) }
@@ -159,7 +161,7 @@ class AcessibilidadeTest {
         assertFalse(chrome.laudo || chrome.notas || chrome.historico || chrome.edicao)
         val internos = listOf(
             "Ajustar pedido", "Criar nova versão", "Aprovar e salvar", "Conferi esta revisão", "Histórico de revisões",
-            "Revisão ativa", "Revisão necessária", "Inconsistência", "Rascunho", "Laudo", "Correção automática", "Apagar",
+            "Revisão ativa", "Revisão necessária", "Inconsistência", "Rascunho", "Laudo", "Correção automática", "Apagar"
         )
         val inconsistente = ficha.copy(dados = JSONObject(registro).put("resultado", 1).toString())
         val laudo = textoLaudo(laudoParaRevisao(inconsistente.produto, inconsistente.dados)!!)

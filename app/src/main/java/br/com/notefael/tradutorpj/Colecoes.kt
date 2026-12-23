@@ -32,7 +32,7 @@ enum class SituacaoRevisao { RASCUNHO, APROVADO, DESATUALIZADO }
 enum class AcaoContinuidade(val rotulo: String, val destino: String) {
     ABRIR("Abrir", "Apresentar"),
     CONTINUAR("Continuar revisão", "Revisar"),
-    ATUALIZAR("Atualizar", "Revisar"),
+    ATUALIZAR("Atualizar", "Revisar")
 }
 
 data class FiltroColecao(
@@ -42,7 +42,7 @@ data class FiltroColecao(
     val ate: Long? = null,
     val situacao: SituacaoRevisao? = null,
     val colecaoId: String? = null,
-    val somenteFavoritos: Boolean = false,
+    val somenteFavoritos: Boolean = false
 )
 
 data class ItemBiblioteca(
@@ -50,7 +50,7 @@ data class ItemBiblioteca(
     val situacao: SituacaoRevisao,
     val favorito: Boolean,
     val colecoes: List<String>,
-    val acao: AcaoContinuidade,
+    val acao: AcaoContinuidade
 )
 
 data class Recente(val ficha: Ficha, val acao: AcaoContinuidade)
@@ -58,14 +58,11 @@ data class Recente(val ficha: Ficha, val acao: AcaoContinuidade)
 /** Rótulo de busca: produto e cliente. Nunca um trecho dos dados. */
 data class SugestaoGeral(val grupo: String, val rotulo: String)
 
-private fun semAcento(s: String) =
-    Normalizer.normalize(s, Normalizer.Form.NFD).replace(REGEX_ACENTOS, "").lowercase()
+private fun semAcento(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(REGEX_ACENTOS, "").lowercase()
 
-private fun nomeValido(nome: String) =
-    nome.isNotBlank() && nome.length <= 80 && nome.none { it in "<>\"\\\n" }
+private fun nomeValido(nome: String) = nome.isNotBlank() && nome.length <= 80 && nome.none { it in "<>\"\\\n" }
 
-private fun lerDia(s: String): LocalDate? =
-    runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_FILTRO) }.getOrNull()
+private fun lerDia(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s, DIA_FILTRO) }.getOrNull()
 
 /** Início do dia local. Texto inválido não filtra. */
 fun millisDoDia(texto: String, zona: ZoneId = ZoneId.systemDefault()): Long? {
@@ -76,7 +73,7 @@ fun millisDoDia(texto: String, zona: ZoneId = ZoneId.systemDefault()): Long? {
 fun criarColecao(
     estado: EstadoColecoes,
     nome: String,
-    id: String = UUID.randomUUID().toString(),
+    id: String = UUID.randomUUID().toString()
 ): EstadoColecoes {
     val nomeLimpo = nome.trim()
     if (!nomeValido(nomeLimpo) || id.isBlank()) return estado
@@ -95,16 +92,19 @@ fun renomearColecao(estado: EstadoColecoes, id: String, nome: String): EstadoCol
 
 fun incluirNaColecao(estado: EstadoColecoes, colecaoId: String, grupo: String): EstadoColecoes {
     if (grupo.isBlank() || estado.colecoes.none { it.id == colecaoId }) return estado
-    return estado.copy(colecoes = estado.colecoes.map {
-        if (it.id == colecaoId) it.copy(grupos = it.grupos + grupo) else it
-    })
+    return estado.copy(
+        colecoes = estado.colecoes.map {
+            if (it.id == colecaoId) it.copy(grupos = it.grupos + grupo) else it
+        }
+    )
 }
 
 /** Tira o grupo desta coleção. As outras coleções e o explicador ficam. */
-fun removerDaColecao(estado: EstadoColecoes, colecaoId: String, grupo: String): EstadoColecoes =
-    estado.copy(colecoes = estado.colecoes.map {
+fun removerDaColecao(estado: EstadoColecoes, colecaoId: String, grupo: String): EstadoColecoes = estado.copy(
+    colecoes = estado.colecoes.map {
         if (it.id == colecaoId) it.copy(grupos = it.grupos - grupo) else it
-    })
+    }
+)
 
 fun gravarColecoes(estado: EstadoColecoes): String {
     val arr = JSONArray()
@@ -129,9 +129,11 @@ fun lerColecoes(valor: String?): EstadoColecoes {
             if (id.isBlank() || nome.isBlank()) continue
             val gruposJson = o.optJSONArray("grupos")
             val grupos = buildSet {
-                if (gruposJson != null) for (j in 0 until gruposJson.length()) {
-                    val g = gruposJson.optString(j)
-                    if (g.isNotBlank()) add(g)
+                if (gruposJson != null) {
+                    for (j in 0 until gruposJson.length()) {
+                        val g = gruposJson.optString(j)
+                        if (g.isNotBlank()) add(g)
+                    }
                 }
             }
             add(Colecao(id, nome, grupos))
@@ -143,23 +145,23 @@ fun lerColecoes(valor: String?): EstadoColecoes {
 data class EntradaIndiceBiblioteca(
     val situacao: SituacaoRevisao,
     val explicacaoNormalizada: String,
-    val publicoNormalizado: String,
+    val publicoNormalizado: String
 )
 
 /** Índice por id de ficha para evitar re-leitura de JSON ao filtrar, listar recentes ou sugerir. */
 data class IndiceBiblioteca(
     val hoje: LocalDate,
-    val porFichaId: Map<String, EntradaIndiceBiblioteca>,
+    val porFichaId: Map<String, EntradaIndiceBiblioteca>
 ) {
-    fun situacaoDe(f: Ficha, dataReferencia: LocalDate): SituacaoRevisao =
-        if (hoje == dataReferencia) porFichaId[f.id]?.situacao ?: situacaoDaFicha(f, dataReferencia)
-        else situacaoDaFicha(f, dataReferencia)
+    fun situacaoDe(f: Ficha, dataReferencia: LocalDate): SituacaoRevisao = if (hoje == dataReferencia) {
+        porFichaId[f.id]?.situacao ?: situacaoDaFicha(f, dataReferencia)
+    } else {
+        situacaoDaFicha(f, dataReferencia)
+    }
 
-    fun explicacaoDe(f: Ficha): String =
-        porFichaId[f.id]?.explicacaoNormalizada ?: explicacaoNormalizadaDaFicha(f)
+    fun explicacaoDe(f: Ficha): String = porFichaId[f.id]?.explicacaoNormalizada ?: explicacaoNormalizadaDaFicha(f)
 
-    fun publicoDe(f: Ficha): String =
-        porFichaId[f.id]?.publicoNormalizado ?: semAcento("${f.produto} ${f.cliente}")
+    fun publicoDe(f: Ficha): String = porFichaId[f.id]?.publicoNormalizado ?: semAcento("${f.produto} ${f.cliente}")
 }
 
 private fun explicacaoDoJson(raiz: JSONObject): String {
@@ -188,8 +190,10 @@ private fun fonteDefasadaDe(raiz: JSONObject, hoje: LocalDate): Boolean {
     val datas = mutableListOf<LocalDate>()
     lerDia(raiz.optString("fonteData"))?.let { datas += it }
     val fontes = raiz.optJSONObject("visual")?.optJSONArray("fontes")
-    if (fontes != null) for (i in 0 until fontes.length()) {
-        lerDia(fontes.optJSONObject(i)?.optString("data").orEmpty())?.let { datas += it }
+    if (fontes != null) {
+        for (i in 0 until fontes.length()) {
+            lerDia(fontes.optJSONObject(i)?.optString("data").orEmpty())?.let { datas += it }
+        }
     }
     if (datas.isEmpty()) return false
     return datas.any { ChronoUnit.DAYS.between(it, hoje) > DIAS_IDADE_FONTE }
@@ -209,7 +213,7 @@ fun indexarBiblioteca(fichas: List<Ficha>, hoje: LocalDate): IndiceBiblioteca {
         mapa[f.id] = EntradaIndiceBiblioteca(
             situacao = situacao,
             explicacaoNormalizada = if (explicacao.isEmpty()) "" else semAcento(explicacao),
-            publicoNormalizado = semAcento("${f.produto} ${f.cliente}"),
+            publicoNormalizado = semAcento("${f.produto} ${f.cliente}")
         )
     }
     return IndiceBiblioteca(hoje, mapa)
@@ -242,7 +246,7 @@ fun filtrarBiblioteca(
     estado: EstadoColecoes,
     filtro: FiltroColecao,
     hoje: LocalDate = LocalDate.now(),
-    indice: IndiceBiblioteca? = null,
+    indice: IndiceBiblioteca? = null
 ): List<ItemBiblioteca> {
     if (fichas.isEmpty()) return emptyList()
     val estadoBusca = when (filtro.situacao) {
@@ -266,7 +270,7 @@ fun filtrarBiblioteca(
             situacao,
             f.grupo in favoritos,
             estado.colecoes.filter { f.grupo in it.grupos }.map { it.id },
-            acaoDe(situacao),
+            acaoDe(situacao)
         )
     }
 }
@@ -275,13 +279,12 @@ fun recentes(
     fichas: List<Ficha>,
     hoje: LocalDate,
     limite: Int = 8,
-    indice: IndiceBiblioteca? = null,
-): List<Recente> =
-    fichas.groupBy { it.grupo }.values
-        .map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
-        .sortedByDescending { it.data }
-        .take(limite.coerceAtLeast(0))
-        .map { Recente(it, acaoDe(indice?.situacaoDe(it, hoje) ?: situacaoDaFicha(it, hoje))) }
+    indice: IndiceBiblioteca? = null
+): List<Recente> = fichas.groupBy { it.grupo }.values
+    .map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
+    .sortedByDescending { it.data }
+    .take(limite.coerceAtLeast(0))
+    .map { Recente(it, acaoDe(indice?.situacaoDe(it, hoje) ?: situacaoDaFicha(it, hoje))) }
 
 /**
  * Sugestão geral pela última versão de cada atendimento. O rótulo é produto e cliente, nunca o texto do explicador.
@@ -290,7 +293,7 @@ fun sugestoesGerais(
     fichas: List<Ficha>,
     texto: String,
     hoje: LocalDate = LocalDate.now(),
-    indice: IndiceBiblioteca? = null,
+    indice: IndiceBiblioteca? = null
 ): List<SugestaoGeral> {
     if (texto.isBlank()) return emptyList()
     val palavras = semAcento(texto).split(REGEX_ESPACOS).filter { it.isNotEmpty() }
@@ -303,7 +306,3 @@ fun sugestoesGerais(
         SugestaoGeral(f.grupo, "${f.produto} · ${f.cliente}")
     }.sortedBy { it.rotulo }
 }
-
-/** Coleções com botão de incluir ou tirar no cartão da Biblioteca. */
-internal fun colecoesDaCarta(estado: EstadoColecoes, filtro: String, grupo: String): List<Colecao> =
-    estado.colecoes.filter { it.nome == filtro }.ifEmpty { estado.colecoes }

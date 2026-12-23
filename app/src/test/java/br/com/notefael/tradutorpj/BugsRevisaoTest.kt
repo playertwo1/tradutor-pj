@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.view.ViewGroup
-import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -41,8 +40,7 @@ class BugsRevisaoTest {
 
     private fun legado(d: JSONObject) = JSONObject().put("formato", "0.1.0").put("dados", d).toString()
 
-    private fun ficha(d: String, produto: String = "Consórcio", aprovada: Boolean = true) =
-        Ficha(grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 1, dados = d, aprovada = aprovada)
+    private fun ficha(d: String, produto: String = "Consórcio", aprovada: Boolean = true) = Ficha(grupo = "g", produto = produto, cliente = "Padaria Exemplo", versao = 1, dados = d, aprovada = aprovada)
 
     @Test fun ajusteNaoExigeProdutoNemPedido() {
         assertFalse(faltaParaGerar(true, "", ""))
@@ -61,7 +59,9 @@ class BugsRevisaoTest {
     @Test fun revisaoDeEnvelopeUsaORegistroDoLeitor() {
         val gravadas = mutableListOf<Revisao>()
         val repo = object : RepositorioRevisoes {
-            override fun gravar(revisao: Revisao) { gravadas += revisao }
+            override fun gravar(revisao: Revisao) {
+                gravadas += revisao
+            }
             override fun listar(atendimentoId: String) = gravadas.filter { it.atendimentoId == atendimentoId }
             override fun aprovada(atendimentoId: String): String? = null
             override fun marcarAprovada(atendimentoId: String, revisaoId: String) = Unit
@@ -84,8 +84,13 @@ class BugsRevisaoTest {
     @Test fun retornoIgnoraOutrasRequisicoesAteOCallback() = runBlocking {
         ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")).use { servidor ->
             val codigo = async(Dispatchers.IO) { esperarRetorno(servidor, "x", 20_000) }
-            val clientes = listOf(null, "GET /favicon.ico HTTP/1.1", "POST /auth/callback HTTP/1.1", "lixo",
-                "GET /auth/callback?code=abc&state=x HTTP/1.1").map { pedir(servidor.localPort, it) }
+            val clientes = listOf(
+                null,
+                "GET /favicon.ico HTTP/1.1",
+                "POST /auth/callback HTTP/1.1",
+                "lixo",
+                "GET /auth/callback?code=abc&state=x HTTP/1.1"
+            ).map { pedir(servidor.localPort, it) }
             assertEquals("abc", codigo.await())
             clientes.forEach { it.close() }
         }
@@ -116,7 +121,10 @@ class BugsRevisaoTest {
         val ordem = Collections.synchronizedList(mutableListOf<Int>())
         (1..20).map { i ->
             launch(start = CoroutineStart.UNDISPATCHED) {
-                Biblioteca.emOrdem { Thread.sleep(if (i % 2 == 0) 1L else 5L); ordem.add(i) }
+                Biblioteca.emOrdem {
+                    Thread.sleep(if (i % 2 == 0) 1L else 5L)
+                    ordem.add(i)
+                }
             }
         }.joinAll()
         assertEquals((1..20).toList(), ordem)
@@ -149,7 +157,10 @@ class BugsRevisaoTest {
     @Test fun arquivoDoClienteEhPreparadoNoDispatcherPedido() = runBlocking {
         var despachos = 0
         val onde = object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) { despachos++; Thread(block).start() }
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                despachos++
+                Thread(block).start()
+            }
         }
         val arq = prepararArquivo(RuntimeEnvironment.getApplication(), ficha(dados().toString()), false, null, Tela(), onde)
         assertTrue(despachos > 0)
@@ -182,7 +193,10 @@ class BugsRevisaoTest {
         prefs.edit().putString("Gemini", "cifrado-antigo").commit()
         var chave: SecretKey = SecretKeySpec(ByteArray(7), "AES")
         var apagadas = 0
-        val cofre = Cofre(ctx, { chave }, { apagadas++; chave = SecretKeySpec(ByteArray(32) { 1 }, "AES") })
+        val cofre = Cofre(ctx, { chave }, {
+            apagadas++
+            chave = SecretKeySpec(ByteArray(32) { 1 }, "AES")
+        })
         cofre.guardar("ChatGPT", "token-ficticio")
         assertEquals("token-ficticio", cofre.ler("ChatGPT"))
         assertEquals(1, apagadas)
