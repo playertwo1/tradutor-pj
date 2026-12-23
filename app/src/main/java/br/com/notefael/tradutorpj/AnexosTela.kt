@@ -6,17 +6,24 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -24,9 +31,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** Tipos oferecidos ao seletor do Android. A validação de verdade é de [tipoDeAnexo]. */
 internal val TIPOS_SELECIONAVEIS = arrayOf(
@@ -103,7 +117,7 @@ fun AnexosTela(
     revisoesOcr: Map<String, RevisaoOcrAnexo> = emptyMap(),
     aoCorrigirLinhaOcr: (String, Int, String) -> Unit = { _, _, _ -> },
     aoConfirmarLinhaOcr: (String, Int) -> Unit = { _, _ -> },
-    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)? = null
+    carregarRecorte: (suspend (Anexo, RegiaoOcr) -> Bitmap?)? = null
 ) {
     val seletor = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) aoEscolher(uris)
@@ -147,7 +161,7 @@ private fun CartaoAnexo(
     aoGuardar: (Anexo) -> Unit,
     aoCorrigirLinhaOcr: (String, Int, String) -> Unit,
     aoConfirmarLinhaOcr: (String, Int) -> Unit,
-    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)?
+    carregarRecorte: (suspend (Anexo, RegiaoOcr) -> Bitmap?)?
 ) {
     val estado = anexo.estado
     Card(Modifier.fillMaxWidth()) {
@@ -209,6 +223,28 @@ private fun CartaoAnexo(
     }
 }
 
+private sealed interface EstadoRecorte {
+    val linha: LinhaExtraida
+    val regiao: RegiaoOcr
+
+    data class Carregando(
+        override val linha: LinhaExtraida,
+        override val regiao: RegiaoOcr,
+        val requisicaoId: Int
+    ) : EstadoRecorte
+
+    data class Pronto(
+        override val linha: LinhaExtraida,
+        override val regiao: RegiaoOcr,
+        val bitmap: Bitmap
+    ) : EstadoRecorte
+
+    data class Erro(
+        override val linha: LinhaExtraida,
+        override val regiao: RegiaoOcr
+    ) : EstadoRecorte
+}
+
 @Composable
 private fun PreviaAnexo(
     anexo: Anexo,
@@ -219,11 +255,69 @@ private fun PreviaAnexo(
     aoGuardar: (Anexo) -> Unit,
     aoCorrigirLinhaOcr: (String, Int, String) -> Unit,
     aoConfirmarLinhaOcr: (String, Int) -> Unit,
-    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)?
+    carregarRecorte: (suspend (Anexo, RegiaoOcr) -> Bitmap?)?
 ) {
     if (texto.isNullOrBlank()) return
     val bloqueadoOcr = revisaoOcr?.bloqueadoParaEnvio == true
-    var recorteAberto by remember(anexo.id) { mutableStateOf<Pair<LinhaExtraida, Bitmap>?>(null) }
+    val escopo = rememberCoroutineScope()
+    var recorteAberto by remember(anexo.id) { mutableStateOf<EstadoRecorte?>(null) }
+    var trabalhoRecorte by remember(anexo.id) { mutableStateOf<Job?>(null) }
+    var versaoRequisicao by remember(anexo.id) { mutableIntStateOf(0) }
+
+    fun liberarBitmap(bitmap: Bitmap?) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+    }
+
+    fun fecharRecorte() {
+        versaoRequisicao += 1
+        trabalhoRecorte?.cancel()
+        trabalhoRecorte = null
+        val bitmapAnterior = (recorteAberto as? EstadoRecorte.Pronto)?.bitmap
+        recorteAberto = null
+        liberarBitmap(bitmapAnterior)
+    }
+
+    fun abrirRecorte(linha: LinhaExtraida, regiao: RegiaoOcr) {
+        val loader = carregarRecorte ?: return
+        val requisicaoId = ++versaoRequisicao
+        trabalhoRecorte?.cancel()
+        val bitmapAnterior = (recorteAberto as? EstadoRecorte.Pronto)?.bitmap
+        recorteAberto = EstadoRecorte.Carregando(linha, regiao, requisicaoId)
+        liberarBitmap(bitmapAnterior)
+        trabalhoRecorte = escopo.launch {
+            var bitmapCarregado: Bitmap? = null
+            try {
+                bitmapCarregado = loader(anexo, regiao)
+                if (!isActive || versaoRequisicao != requisicaoId) {
+                    liberarBitmap(bitmapCarregado)
+                    return@launch
+                }
+                if (bitmapCarregado != null && !bitmapCarregado.isRecycled) {
+                    val anterior = (recorteAberto as? EstadoRecorte.Pronto)?.bitmap
+                    recorteAberto = EstadoRecorte.Pronto(linha, regiao, bitmapCarregado)
+                    if (anterior !== bitmapCarregado) liberarBitmap(anterior)
+                } else {
+                    recorteAberto = EstadoRecorte.Erro(linha, regiao)
+                }
+            } catch (e: CancellationException) {
+                liberarBitmap(bitmapCarregado)
+                throw e
+            } catch (_: Throwable) {
+                liberarBitmap(bitmapCarregado)
+                if (isActive && versaoRequisicao == requisicaoId) {
+                    recorteAberto = EstadoRecorte.Erro(linha, regiao)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(anexo.id) {
+        onDispose {
+            fecharRecorte()
+        }
+    }
 
     if (revisaoOcr != null && revisaoOcr.pendentes.isNotEmpty()) {
         Card(
@@ -267,11 +361,7 @@ private fun PreviaAnexo(
                         ) {
                             if (linha.regiao != null && carregarRecorte != null) {
                                 OutlinedButton(
-                                    onClick = {
-                                        carregarRecorte(anexo, linha.regiao)?.let { bmp ->
-                                            recorteAberto = linha to bmp
-                                        }
-                                    },
+                                    onClick = { abrirRecorte(linha, linha.regiao) },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("Ver recorte")
@@ -322,22 +412,112 @@ private fun PreviaAnexo(
         Text("Guardar na base deste atendimento")
     }
 
-    recorteAberto?.let { (linha, bmp) ->
+    recorteAberto?.let { estadoRecorte ->
         AlertDialog(
-            onDismissRequest = { recorteAberto = null },
-            title = { Text("Recorte · ${linha.origem}") },
+            onDismissRequest = { fecharRecorte() },
+            title = { Text("Recorte · ${estadoRecorte.linha.origem}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Recorte original de ${linha.origem}",
-                        modifier = Modifier.fillMaxWidth()
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (estadoRecorte) {
+                        is EstadoRecorte.Carregando -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 120.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator()
+                                    Text(
+                                        "Carregando recorte…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        is EstadoRecorte.Pronto -> {
+                            if (!estadoRecorte.bitmap.isRecycled) {
+                                Image(
+                                    bitmap = estadoRecorte.bitmap.asImageBitmap(),
+                                    contentDescription = "Recorte original de ${estadoRecorte.linha.origem}",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        is EstadoRecorte.Erro -> {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(22.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                "!",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "Não foi possível carregar o recorte deste trecho. Confira o arquivo original ou tente novamente.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        estadoRecorte.linha.texto,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(linha.texto, style = MaterialTheme.typography.bodySmall)
                 }
             },
+            dismissButton = if (estadoRecorte is EstadoRecorte.Erro) {
+                {
+                    TextButton(
+                        onClick = { fecharRecorte() },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Fechar")
+                    }
+                }
+            } else {
+                null
+            },
             confirmButton = {
-                TextButton(onClick = { recorteAberto = null }) { Text("Fechar") }
+                if (estadoRecorte is EstadoRecorte.Erro) {
+                    Button(
+                        onClick = { abrirRecorte(estadoRecorte.linha, estadoRecorte.regiao) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Tentar de novo")
+                    }
+                } else {
+                    TextButton(
+                        onClick = { fecharRecorte() },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Fechar")
+                    }
+                }
             }
         )
     }

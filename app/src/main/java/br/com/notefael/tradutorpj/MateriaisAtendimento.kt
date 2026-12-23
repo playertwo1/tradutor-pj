@@ -36,6 +36,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -938,9 +940,17 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             aoCorrigirLinhaOcr = { id, numero, novoTexto -> e.corrigirLinhaOcr(id, numero, novoTexto) },
             aoConfirmarLinhaOcr = { id, numero -> e.confirmarLinhaOcr(id, numero) },
             carregarRecorte = { anexo, regiao ->
-                anexo.caminho?.let { caminho ->
-                    val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
-                    if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null
+                withContext(Dispatchers.IO) {
+                    val bmp = anexo.caminho?.let { caminho ->
+                        val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
+                        if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null
+                    }
+                    if (bmp != null && !currentCoroutineContext().isActive) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                        null
+                    } else {
+                        bmp
+                    }
                 }
             }
         )
