@@ -1,5 +1,6 @@
 package br.com.notefael.tradutorpj
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /*
@@ -118,13 +119,17 @@ private fun formulaAprovada(origem: JSONObject, formula: String, calculo: String
  * Estado da sessão a partir do que o leitor capturou.
  * Fórmula que não está na versão aprovada (nem num cenário dela) devolve null.
  * O JSON aprovado não é alterado.
+ *
+ * Com [controles] (pacote híbrido), o leitor do pacote recalcula memória e resultado: a fórmula
+ * continua tendo de ser a aprovada e cada controle declarado fora de minimo..maximo recusa tudo.
  */
-fun estadoDeExploracao(aprovado: String, capturado: String): String? {
+fun estadoDeExploracao(aprovado: String, capturado: String, controles: JSONArray? = null): String? {
     val origem = runCatching { JSONObject(aprovado) }.getOrNull() ?: return null
     val captura = runCatching { JSONObject(capturado) }.getOrNull() ?: return null
     val formula = if (captura.has("formula")) captura.optString("formula") else origem.optString("formula")
     val calculo = if (captura.has("calculo")) captura.optString("calculo") else origem.optString("calculo")
-    if (!formulaAprovada(origem, formula, calculo)) return null
+    val memoriaDoPacote = controles != null && formula == origem.optString("formula")
+    if (!memoriaDoPacote && !formulaAprovada(origem, formula, calculo)) return null
     val saida = JSONObject(aprovado)
     for (chave in CHAVES_SLIDER) {
         if (!captura.has(chave)) continue
@@ -140,8 +145,23 @@ fun estadoDeExploracao(aprovado: String, capturado: String): String? {
         saida.put("formula", origem.optString("formula"))
         saida.put("calculo", origem.optString("calculo"))
     }
+    if (controles != null) {
+        for (i in 0 until controles.length()) {
+            val controle = controles.getJSONObject(i)
+            val id = controle.getString("id")
+            if (!captura.has(id)) continue
+            val valor = captura.optDouble(id)
+            if (valor.isNaN() || valor < controle.getDouble("minimo") || valor > controle.getDouble("maximo")) return null
+            saida.put(id, captura.get(id))
+        }
+        saida.put("calculo", calculo)
+        if (captura.has("resultado")) saida.put("resultado", captura.get("resultado"))
+    }
     return saida.toString()
 }
+
+/** Controles declarados pelo pacote; null nos registros sem HTML próprio. */
+fun Ficha.controlesDoPacote(): JSONArray? = visualEmbutido(dados)?.optJSONArray("controles")
 
 /** Volta ao JSON aprovado. */
 fun restaurarValores(aprovado: String): String = aprovado
@@ -157,6 +177,7 @@ fun avaliarSnapshotAoVivo(
     modoExportacao: ModoExportacao,
     capturado: String,
     aprovado: String,
+    controles: JSONArray? = null,
 ): TransicaoSnapshot {
     val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && aprovada
     if (!aoVivo) {
@@ -167,7 +188,7 @@ fun avaliarSnapshotAoVivo(
         )
     }
     val gravada = versaoGravada(aprovado)
-    val explorado = estadoDeExploracao(gravada, capturado)
+    val explorado = estadoDeExploracao(gravada, capturado, controles)
         ?: return TransicaoSnapshot(
             atualizarSessao = false,
             sessaoControles = null,
@@ -197,13 +218,14 @@ fun avaliarSnapshotAoVivo(
     )
 }
 
-private fun controlesIguais(atual: JSONObject, origem: JSONObject): Boolean {
-    if (CHAVES_SLIDER.any { atual.optDouble(it, 0.0) != origem.optDouble(it, 0.0) }) return false
+private fun controlesIguais(atual: JSONObject, origem: JSONObject, controles: JSONArray?): Boolean {
+    val declarados = (0 until (controles?.length() ?: 0)).map { controles!!.getJSONObject(it).getString("id") }
+    if ((CHAVES_SLIDER + declarados).any { atual.optDouble(it, 0.0) != origem.optDouble(it, 0.0) }) return false
     return atual.optInt("selecionado", 0) == origem.optInt("selecionado", 0)
 }
 
 /** Nome do cenário escolhido, ou se a tela ainda está nos valores aprovados. */
-fun cenarioAtual(estado: String, aprovado: String): String {
+fun cenarioAtual(estado: String, aprovado: String, controles: JSONArray? = null): String {
     val atual = runCatching { JSONObject(estado) }.getOrNull() ?: return "Cenário: valores aprovados"
     val lista = atual.optJSONArray("cenarios")
     if (lista != null && lista.length() > 0) {
@@ -212,7 +234,7 @@ fun cenarioAtual(estado: String, aprovado: String): String {
         return "Cenário: $nome"
     }
     val origem = runCatching { JSONObject(aprovado) }.getOrNull() ?: atual
-    return if (controlesIguais(atual, origem)) "Cenário: valores aprovados" else "Cenário: exploração"
+    return if (controlesIguais(atual, origem, controles)) "Cenário: valores aprovados" else "Cenário: exploração"
 }
 
 /** Gráfico, totais e memória saem do mesmo registro, no mesmo passo. */
@@ -253,5 +275,8 @@ fun scriptAplicarEstado(estadoJson: String): String {
         "var nome=t?t.textContent.split(':')[0]:'';var k=x.getAttribute('data-k')||mapa[nome];if(k&&d[k]!=null){x.value=d[k];viu=true;if(x.oninput)x.oninput();}});" +
         "var seletor=document.querySelector('#campos select');if(seletor&&d.selecionado!=null){seletor.value=String(d.selecionado);" +
         "if(seletor.onchange)seletor.onchange();else if(typeof atualizar==='function')atualizar(false);}" +
-        "else if(!viu&&typeof atualizar==='function')atualizar(false);}catch(e){}})()"
+        "else if(!viu&&typeof atualizar==='function')atualizar(false);" +
+        "document.querySelectorAll('[data-id]').forEach(function(x){var k=x.getAttribute('data-id');if(n[k]==null)return;d[k]=+n[k];" +
+        "var marca=x.type==='checkbox';if(marca)x.checked=+n[k]>=0.5;else x.value=n[k];" +
+        "x.dispatchEvent(new Event(marca||x.tagName==='SELECT'?'change':'input'));});}catch(e){}})()"
 }

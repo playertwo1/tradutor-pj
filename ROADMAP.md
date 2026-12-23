@@ -11,7 +11,9 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 1. **Compilação e exportação de backup recuperadas.** Vínculos de materiais, origem temporária e exportação de backup na tela integrados, com validação de origem, espaço e teto de 5 MB em UTF-8 antes de abrir o seletor de arquivo. Gradle gerou os APKs debug e release e aprovou as suítes unitárias nas duas variantes.
 2. **Acervo protegido após restauração.** Favoritos e coleções são recarregados na tela depois de importar o backup. Conferido no emulador com favoritos (dois explicadores fictícios continuaram favoritos após reiniciar); coleções na tela NOT_RUN. [M54](docs/reviews/M54.md) e a V0.8 seguem abertos.
 3. **Premissas conferidas.** O índice atrasado agora mantém o aviso de defasagem sem conexão ([M16](docs/reviews/M16.md)). Abrir o acervo com 500 fichas fictícias levou 43 ms de mediana no emulador: não há motivo para mudar a estratégia. As consultas ao SGS são em série e uma resposta lenta segura as demais (limite de leitura atual: 50 s por série); mudar isso fica como sugestão.
-4. **Retomar M03.** [M01](docs/reviews/M01.md) e [M02](docs/reviews/M02.md) têm evidências anteriores. O mapa de saídas de [M03](docs/reviews/M03.md) ainda exige revisão do autor. R7 mantém logins reais suspensos. Usar transporte falso, pacote QA e dados fictícios.
+4. **Retomar M03.** [M01](docs/reviews/M01.md) e [M02](docs/reviews/M02.md) têm evidências anteriores. O mapa de saídas de [M03](docs/reviews/M03.md) foi corrigido em 22/12/2026 e ainda exige revisão do autor. Os logins reais do ChatGPT e do Gemini foram liberados no release (R7); a execução autenticada está NOT_RUN. O pacote QA segue sem login, com dados fictícios.
+5. **M04 em emulador (22/12/2026).** Vazamento de rede por WebRTC/preconnect e rotação do rascunho corrigidos; 679 testes por variante e 8 instrumentados. Aparelho físico NOT_RUN ([M04](docs/reviews/M04.md)).
+6. **Testes de tela M09–M19 e M54 (22/12/2026).** Defeitos encontrados e corrigidos; decisão aberta sobre "Ajustar pedido" mudar números ([registro](docs/reviews/QA-smoke-2026-12-22.md)).
 
 ## Entregas e fichas
 

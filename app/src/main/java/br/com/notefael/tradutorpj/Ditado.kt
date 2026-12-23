@@ -247,9 +247,13 @@ fun normalizarDitado(texto: String): Normalizado = converter(texto).copy(origina
 
 // ---------- Extração ----------
 
-private const val NUM = """\d+(?:\.\d{3})*(?:,\d+)?"""
+// Ponto com 1 ou 2 casas é decimal ("2.1"); com 3 é milhar ("80.000").
+internal const val NUM = """(?:\d+\.\d{1,2}(?!\.?\d)|\d+(?:\.\d{3})*(?:,\d+)?)"""
 
-private fun numeroDe(s: String) = s.replace(".", "").replace(',', '.').toBigDecimal()
+private val pontoDecimal = Regex("""\d+\.\d{1,2}""")
+
+private fun numeroDe(s: String) =
+    (if (pontoDecimal.matches(s)) s else s.replace(".", "").replace(',', '.')).toBigDecimal()
 
 private fun rx(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
@@ -277,6 +281,33 @@ private fun cliente(t: String): String? {
     return nome?.trim()?.ifEmpty { null }
 }
 
+internal class ReservaELance(val trechos: List<IntRange>, val reserva: String?)
+
+private val percentualAntesDoNome =
+    rx("""(?<![\d.,])($NUM)\s*(?:%|por\s?cento)\s*(?:(?:de|do|como|para(?:\s+o)?)\s+)(?:fundo\s+de\s+)?(reserva|lance)(?![\p{L}])""")
+private val reservaDepoisDoNome = rx(
+    """(?<![\p{L}])reserva(?:\s+(?:de|é|e|em|seja|para)(?![\p{L}])){0,2}\s*:?\s*($NUM)(?!\d|[.,]\d|\s*mil)\s*(?:%|por\s?cento)?""",
+)
+private val lanceDepoisDoNome =
+    rx("""(?<![\p{L}])lance(?:\s+(?:livre|embutido))?(?:\s+(?:de|é|e)(?![\p{L}]))?\s*:?\s*$NUM\s*(?:%|por\s?cento)""")
+
+/** Percentual de reserva ou de lance, antes ou depois do nome. Nenhum deles é taxa. */
+internal fun reservaELance(t: String): ReservaELance {
+    val trechos = mutableListOf<IntRange>()
+    var reserva: String? = null
+    fun guardar(m: MatchResult, valor: String?) {
+        if (trechos.any { m.range.first <= it.last && it.first <= m.range.last }) return
+        trechos += m.range
+        if (reserva == null) reserva = valor
+    }
+    percentualAntesDoNome.findAll(t).forEach { m ->
+        guardar(m, m.groupValues[1].takeIf { m.groupValues[2].equals("reserva", ignoreCase = true) })
+    }
+    reservaDepoisDoNome.findAll(t).forEach { guardar(it, it.groupValues[1]) }
+    lanceDepoisDoNome.findAll(t).forEach { guardar(it, null) }
+    return ReservaELance(trechos, reserva)
+}
+
 fun interpretarDitado(falado: String): PedidoDitado {
     val n = normalizarDitado(falado)
     val t = n.texto
@@ -294,12 +325,9 @@ fun interpretarDitado(falado: String): PedidoDitado {
         CampoDitado.PRODUTO, "estudo de caso", "Qual é o produto deste estudo de caso?"
     )
 
-    var reserva: BigDecimal? = null
-    rx("""\breserva(?:\s+(?:de|é|em))?\s*:?\s*($NUM)\s*%?""").find(t)?.let {
-        reserva = numeroDe(it.groupValues[1])
-        usados += it.range
-    }
-    rx("""\blance(?:\s+(?:de|é))?\s*:?\s*$NUM\s*%""").findAll(t).forEach { usados += it.range }
+    val foraDaTaxa = reservaELance(t)
+    val reserva = foraDaTaxa.reserva?.let(::numeroDe)
+    usados += foraDaTaxa.trechos
 
     // Taxas: todo percentual, ou número logo após "taxa"/"juros".
     val taxas = mutableListOf<TaxaDitada>()

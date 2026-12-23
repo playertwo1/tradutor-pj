@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.*
 import org.json.*
 
 const val aviso="Simulação educativa com valores hipotéticos. Não é proposta nem oferta oficial; condições sujeitas a análise."
-const val promptVersao=7
+const val promptVersao=8
 const val modeloVersao=7
 val produtos=listOf("Consórcio","SAC × Price","Capital de giro","Antecipação")
 @Entity
@@ -61,6 +61,7 @@ class Biblioteca internal constructor(val contexto:Context,val db:Banco,val dao:
  fun aprovarCongelado(congelado:Congelamento){
   val f=congelado.ficha
   val temp=File(contexto.filesDir,nomeTemp(f.id))
+  val anterior=dao.todas().find{it.id==f.id}
   val resultado=executarAprovacao(f,congelado.html,
    escreverTemp={temp.writeText(it)},
    gravarRoom={dao.gravar(it)},
@@ -70,7 +71,7 @@ class Biblioteca internal constructor(val contexto:Context,val db:Banco,val dao:
     if(!temp.renameTo(destino))error("Não foi possível concluir o arquivo")
    },
    apagarTemp={if(temp.exists())temp.delete()},
-   reverterRoom={dao.gravar(f.copy(aprovada=false))})
+   reverterRoom={dao.gravar(anterior?:f.copy(aprovada=false))})
   if(resultado is ResultadoAprovacao.Falhou)error("Falha ao salvar (${resultado.etapa})")
  }
  /** Completa um aprovado cujo processo caiu antes do renomear, ou apaga temporário de rascunho. */

@@ -69,6 +69,23 @@ class AprovacaoTest {
         assertNotEquals("bytes-da-aprovacao", htmlParaLeitor(salva))
     }
 
+    @Test fun falhaAoPromoverDevolveOBancoAoQueEra() = noFundo { b ->
+        val rascunho = ficha()
+        b.dao.gravar(rascunho)
+        val antes = b.dao.todas()
+        val captura = JSONObject(rascunho.dadosDoLeitor()).put("valor", 2000).put("calculo", "2000 / 10").toString()
+        val congelado = congelar(rascunho, captura, 1_735_000_000_000)
+        // Diretório não vazio no lugar do HTML final: não apaga, então a promoção falha.
+        val destino = b.arquivo(rascunho).apply { mkdirs() }
+        File(destino, "ocupado").writeText("x")
+        try {
+            val erro = assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congelado) }
+            assertEquals("Falha ao salvar (arquivo-final)", erro.message)
+            assertEquals(antes, b.dao.todas())
+            assertFalse(File(contexto.filesDir, nomeTemp(rascunho.id)).exists())
+        } finally { destino.deleteRecursively() }
+    }
+
     @Test fun alteracaoSubstantivaCriaRascunhoENaoAlteraOAprovado() = noFundo { b ->
         val congelado = congelar(ficha(), ficha().dadosDoLeitor(), 1_735_000_000_000)
         b.aprovarCongelado(congelado)

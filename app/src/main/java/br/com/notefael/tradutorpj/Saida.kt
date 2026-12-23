@@ -24,7 +24,7 @@ private val CHAVES_CONTROLE = listOf("valor", "prazo", "taxa", "reserva", "lance
 internal fun validarExportacao(f: Ficha, capturado: String, modo: ModoExportacao): String? {
  require(f.aprovada) { "Aprove o explicador antes de enviar." }
  val base = f.dadosDoLeitor()
- val validado = requireNotNull(estadoDeExploracao(base, capturado)) {
+ val validado = requireNotNull(estadoDeExploracao(base, capturado, f.controlesDoPacote())) {
   "A exploração contém fórmula ou valores fora dos limites aprovados. Restaure os valores antes de enviar."
  }
  return when (modo) {

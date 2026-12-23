@@ -267,20 +267,25 @@ private fun marcosDe(texto: String): List<Marco> {
         val alvo = campoCitado(m.value)
         lista += Marco(m.range.first, m.range.last + 1, true) { it.marcar("naosei", alvo) }
     }
-    Regex("""r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)(\s*mil)?|(?<![\d.,])(\d+(?:,\d+)?)\s+mil\b""")
+    // "1.5" é decimal e sai como "1,5"; "80.000" é milhar e fica como foi escrito.
+    fun pt(n: String) = if (Regex("""\d+\.\d{1,2}""").matches(n)) n.replace('.', ',') else n
+    Regex("""r\$\s*($NUM)(\s*mil)?|(?<![\d.,])($NUM)\s+mil\b""")
         .findAll(texto).forEach { m ->
-            val numero = if (m.groupValues[1].isNotBlank()) m.groupValues[1] else m.groupValues[3]
+            val numero = pt(if (m.groupValues[1].isNotBlank()) m.groupValues[1] else m.groupValues[3])
             val mostrado = if (m.value.contains("mil")) "$numero mil" else numero
             lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("valor", mostrado) }
         }
-    Regex("""(?<![\d])(\d+)\s+mes(?:es)?\b""").findAll(texto).forEach { m ->
+    Regex("""(?<![\d.,])(\d+)\s+mes(?:es)?\b""").findAll(texto).forEach { m ->
         lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("prazo", m.groupValues[1]) }
     }
-    Regex("""(\d+(?:,\d+)?)\s*%""").findAll(texto).forEach { m ->
-        lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("taxa", m.groupValues[1] + "%") }
-    }
-    Regex("""taxa(?:\s+\p{L}+){0,3}\s+(\d+(?:,\d+)?)""").findAll(texto).forEach { m ->
-        lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("taxa", m.groupValues[1] + "%") }
+    val foraDaTaxa = reservaELance(texto).trechos
+    listOf(Regex("""(?<![\d.,])($NUM)\s*%"""), Regex("""taxa(?:\s+\p{L}+){0,3}\s+($NUM)""")).forEach { rx ->
+        rx.findAll(texto).forEach { m ->
+            val numero = m.groups[1]!!
+            if (foraDaTaxa.none { numero.range.first in it }) {
+                lista += Marco(m.range.first, m.range.last + 1, false) { it.campo("taxa", pt(numero.value) + "%") }
+            }
+        }
     }
     for (nome in produtos) {
         val chave = nome.busca().substringBefore(" ")

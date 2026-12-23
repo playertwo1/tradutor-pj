@@ -11,6 +11,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import org.json.JSONArray
@@ -27,6 +31,28 @@ fun webViewDocumentoCabe(html: String): Boolean =
 
 /** O leitor é offline e autocontido: nenhum pedido de navegação ou recurso é necessário. */
 fun webViewPermiteUrl(url: String): Boolean = false
+
+/** WebRTC (STUN/TURN) e WebTransport não passam pela CSP nem por blockNetworkLoads: somem de cada quadro antes do documento. */
+private const val SCRIPT_SEM_CANAIS_DE_REDE =
+    "for(const n of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport'])" +
+        "Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false});"
+
+/** Endereço que nunca sai do aparelho: quem responde por ele é o shouldInterceptRequest, com o documento da vez. */
+private const val URL_DOCUMENTO = "https://leitor.invalid/"
+
+/**
+ * `sandbox` sem allow-same-origin: cada quadro filho nasce com origem própria, e o documento não alcança o about:blank
+ * inicial dele, onde o script acima não roda. Só vale como cabeçalho, não em meta. O resto repete a CSP dos documentos.
+ */
+private val CABECALHOS_DOCUMENTO = mapOf(
+    "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+        "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; worker-src 'none'",
+)
+
+/** Proxy em porta privilegiada sem ouvinte: preconnect, dns-prefetch e TCP morrem no aparelho, inclusive para loopback. */
+private val proxyMorto by lazy {
+    ProxyConfig.Builder().addProxyRule("127.0.0.1:1").removeImplicitRules().build()
+}
 
 /** Após falha do leitor, só um rascunho recebe o último snapshot validado. Um aprovado mantém exatamente os dados que já tinha. */
 fun webViewDadosAposFalha(aprovada: Boolean, dadosDaFicha: String, ultimoEstavel: String): String =
@@ -61,6 +87,9 @@ class WebViewIsolada(context: Context) : WebView(context) {
     private var estadoPedido: String? = null
     var aplicacaoEmCurso = false
         private set
+    /** Sem os dois recursos da WebView não há como barrar a rede: o documento não é aberto. */
+    private var redeBarrada = false
+    @Volatile private var documento = ""
     private val callbacksSnapshot = mutableListOf<(String?) -> Unit>()
     private var observador: ((String) -> Unit)? = null
     private var emFalha: ((String) -> Unit)? = null
@@ -102,6 +131,11 @@ class WebViewIsolada(context: Context) : WebView(context) {
         isVerticalScrollBarEnabled = true
         isHorizontalScrollBarEnabled = false
         setRendererPriorityPolicy(RENDERER_PRIORITY_BOUND, true)
+        redeBarrada = runCatching {
+            check(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+            check(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(this, SCRIPT_SEM_CANAIS_DE_REDE, setOf("*"))
+        }.isSuccess
         webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message) = false
@@ -113,10 +147,14 @@ class WebViewIsolada(context: Context) : WebView(context) {
                 !webViewPermiteUrl(request.url.toString())
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                if (request.isForMainFrame && request.url.toString() == URL_DOCUMENTO) {
+                    WebResourceResponse("text/html", "UTF-8", 200, "OK", CABECALHOS_DOCUMENTO, documento.byteInputStream())
+                } else {
+                    WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                if (carregada || (url != "about:blank" && !url.startsWith("data:text/html", ignoreCase = true))) falhar("Navegação externa bloqueada.")
+                if (carregada || (url != "about:blank" && url != URL_DOCUMENTO)) falhar("Navegação externa bloqueada.")
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -149,8 +187,16 @@ class WebViewIsolada(context: Context) : WebView(context) {
             falhar("O explicador excede o limite local de 512 KiB.")
             return
         }
+        if (!redeBarrada) {
+            falhar("Atualize o Android System WebView para abrir o explicador.")
+            return
+        }
+        documento = html
         handler.postDelayed(limiteCarga, WEBVIEW_LOAD_TIMEOUT_MS)
-        loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        // O proxy vale para todas as WebViews do processo; o documento só carrega depois de ele estar ativo.
+        ProxyController.getInstance().setProxyOverride(proxyMorto, { handler.post(it) }) {
+            if (!falhaEntregue) loadUrl(URL_DOCUMENTO)
+        }
     }
 
     /** Reaplica valores explorados sem recarregar o documento aprovado. */
@@ -181,7 +227,8 @@ class WebViewIsolada(context: Context) : WebView(context) {
 
     /** Leitura sem ponte JS nativa; cada pedido tem watchdog independente. */
     fun capturar(callback: (String?) -> Unit) {
-        if (falhaEntregue) {
+        // A carga é assíncrona: um script avaliado antes dela se perde na navegação e o relógio derrubaria o leitor.
+        if (falhaEntregue || !carregada) {
             callback(null)
             return
         }

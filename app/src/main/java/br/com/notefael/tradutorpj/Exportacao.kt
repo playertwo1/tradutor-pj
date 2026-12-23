@@ -89,7 +89,7 @@ fun rotuloExploracao(versao: Int): String = "Cenário: exploração (base aprova
 private fun exploracaoValidada(f: Ficha, exploracao: String?): String? {
     if (exploracao == null) return null
     val base = f.dadosDoLeitor()
-    val validado = requireNotNull(estadoDeExploracao(base, exploracao)) {
+    val validado = requireNotNull(estadoDeExploracao(base, exploracao, f.controlesDoPacote())) {
         "A exploração contém fórmula ou valores fora dos limites aprovados. Restaure os valores antes de enviar."
     }
     return if (webViewJsonEquivalente(validado, base)) null else validado

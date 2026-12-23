@@ -128,7 +128,7 @@ fun cenariosDePreparacao(aprovada: Ficha, explorados: List<Explorado> = emptyLis
         require(TEXTOS_APROVADOS.none { capturado.has(it) && capturado.optString(it) != registro.optString(it) }) {
             "Novo conteúdo exige revisão."
         }
-        val estado = estadoDeExploracao(registro.toString(), capturado.toString())
+        val estado = estadoDeExploracao(registro.toString(), capturado.toString(), aprovada.controlesDoPacote())
         requireNotNull(estado) { "Novo conteúdo exige revisão." }
         saida += cenario("e${i + 1}", explorado.nome, JSONObject(estado), false)
     }

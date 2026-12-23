@@ -53,13 +53,36 @@ sealed class Ajuste(val pedido: String) {
     /** "Adicione um cenário": acrescenta ao fim; valores, premissas e cenários anteriores permanecem. */
     class NovoCenario(pedido: String, val cenario: Cenario) : Ajuste(pedido)
 
-    /** Nomes dos campos que o ajuste não pode alterar, para o pedido à IA e para a conferência. */
-    fun camposConstantes(origem: Conteudo): Set<String> = origem.valores.keys.map { "valor:$it" }.toSet() + "premissas" + "cenarios"
+    /** "Mude o prazo para 24 meses": só os campos de [novos] mudam; conta, texto e cenários são refeitos com eles. */
+    class MudarNumeros(pedido: String, val novos: Map<String, Double>) : Ajuste(pedido) {
+        init {
+            require(novos.isNotEmpty() && novos.values.all { it.isFinite() }) { "Sem número novo" }
+        }
+    }
 
-    /** Conteúdo esperado, exceto o texto, depois do ajuste. */
-    internal fun cenariosEsperados(origem: Conteudo): List<Cenario> = when (this) {
-        is SoLinguagem -> origem.cenarios
-        is NovoCenario -> origem.cenarios + cenario
+    /** Nomes dos campos que o ajuste não pode alterar, para o pedido à IA e para a conferência. */
+    fun camposConstantes(origem: Conteudo): Set<String> = when (this) {
+        is MudarNumeros -> (origem.valores.keys - novos.keys).map { "valor:$it" }.toSet()
+        else -> origem.valores.keys.map { "valor:$it" }.toSet() + "premissas" + "cenarios"
+    }
+
+    internal fun valoresEsperados(origem: Conteudo): Map<String, Double> =
+        if (this is MudarNumeros) origem.valores + novos else origem.valores
+
+    /**
+     * Num ajuste de números, a quantidade de cenários se mantém e número não pedido não muda. Quem repetia o número
+     * da base recebe o novo; o cenário que já variava aquele campo continua alternativo e pode ser refeito.
+     */
+    internal fun cenariosConferem(origem: Conteudo, proposta: List<Cenario>): Boolean = when (this) {
+        is SoLinguagem -> proposta == origem.cenarios
+        is NovoCenario -> proposta == origem.cenarios + cenario
+        is MudarNumeros -> proposta.size == origem.cenarios.size && origem.cenarios.zip(proposta).all { (antes, depois) ->
+            antes.valores.keys == depois.valores.keys && antes.valores.all { (campo, v) ->
+                val novo = novos[campo]
+                if (novo == null) depois.valores[campo] == v
+                else v != origem.valores[campo] || depois.valores[campo] == novo
+            }
+        }
     }
 }
 
@@ -115,14 +138,17 @@ class Historico(
     }
 
     /**
-     * Registra a proposta do gerador como nova revisão, se respeitar os campos constantes do ajuste.
+     * Registra a proposta do gerador como nova revisão, se respeitar o que o ajuste pede e o que deve permanecer.
      * Falha sem gravar nada quando a proposta altera o que devia permanecer.
      */
     fun ajustar(origem: Revisao, ajuste: Ajuste, proposta: Conteudo): Revisao {
         require(reabrir(origem.id) == origem) { "Origem não corresponde à revisão guardada" }
-        require(proposta.valores == origem.conteudo.valores) { "O ajuste alterou valores que deviam permanecer" }
-        require(proposta.premissas == origem.conteudo.premissas) { "O ajuste alterou premissas que deviam permanecer" }
-        require(proposta.cenarios == ajuste.cenariosEsperados(origem.conteudo)) { "O ajuste alterou cenários além do pedido" }
+        require(proposta.valores == ajuste.valoresEsperados(origem.conteudo)) { "O ajuste alterou valores além do pedido" }
+        // Num ajuste de números, as premissas são o resumo dos cenários e mudam com eles.
+        require(ajuste is Ajuste.MudarNumeros && origem.conteudo.cenarios.isNotEmpty() || proposta.premissas == origem.conteudo.premissas) {
+            "O ajuste alterou premissas que deviam permanecer"
+        }
+        require(ajuste.cenariosConferem(origem.conteudo, proposta.cenarios)) { "O ajuste alterou cenários além do pedido" }
         val numero = revisoes().maxOf { it.numero } + 1
         return Revisao(novoId(), atendimentoId, numero, origem.id, proposta).also { repositorio.gravar(it) }
     }
@@ -162,16 +188,36 @@ class Historico(
                 "Orientação do ajuste: melhore apenas a clareza, a empatia e a didática do texto para o cliente PJ, traduzindo jargões sem perder precisão, mantendo todos os números, premissas e cenários exatamente iguais e sem inventar dados, tributos ou regras."
             is Ajuste.NovoCenario ->
                 "Orientação do ajuste: acrescente somente o novo cenário solicitado ao fim da lista, com premissas explícitas, fórmula e cálculo passo a passo coerentes, preservando intactos todos os valores base, premissas e cenários existentes."
+            is Ajuste.MudarNumeros ->
+                "Orientação do ajuste: mude somente ${ajuste.novos.keys.sorted().joinToString(", ")}. Use os valores das linhas \"campo = valor\" e refaça resultado, fórmula, memória de cálculo, explicação, risco e cenários com eles, sem repetir o número antigo como atual. Nenhum outro número muda."
         }
+        val refazer = ajuste is Ajuste.MudarNumeros && c.cenarios.isNotEmpty()
         return buildString {
             appendLine("Pedido de ajuste: ${ajuste.pedido}")
             appendLine(orientacao)
             appendLine("Revisão de origem: ${origem.numero}")
             appendLine("Texto atual: ${c.texto}")
-            appendLine("Premissas: ${c.premissas.joinToString("; ")}")
+            if (!refazer) appendLine("Premissas: ${c.premissas.joinToString("; ")}")
+            if (ajuste is Ajuste.MudarNumeros) appendLine(
+                "Valores novos pedidos: " + ajuste.novos.keys.sorted().joinToString("; ") { "$it (antes ${c.valores[it] ?: "—"})" },
+            )
             appendLine("Não altere: ${ajuste.camposConstantes(c).sorted().joinToString(", ")}")
-            for ((k, v) in c.valores.toSortedMap()) appendLine("$k = $v")
+            for ((k, v) in ajuste.valoresEsperados(c).toSortedMap()) appendLine("$k = $v")
             append("Cenários existentes: ${c.cenarios.joinToString { it.nome }}")
+            if (refazer) {
+                val novos = (ajuste as Ajuste.MudarNumeros).novos
+                append("\nCenários a refazer, na mesma ordem e quantidade:")
+                for (cenario in c.cenarios) {
+                    val campos = cenario.valores.toSortedMap().entries.joinToString(", ") { (k, v) ->
+                        when {
+                            k !in novos -> "$k $v"
+                            v == c.valores[k] -> "$k ${novos[k]}"
+                            else -> "$k alternativo ao novo (antes $v)"
+                        }
+                    }
+                    append("\n- ${cenario.nome}: $campos")
+                }
+            }
             if (ajuste is Ajuste.NovoCenario) {
                 append("\nCenário a acrescentar: ${ajuste.cenario.nome}")
                 if (ajuste.cenario.valores.isNotEmpty()) {

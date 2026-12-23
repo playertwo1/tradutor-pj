@@ -20,7 +20,12 @@ class InicioTest {
         assertEquals(TELA_BOAS_VINDAS, destinoInicial(Estado.Ausente, acervoVazio = true))
         assertEquals(TELA_INICIO, destinoInicial(Estado.Ausente, acervoVazio = false))
         assertEquals(TELA_INICIO, destinoInicial(Estado.Recusada, acervoVazio = false))
-        assertFalse(loginRealLiberado())
+    }
+
+    @Test
+    fun loginRealSoNoPacoteDeUsoReal() {
+        assertTrue(loginRealLiberado("br.com.notefael.tradutorpj"))
+        assertFalse(loginRealLiberado("br.com.notefael.tradutorpj.qa"))
     }
 
     @Test

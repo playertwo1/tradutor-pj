@@ -234,12 +234,24 @@ internal fun conteudoDe(o: JSONObject): Conteudo {
     )
 }
 
-/** Exigência do ajuste de linguagem: valores e cenários iguais aos da revisão de origem. */
-internal fun conferirConstantes(origem: Conteudo): (JSONObject) -> Diagnostico? = { o ->
+/**
+ * Exigência do ajuste: só os números pedidos mudam, e exatamente para o que foi pedido. Sem [ajuste] ou num ajuste
+ * de linguagem, valores e cenários ficam iguais aos da revisão de origem.
+ */
+internal fun conferirConstantes(origem: Conteudo, ajuste: Ajuste? = null): (JSONObject) -> Diagnostico? = { o ->
     val novo = conteudoDe(o)
+    val numeros = ajuste as? Ajuste.MudarNumeros
+    val pedidos = numeros?.novos.orEmpty()
+    val esperados = origem.valores + pedidos
+    val errado = (esperados.keys + novo.valores.keys).firstOrNull { novo.valores[it] != esperados[it] }
     when {
-        novo.valores != origem.valores -> Diagnostico(Categoria.CALCULO, "valor", "Valores, prazos e taxas iguais aos da revisão de origem")
-        novo.cenarios != origem.cenarios -> Diagnostico(Categoria.CALCULO, "cenarios", "Cenários iguais aos da revisão de origem")
+        errado != null && errado in pedidos ->
+            Diagnostico(Categoria.CALCULO, errado, "Igual à linha '$errado = ' do pedido de ajuste")
+        errado != null -> Diagnostico(Categoria.CALCULO, "valor", "Valores, prazos e taxas iguais aos da revisão de origem")
+        numeros != null && !numeros.cenariosConferem(origem, novo.cenarios) ->
+            Diagnostico(Categoria.CALCULO, "cenarios", "Mesma quantidade, com os valores novos e sem mudar número não pedido")
+        numeros == null && novo.cenarios != origem.cenarios ->
+            Diagnostico(Categoria.CALCULO, "cenarios", "Cenários iguais aos da revisão de origem")
         else -> null
     }
 }
@@ -274,6 +286,11 @@ internal fun Revisao.paraJson(): String = JSONObject()
 private val PRODUTOS_CONFERIDOS = setOf("Consórcio", "SAC × Price", "Capital de giro", "Antecipação")
 
 /** Laudo da tela de revisão. JSON ilegível vira inconsistência e não inventa número aprovável. */
+const val AVISO_SEM_CONFERENCIA = "Conta não conferida pelo app. Confira os cálculos antes de aprovar."
+
+/** Fora dos produtos conferidos não há laudo: a tela precisa dizer isso, em vez de ficar em silêncio. */
+fun avisoSemConferencia(produto: String): String? = if (produto in PRODUTOS_CONFERIDOS) null else AVISO_SEM_CONFERENCIA
+
 fun laudoParaRevisao(produto: String, dados: String): LaudoConferencia? {
     if (produto !in PRODUTOS_CONFERIDOS) return null
     val o = runCatching { JSONObject(dados) }.getOrNull()

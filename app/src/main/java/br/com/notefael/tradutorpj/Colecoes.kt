@@ -303,3 +303,7 @@ fun sugestoesGerais(
         SugestaoGeral(f.grupo, "${f.produto} · ${f.cliente}")
     }.sortedBy { it.rotulo }
 }
+
+/** Coleções com botão de incluir ou tirar no cartão da Biblioteca. */
+internal fun colecoesDaCarta(estado: EstadoColecoes, filtro: String, grupo: String): List<Colecao> =
+    estado.colecoes.filter { it.nome == filtro }.ifEmpty { estado.colecoes }

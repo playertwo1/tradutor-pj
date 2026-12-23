@@ -39,4 +39,4 @@ Contrato curto para qualquer agente (Claude, Codex, Gemini). O que não serve à
 - Explicador salvo é HTML autocontido (CSS, JS e fontes embutidos) e abre offline (D15).
 - Sem marca, logo ou cores de banco. Dados de exemplo e de teste sempre fictícios.
 - Prompt de geração e modelo HTML base são versionados; mudou o texto, suba a versão e grave-a em cada explicador.
-- Priorize a geração inédita com dois provedores na V0.2 e o ciclo até o cliente na V0.3. R7 mantém logins reais suspensos até liberação do autor. Não confundir acesso ao provedor com autorização para auditoria por segunda IA (H2).
+- Priorize a geração inédita com dois provedores na V0.2 e o ciclo até o cliente na V0.3. O autor liberou os logins reais em 22/12/2026 (R7), só no release; o pacote `.qa` segue sem login. Não confundir acesso ao provedor com autorização para auditoria por segunda IA (H2).

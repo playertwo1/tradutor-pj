@@ -35,8 +35,8 @@ private val TELAS_SO_APROVADO = setOf("Apresentar", "Compartilhar com o cliente"
 /** Preferência dos próximos pedidos. O modo da conversa aberta é outro valor. */
 fun modoPersistido(valor: String?) = preferenciaGravada(valor)
 
-/** R7: login real segue suspenso até o autor liberar. */
-fun loginRealLiberado() = false
+/** R7: o autor liberou ChatGPT e Gemini em 22/12/2026. O pacote de teste (.qa) segue sem login real. */
+fun loginRealLiberado(pacote: String) = !pacote.endsWith(".qa")
 
 /**
  * Primeira abertura sem sessão cai nas boas-vindas.

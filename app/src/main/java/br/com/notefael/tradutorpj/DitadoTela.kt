@@ -206,9 +206,9 @@ private fun taxaPt(t: TaxaDitada): String = decimalPt(t.percentual) + "%" + when
 /** Leitura da conferência. Abertura e edição do pedido usam esta mesma regra. */
 fun leituraDaConferencia(manual: String, pedido: String): PainelDitado {
     val lidos = camposDe(pedido)
-    val reservaTexto = Regex("""reserva\D{0,15}([\d.,]+)""").find(pedido.busca())?.groupValues?.get(1)
+    // A reserva vem do ditado: a mesma regra que a separa da taxa.
     return completarComDitado(
-        manual, lidos.valor.orEmpty(), lidos.prazo.orEmpty(), lidos.taxa.orEmpty(), reservaTexto.orEmpty(), pedido,
+        manual, lidos.valor.orEmpty(), lidos.prazo.orEmpty(), lidos.taxa.orEmpty(), "", pedido,
     )
 }
 
