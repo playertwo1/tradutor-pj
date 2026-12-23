@@ -4,7 +4,6 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -240,10 +239,10 @@ class RepositorioMateriais(private val raiz: File) {
     private fun arquivoBase() = File(raiz, "base.json")
     private fun arquivoRascunho() = File(raiz, "rascunho.json")
     private fun arquivoVinculos() = File(raiz, "vinculos.json")
-    private fun arquivoAtendimento(atendimentoId: String) = File(raiz, "atendimentos/" + sha256(atendimentoId) + ".json")
+    private fun arquivoAtendimento(atendimentoId: String) = File(raiz, "atendimentos/" + sha256Hex(atendimentoId) + ".json")
 
     /** Mesma pasta que [AnexosAtendimento] usa: o id do atendimento nunca vira caminho. */
-    private fun pastaDeAnexos(atendimentoId: String) = "anexos/" + sha256(atendimentoId)
+    private fun pastaDeAnexos(atendimentoId: String) = "anexos/" + sha256Hex(atendimentoId)
 
     private fun paraJsonDoAtendimento(d: DadosAtendimento): String {
         val anexos = JSONArray()
@@ -388,8 +387,6 @@ class RepositorioMateriais(private val raiz: File) {
     private fun objetos(a: JSONArray): List<JSONObject> = (0 until a.length()).map { a.getJSONObject(it) }
 
     private fun textoOpcional(o: JSONObject, chave: String): String? = if (o.isNull(chave)) null else o.getString(chave)
-
-    private fun sha256(texto: String): String = MessageDigest.getInstance("SHA-256").digest(texto.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** Grava num arquivo temporário do próprio app e troca pelo destino. O destino anterior só some se a troca der certo. */
     private fun gravarSeguro(destino: File, conteudo: String) {
