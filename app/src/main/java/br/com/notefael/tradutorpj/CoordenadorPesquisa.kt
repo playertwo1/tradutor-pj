@@ -375,7 +375,8 @@ fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
         }
     }
     val calculado = if (registro.has("resultado")) {
-        val formula = registro.optString("formula")
+        val escrita = registro.optString("formula")
+        val formula = if (escrita.isBlank()) escrita else formulaDoApp(ficha.produto, registro) ?: escrita
         listOf(
             NumeroOrigem(
                 "resultado",
@@ -405,6 +406,24 @@ fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
         else -> emptyList()
     }
     return informados + calculado + derivados(ficha.produto, registro) + origensDosCenarios(registro) + oficiais + semValor
+}
+
+/** A conta que o leitor faz nos produtos base, quando ela dá o resultado gravado. Vale mais que a fórmula escrita pela IA. */
+private fun formulaDoApp(produto: String, registro: JSONObject): String? {
+    if (produto !in produtos) return null
+    val esperado = resultadoEsperado(
+        produto,
+        registro.optDouble("valor"),
+        registro.optInt("prazo"),
+        registro.optDouble("taxa"),
+        registro.optDouble("reserva", 0.0)
+    ) ?: return null
+    if (!(Math.abs(esperado - registro.optDouble("resultado")) <= 0.01)) return null
+    return when (produto) {
+        "Consórcio" -> "Crédito × (1 + administração + reserva) ÷ prazo"
+        "Antecipação" -> "Valor × (1 − taxa mensal × meses)"
+        else -> "Price = valor × i ÷ (1 − (1+i)⁻ⁿ)"
+    }
 }
 
 /** Números que o leitor dos quatro produtos base mostra além do resultado, cada um com a conta e as entradas. */

@@ -155,4 +155,31 @@ class OrigemExportadaTest {
         assertFalse(htmlDoCliente(f).contains("Hipótese alterada (simulação)"))
         semRecursoExterno(html)
     }
+
+    /** Visto no emulador em 23/12/2026: a marca do pedido se perdia no arquivo do cliente. */
+    @Test fun numeroForaDoPedidoSaiNaoConfirmadoNoArquivo() {
+        val f = consorcio().let { it.copy(dados = marcarInformados(it.dados, setOf("valor", "prazo", "taxa"))) }
+        val html = htmlDoCliente(f)
+        assertTrue(linha(html, "Prazo:").contains("Informada pelo gerente. Entrada do pedido"))
+        assertTrue(linha(html, "Lance:").contains("Não confirmada. Premissa do explicador"))
+        assertFalse(html.contains("informados"))
+        val pdf = blocosDoPdf(f).single { it.rotulo == TITULO_ORIGENS }.valor
+        assertTrue(pdf.contains("Lance: 20% · Não confirmada. Premissa do explicador"))
+    }
+
+    @Test fun produtoBaseMostraAContaDoAppESemCamposDeConsorcio() {
+        val f = consorcio().let { base ->
+            base.copy(
+                produto = "Capital de giro",
+                dados = JSONObject(base.dados).put("valor", 100000).put("prazo", 24).put("taxa", 2)
+                    .put("resultado", 5287.11).put("formula", "v*(1+i+r)/n").toString()
+            )
+        }
+        val html = htmlDoCliente(f)
+        assertTrue(linha(html, "Resultado:").contains("Fórmula: Price = valor"))
+        assertFalse(secao(html).contains("Lance:") || secao(html).contains("Fundo de reserva:"))
+        // Resultado que a conta do app não confirma fica com a fórmula registrada.
+        val outro = f.copy(dados = JSONObject(f.dados).put("resultado", 1.0).toString())
+        assertEquals("Fórmula: v*(1+i+r)/n", origensDoExplicador(outro).single { it.campo == "resultado" }.detalhe)
+    }
 }

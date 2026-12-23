@@ -172,7 +172,8 @@ private fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
     val exportados = origensDoExplicador(pronta).filterNot { it.campo.startsWith("cenário ") } +
         originais.values.filter { it.campo.startsWith("cenário ") }
     return exportados
-        .filterNot { aprovada.produto != "Consórcio" && (it.campo == "reserva" || it.campo == "lance") && mesmoNumero(it.valor, "0") }
+        // Fora do consórcio, os produtos base não usam nem mostram reserva e lance.
+        .filterNot { aprovada.produto != "Consórcio" && (it.campo == "reserva" || it.campo == "lance") && (aprovada.produto in produtos || mesmoNumero(it.valor, "0")) }
         .map { item ->
             val nome = NOMES_DE_CAMPO[item.campo] ?: item.campo.replaceFirstChar { it.uppercase() }
             val valor = valorLegivel(item.campo, item.valor, aprovada.produto)
@@ -181,7 +182,9 @@ private fun linhasDeOrigem(aprovada: Ficha, pronta: Ficha): List<String> {
                 val conta = if (item.origem == OrigemNumero.CALCULADA) " Recalculado na simulação. ${item.detalhe}" else ""
                 "$nome: $valor · Hipótese alterada (simulação). No aprovado: ${valorLegivel(antes.campo, antes.valor, aprovada.produto)}.$conta"
             } else {
-                "$nome: $valor · ${item.origem.rotulo}. ${item.detalhe}"
+                // O arquivo do cliente não leva a marca do que veio do pedido: ela está só no aprovado.
+                val origem = if (item.origem == OrigemNumero.INFORMADA && antes != null) antes else item
+                "$nome: $valor · ${origem.origem.rotulo}. ${origem.detalhe}"
             }
         }
 }
