@@ -105,10 +105,9 @@ private fun capituloJson(c: CapituloLido): JSONObject = JSONObject()
 /** O rótulo é o prazo atual do cenário; um cenário editado depois de criado leva "(editado)". */
 private fun cenarioJson(c: CenarioSimulado): JSONObject {
     val prazo = c.estado.leitura.valores.getValue("prazo")
-    val editado = c.id != "prazo-${prazo.valor?.toPlainString()}"
     return JSONObject()
         .put("id", c.id)
-        .put("rotulo", if (editado) "${prazo.texto} (editado)" else prazo.texto)
+        .put("rotulo", if (c.editado) "${prazo.texto} (editado)" else prazo.texto)
         .put("valores", JSONArray(c.estado.leitura.valores.values.map(::valorJson)))
 }
 

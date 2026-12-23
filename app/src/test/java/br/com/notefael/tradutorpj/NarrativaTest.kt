@@ -51,6 +51,11 @@ class NarrativaTest {
         assertTrue(c.condensado.any { it.contains("texto corrido") })
         assertTrue(c.condensado.any { it.contains("Juros totais") })
         assertTrue(c.condensado.any { it.contains("gráfico") })
+        // O destaque continua na seção: não pode constar como retirado.
+        for (s in c.derivada.secoes) {
+            assertTrue(c.condensado.none { it.startsWith("${s.titulo}: ") && "da seção" in it && s.destaque.rotulo in it })
+        }
+        assertTrue(c.condensado.filter { "da seção" in it }.all { ("saíram" in it) == ("," in it) })
         val slides = converterNarrativa(aprovada, FormatoNarrativa.SLIDES)
         assertEquals(3, slides.condensado.size)
         // Voltar ao relatório recupera o conteúdo sem reler o estado.

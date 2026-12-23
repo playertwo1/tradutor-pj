@@ -8,6 +8,7 @@ import java.math.BigDecimal
  */
 
 const val MAXIMO_CENARIOS = 4
+private const val SUFIXO_EDITADO = " (editado)"
 
 /** O que a tela precisa para slider e campo numérico. */
 data class CampoNumerico(
@@ -24,7 +25,7 @@ data class CampoNumerico(
     val alterado: Boolean
 )
 
-data class CenarioSimulado(val id: String, val rotulo: String, val estado: EstadoCapitulos)
+data class CenarioSimulado(val id: String, val rotulo: String, val estado: EstadoCapitulos, val editado: Boolean = false)
 
 data class LinhaComparacao(val id: String, val rotulo: String, val unidade: UnidadeCapitulo, val porCenario: Map<String, ValorCapitulo>) {
     /** Algum cenário sem valor: a linha não sustenta comparação. */
@@ -116,7 +117,14 @@ data class Comparador(val cenarios: List<CenarioSimulado>) {
         is Edicao.Negada -> EdicaoComparador.Negada(e.motivo)
     }
 
-    private fun trocar(idCenario: String, estado: EstadoCapitulos) = Comparador(cenarios.map { if (it.id == idCenario) it.copy(estado = estado) else it })
+    private fun trocar(idCenario: String, estado: EstadoCapitulos) = Comparador(cenarios.map { if (it.id == idCenario) editado(it, estado) else it })
+
+    /** O rótulo leva "(editado)" em todas as vistas; o de [variando] acompanha o valor novo. */
+    private fun editado(c: CenarioSimulado, estado: EstadoCapitulos): CenarioSimulado {
+        val variado = modelo.controles.firstOrNull { c.id.startsWith("${it.id}-") }
+        val base = variado?.let { estado.leitura.valores.getValue(it.id) }?.let { "${it.rotulo} ${it.texto}" } ?: c.rotulo.removeSuffix(SUFIXO_EDITADO)
+        return c.copy(rotulo = base + SUFIXO_EDITADO, estado = estado, editado = true)
+    }
 
     companion object {
         /** Cria um cenário por valor de [idControle], mantendo as demais entradas de [base]. */

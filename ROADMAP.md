@@ -23,6 +23,7 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 13. **Queda ao rolar Compartilhar (23/12/2026).** Rolar a tela até o fim fechava o app. Corrigido e conferido no emulador; falta o celular ([M44](docs/reviews/M44.md)).
 14. **Arquivos e regras (23/12/2026).** Origem dos números também no PowerPoint, Excel, cards e vídeo, central ligada ao aprovado e regras pessoais no pedido à IA ([M26](docs/reviews/M26.md), [M49](docs/reviews/M49.md), [M51](docs/reviews/M51.md)). Aceites abertos.
 15. **Capítulos no explicador aprovado (23/12/2026).** O leitor em capítulos existia sem nenhuma tela que o abrisse. Agora Apresentar tem "Ver em capítulos" nos quatro produtos, com quatro formatos, comparação de prazos e o mesmo cenário da apresentação ([M37](docs/reviews/M37.md), [M38](docs/reviews/M38.md), [M39](docs/reviews/M39.md)). Aceites abertos; linha do tempo depende de decisão ([M40](docs/reviews/M40.md)).
+16. **Memória, reuso e capítulos (23/12/2026).** Memória editável uma a uma, outro formato pedido por escrito, um só prazo da comparação alterado e cópia sem dados do atendimento anterior em nenhuma saída. Corrigidos: trecho de conversa temporária que ficava gravado e número ilustrativo da cópia mostrado como conferido pelo gerente ([M35](docs/reviews/M35.md), [M38](docs/reviews/M38.md), [M39](docs/reviews/M39.md), [M52](docs/reviews/M52.md), [M53](docs/reviews/M53.md)). Aceites abertos.
 
 ## Entregas e fichas
 

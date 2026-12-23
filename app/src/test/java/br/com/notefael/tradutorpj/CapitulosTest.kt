@@ -81,7 +81,8 @@ class CapitulosTest {
     fun valorForaDoLimiteOuInvalidoERecusadoComMotivo() {
         val e = modelo.inicial()
         val fora = e.definirTexto("prazo", "121") as Edicao.Negada
-        assertTrue(fora.motivo.contains("fora do limite de 12 meses a 120 meses"))
+        assertTrue(fora.motivo.contains("121 meses está fora do limite de 12 meses a 120 meses"))
+        assertTrue((e.definirTexto("investimento", "900000000") as Edicao.Negada).motivo.contains("R$ 900.000.000,00 está fora"))
         assertTrue((e.definirTexto("prazo", "36,5") as Edicao.Negada).motivo.contains("casas decimais"))
         assertTrue(e.definirTexto("taxa", "abc") is Edicao.Negada)
         assertTrue(e.definirTexto("inexistente", "1") is Edicao.Negada)

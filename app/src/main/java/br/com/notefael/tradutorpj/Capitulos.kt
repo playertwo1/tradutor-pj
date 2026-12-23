@@ -84,7 +84,8 @@ data class ControleCapitulo(
         else -> null
     }
 
-    private fun formatarBruto(valor: BigDecimal) = "${valor.toPlainString().replace('.', ',')} ${unidade.simbolo}"
+    /** Sem arredondar: a recusa mostra o que foi digitado. */
+    private fun formatarBruto(valor: BigDecimal) = unidade.formatar(valor, maxOf(casas, valor.stripTrailingZeros().scale()))
 
     internal fun normalizar(valor: BigDecimal): BigDecimal = valor.setScale(casas)
 }

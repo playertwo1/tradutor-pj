@@ -364,7 +364,7 @@ private val CAMPOS_INFORMADOS = listOf("valor", "prazo", "taxa", "reserva", "lan
 
 /** Origem dos números gravados no explicador. Lê o registro guardado; não consulta a rede. Aviso sem valor não vira número. */
 fun origensDoExplicador(ficha: Ficha): List<NumeroOrigem> {
-    val registro = runCatching { registroPlano(ficha.dados) }.getOrNull() ?: return emptyList()
+    val registro = runCatching { registroComMarca(ficha.dados) }.getOrNull() ?: return emptyList()
     val marcados = informadosDoRegistro(registro)
     val informados = CAMPOS_INFORMADOS.filter { registro.has(it) }.map {
         val valor = registro.get(it).toString()

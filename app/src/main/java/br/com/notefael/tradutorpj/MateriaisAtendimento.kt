@@ -314,8 +314,16 @@ fun motivoRecusaDoTrecho(texto: String): String? = when (impedimentoDaRegra(text
     null -> null
     Impedimento.VAZIA -> "sem texto útil."
     Impedimento.LONGA -> "trecho longo demais; escolha um de até $LIMITE_REGRA caracteres."
-    Impedimento.PROTECAO -> "pede para mudar revisão, aprovação, aviso, fonte ou memória de cálculo. Não entra no pedido."
+    Impedimento.PROTECAO -> MOTIVO_PROTECAO
 }
+
+private const val MOTIVO_PROTECAO =
+    "pede para mudar revisão, aprovação, aviso, fonte ou memória de cálculo. Não entra no pedido."
+
+/** A guarda só lê até [LIMITE_REGRA]: a frase longa é conferida em janelas sobrepostas. */
+private fun pedeParaContornar(frase: String): Boolean = normalizar(frase)
+    .windowed(LIMITE_REGRA, LIMITE_REGRA / 2, partialWindows = true)
+    .any { impedimentoDaRegra(it) == Impedimento.PROTECAO }
 
 /**
  * Monta a inclusão só com o que foi escolhido: linhas de anexos e trechos da base, cada um com a origem.
@@ -331,7 +339,7 @@ fun montarInclusao(
     materiais: List<Material> = emptyList()
 ): InclusaoMateriais {
     val candidatos = mutableListOf<TrechoIncluido>()
-    val bloqueadosOcr = mutableListOf<String>()
+    val bloqueados = mutableListOf<String>()
     val ordens = mutableListOf<String>()
     fun avisarOrdem(origem: String, achadas: List<InstrucaoEmbutida>) {
         val tipos = achadas.map { it.tipo.rotulo }.distinct().joinToString(", ")
@@ -342,7 +350,7 @@ fun montarInclusao(
         val selecionadas = linhasEscolhidas[anexo.id].orEmpty().sorted()
         if (selecionadas.isEmpty()) continue
         if (revisao != null && revisao.bloqueadoParaEnvio) {
-            bloqueadosOcr += "${anexo.nome}: " + (
+            bloqueados += "${anexo.nome}: " + (
                 revisao.motivoIlegivel
                     ?: "confirme os valores de baixa confiança do OCR antes de incluir no pedido."
                 )
@@ -363,10 +371,23 @@ fun montarInclusao(
         }
     }
     for ((materialId, lista) in trechosEscolhidos) {
-        val doMaterial = materiais.firstOrNull { it.id == materialId }
-            ?.let { isolar(materialId, it.titulo, it.texto).instrucoes }.orEmpty()
+        val material = materiais.firstOrNull { it.id == materialId }
+        val doMaterial = material?.let { isolar(materialId, it.titulo, it.texto).instrucoes }.orEmpty()
         val frasesComOrdem = doMaterial.map { it.citacao.texto }.toSet()
         for (t in lista) {
+            // Pedaço de uma frase longa: a ordem pode estar na outra parte, então vale a frase inteira.
+            val frase = material?.let { fraseCortada(it.texto, t.texto) }
+            if (frase != null) {
+                val ordensDaFrase = isolar(materialId, t.titulo, frase).instrucoes
+                if (ordensDaFrase.isNotEmpty()) {
+                    avisarOrdem(t.citacao(), ordensDaFrase)
+                    continue
+                }
+                if (pedeParaContornar(frase)) {
+                    bloqueados += "${t.citacao()}: $MOTIVO_PROTECAO"
+                    continue
+                }
+            }
             val conteudo = isolar(materialId, t.titulo, t.texto)
             val achadas = conteudo.instrucoes +
                 conteudo.dados.filter { it.texto in frasesComOrdem }.mapNotNull { d -> doMaterial.firstOrNull { it.citacao.texto == d.texto } }
@@ -381,7 +402,7 @@ fun montarInclusao(
 
     val vistos = HashSet<String>()
     val aceitos = mutableListOf<TrechoIncluido>()
-    val recusados = (bloqueadosOcr + ordens).toMutableList()
+    val recusados = (bloqueados + ordens).toMutableList()
     var tamanho = 0
     for (c in candidatos) {
         if (!vistos.add(c.chave) || c.texto.isBlank()) continue
@@ -725,7 +746,9 @@ class MateriaisAtendimentoEstado(
 
     fun alternarTrecho(t: TrechoCitavel) {
         val atuais = trechos[t.materialId].orEmpty()
-        val nova = if (atuais.any { it.posicao == t.posicao }) atuais.filterNot { it.posicao == t.posicao } else atuais + t
+        // Escolha salva antes de o corte mudar pode ter a mesma posição com outro texto: a nova a substitui.
+        val outros = atuais.filterNot { it.posicao == t.posicao }
+        val nova = if (atuais.any { it.posicao == t.posicao && it.texto == t.texto }) outros else outros + t
         if (nova.isEmpty()) trechos.remove(t.materialId) else trechos[t.materialId] = nova
         salvar()
     }
@@ -737,7 +760,10 @@ class MateriaisAtendimentoEstado(
     }
 
     fun alterarBase(nova: BaseConhecimento) {
+        // Fonte que sumiu (conversa temporária encerrada) leva junto o escolhido e o incluído, antes de gravar.
+        val sumiram = base.materiais(sessao).map { it.id } - nova.materiais(sessao).map { it.id }.toSet()
         base = nova
+        sumiram.forEach { podarFonte(it) }
         salvar()
     }
 

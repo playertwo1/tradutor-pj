@@ -22,7 +22,6 @@ enum class EstadoFonte(val rotulo: String) {
 /** Validade a menos destes dias pede revisão. */
 const val DIAS_PARA_REVISAR = 30L
 private const val TRECHOS_POR_MATERIAL = 3
-private const val TAMANHO_TRECHO = 400
 
 /** Dados digitados no cadastro manual. */
 data class MaterialNovo(
@@ -81,7 +80,9 @@ data class MemoriaLocal(
     val id: String,
     val atendimentoId: String?,
     val texto: String,
-    val fontes: List<String> = emptyList()
+    val fontes: List<String> = emptyList(),
+    /** Desativada continua guardada e visível, mas não entra na consulta. */
+    val ativa: Boolean = true
 )
 
 data class TrechoCitavel(
@@ -148,11 +149,37 @@ private fun acertos(assunto: Set<String>, texto: String): Int {
     return assunto.count { it in palavras || "${it}s" in palavras || (it.endsWith("s") && it.dropLast(1) in palavras) }
 }
 
-/** Linhas do material; linhas longas são divididas por frase. Cada trecho é literal. */
-private fun dividirEmTrechos(texto: String): List<String> = texto.split('\n')
-    .flatMap { if (it.length > TAMANHO_TRECHO) it.split(Regex("""(?<=[.!?])\s+""")) else listOf(it) }
+/** O corte respeita o limite da guarda dos trechos do pedido, medido como ela mede (texto normalizado). */
+private fun cabe(trecho: String) = normalizar(trecho).length <= LIMITE_REGRA
+
+/** Linhas do material; linha que não cabe num trecho é dividida por frase. */
+private fun frases(texto: String): List<String> = texto.split('\n')
+    .flatMap { if (cabe(it)) listOf(it) else it.split(Regex("""(?<=[.!?])\s+""")) }
     .map { it.trim() }
     .filter { it.isNotEmpty() }
+
+/** Frase que não cabe é cortada entre palavras. Uma palavra sozinha maior que o limite fica inteira. */
+private fun cortar(frase: String): List<String> {
+    if (cabe(frase)) return listOf(frase)
+    val partes = mutableListOf<String>()
+    var inicio = 0
+    var fim = 0
+    Regex("""\S+""").findAll(frase).forEach { palavra ->
+        if (fim > inicio && !cabe(frase.substring(inicio, palavra.range.last + 1))) {
+            partes += frase.substring(inicio, fim)
+            inicio = palavra.range.first
+        }
+        fim = palavra.range.last + 1
+    }
+    partes += frase.substring(inicio, fim)
+    return partes
+}
+
+/** Cada trecho é cópia literal do material. */
+private fun dividirEmTrechos(texto: String): List<String> = frases(texto).flatMap { cortar(it) }
+
+/** A frase inteira de onde o trecho foi cortado, quando ela não cabe num trecho; senão, nulo. */
+internal fun fraseCortada(textoDoMaterial: String, trecho: String): String? = frases(textoDoMaterial).firstOrNull { !cabe(it) && trecho in it }
 
 data class BaseConhecimento(
     val global: List<Material> = emptyList(),
@@ -290,6 +317,28 @@ data class BaseConhecimento(
         return ResultadoMemoria.Gravada(base, memoria)
     }
 
+    /** Troca o texto de uma memória, com as mesmas recusas de [memorizar]. Lugar e estado continuam. */
+    fun editarMemoria(sessao: SessaoConhecimento, memoriaId: String, texto: String): ResultadoMemoria {
+        val atual = requireNotNull(memorias(sessao).firstOrNull { it.id == memoriaId }) { "Memória desconhecida" }
+        val geral = atual.atendimentoId == null
+        val r = esquecer(sessao, memoriaId).memorizar(sessao, texto, geral, atual.fontes, memoriaId)
+        if (r !is ResultadoMemoria.Gravada) return r
+        val nova = r.memoria.copy(ativa = atual.ativa)
+        return ResultadoMemoria.Gravada(trocarMemoria(nova), nova)
+    }
+
+    fun ativarMemoria(sessao: SessaoConhecimento, memoriaId: String, ativa: Boolean): BaseConhecimento {
+        val atual = requireNotNull(memorias(sessao).firstOrNull { it.id == memoriaId }) { "Memória desconhecida" }
+        return trocarMemoria(atual.copy(ativa = ativa))
+    }
+
+    private fun trocarMemoria(nova: MemoriaLocal): BaseConhecimento {
+        fun List<MemoriaLocal>.trocada() = map { if (it.id == nova.id) nova else it }
+        val atendimento = nova.atendimentoId ?: return copy(memoriasGerais = memoriasGerais.trocada())
+        val atuais = memoriasPorAtendimento[atendimento].orEmpty()
+        return copy(memoriasPorAtendimento = memoriasPorAtendimento + (atendimento to atuais.trocada()))
+    }
+
     fun esquecer(sessao: SessaoConhecimento, memoriaId: String): BaseConhecimento {
         require(memorias(sessao).any { it.id == memoriaId }) { "Memória desconhecida" }
         if (memoriasGerais.any { it.id == memoriaId }) {
@@ -327,7 +376,7 @@ data class BaseConhecimento(
         } else {
             // Fonte removida derruba a memória; fonte de outra conversa continua valendo.
             val ids = (global + porAtendimento.values.flatten()).map { it.id }.toSet()
-            memorias(sessao).filter { ids.containsAll(it.fontes) && acertos(termos, it.texto) > 0 }
+            memorias(sessao).filter { it.ativa && ids.containsAll(it.fontes) && acertos(termos, it.texto) > 0 }
         }
         return ConsultaConhecimento(trechos, usadas)
     }
@@ -340,7 +389,7 @@ data class BaseConhecimento(
             .apply { m.validade?.let { put("validade", it.toString()) } }
 
         fun memoria(m: MemoriaLocal) = JSONObject()
-            .put("id", m.id).put("texto", m.texto).put("fontes", JSONArray().apply { m.fontes.forEach { put(it) } })
+            .put("id", m.id).put("texto", m.texto).put("ativa", m.ativa).put("fontes", JSONArray().apply { m.fontes.forEach { put(it) } })
 
         fun materiaisJson(l: List<Material>) = JSONArray().apply { l.filterNot { it.temporario }.forEach { put(material(it)) } }
         fun memoriasJson(l: List<MemoriaLocal>) = JSONArray().apply { l.forEach { put(memoria(it)) } }
@@ -387,7 +436,8 @@ data class BaseConhecimento(
                     o.getString("id"),
                     atendimento,
                     o.getString("texto"),
-                    (0 until fontes.length()).map { fontes.getString(it) }
+                    (0 until fontes.length()).map { fontes.getString(it) },
+                    o.optBoolean("ativa", true)
                 )
             }
 

@@ -55,6 +55,17 @@ internal fun marcarInformados(dados: String, campos: Set<String>): String {
     return if (o.has("valor")) o.put(CHAVE_INFORMADOS, JSONArray(campos.sorted())).toString() else dados
 }
 
+/** O gerente informou [campo] depois da geração. Explicador antigo, sem a marca, fica como está. */
+internal fun juntarInformado(registro: JSONObject, campo: String) {
+    informadosDoRegistro(registro)?.let { registro.put(CHAVE_INFORMADOS, JSONArray((it + campo).sorted())) }
+}
+
+/** Registro de [dados] para ler a origem. O pacote visual não guarda a marca; na cópia de reuso, nenhum número veio do gerente. */
+internal fun registroComMarca(dados: String): JSONObject = registroPlano(dados).also {
+    val reuso = JSONObject(dados).optJSONObject("pedido")?.optString("modo") == MODO_REUSO
+    if (reuso && !it.has(CHAVE_INFORMADOS)) it.put(CHAVE_INFORMADOS, JSONArray())
+}
+
 /** Nulo em explicador antigo, que não guardava essa marca. */
 internal fun informadosDoRegistro(registro: JSONObject): Set<String>? = registro.optJSONArray(CHAVE_INFORMADOS)?.let { a ->
     (0 until a.length()).mapTo(mutableSetOf()) { a.optString(it) }

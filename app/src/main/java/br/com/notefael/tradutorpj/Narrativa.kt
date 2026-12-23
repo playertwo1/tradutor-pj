@@ -163,12 +163,14 @@ fun converterNarrativa(original: VersaoNarrativa, formato: FormatoNarrativa): Co
             if (antes.texto != null && depois.texto == null) {
                 add("${antes.titulo}: o texto corrido virou pergunta, destaque e legenda.")
             }
-            val fora = antes.indicadores - depois.indicadores.toSet()
+            // O destaque continua na seção em qualquer formato.
+            val fora = antes.indicadores.filter { it !in depois.indicadores && it.id != depois.destaque.id }
             if (fora.isNotEmpty()) {
-                add("${antes.titulo}: ${fora.joinToString(", ") { it.rotulo }} saiu da seção e continua no quadro de resultados.")
+                val verbo = if (fora.size == 1) "saiu da seção e continua" else "saíram da seção e continuam"
+                add("${antes.titulo}: ${fora.joinToString(", ") { it.rotulo }} $verbo na comparação de prazos.")
             }
             if (antes.graficos.size > depois.graficos.size) {
-                add("${antes.titulo}: o gráfico saiu; os valores continuam no quadro de resultados.")
+                add("${antes.titulo}: o gráfico saiu; os valores continuam na comparação de prazos.")
             }
         }
     }

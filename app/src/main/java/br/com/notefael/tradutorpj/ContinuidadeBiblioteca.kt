@@ -1,7 +1,5 @@
 package br.com.notefael.tradutorpj
 
-import java.time.LocalDate
-
 /*
  * M52 + M53 · Liga Modelos.kt e Colecoes.kt à Biblioteca (H1, H5, H9, D7). Lógica pura, sem Android, rede, Room ou arquivo.
  * Nada aqui grava HTML, muda aprovação ou chama a IA: a cópia sempre nasce rascunho e a nova geração é uma ação à parte.
@@ -79,25 +77,6 @@ fun rotuloDaSituacao(s: SituacaoRevisao): String = when (s) {
     SituacaoRevisao.APROVADO -> "Aprovado"
     SituacaoRevisao.DESATUALIZADO -> "Desatualizado"
 }
-
-/** Linha de recente: produto, cliente, revisão, situação e a ação diferenciada (M53.2). */
-fun rotuloRecente(r: Recente, hoje: LocalDate = LocalDate.now()): String = "${r.ficha.produto} · ${r.ficha.cliente} · v${r.ficha.versao} · ${rotuloDaSituacao(situacaoDaFicha(r.ficha, hoje))} · ${r.acao.rotulo}"
-
-/**
- * Recentes que respeitam a busca, o produto, a data, a coleção e os favoritos da Biblioteca. A situação não filtra:
- * aprovado, rascunho e desatualizado aparecem, cada um com a própria ação. Mesma ordem e mesma versão de [recentes].
- */
-fun recentesFiltrados(
-    fichas: List<Ficha>,
-    favoritos: Set<String>,
-    estado: EstadoColecoes,
-    filtro: FiltroColecao,
-    hoje: LocalDate,
-    limite: Int = 5
-): List<Recente> = filtrarBiblioteca(fichas, favoritos, estado, filtro.copy(situacao = null), hoje)
-    .sortedByDescending { it.ficha.data }
-    .take(limite.coerceAtLeast(0))
-    .map { Recente(it.ficha, it.acao) }
 
 /** Grava só o rascunho novo. `cliente` em branco usa o nome neutro; valores nunca vêm da origem. */
 fun Biblioteca.copiarComoRascunho(escolha: EscolhaReuso, origem: Ficha, cliente: String): ResultadoReuso = if (cliente.isBlank()) {

@@ -274,6 +274,7 @@ fun reabrirExplicador(
         taxaAplicada?.let { taxa ->
             val campo = campoDoResultado(original.produto)
             registro.put("taxa", taxa.toDouble())
+            juntarInformado(registro, "taxa")
             registro.put("resultado", efeitos.first { it.campo == campo }.depois.toDouble())
             registro.put("calculo", "Recalculado com a taxa de ${decimalLegivel(taxa)}%. Revise o texto antes de aprovar.")
         }

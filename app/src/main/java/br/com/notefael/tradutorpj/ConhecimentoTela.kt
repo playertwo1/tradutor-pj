@@ -44,6 +44,9 @@ fun ConhecimentoTela(
     var assunto by remember { mutableStateOf("") }
     var novaMemoria by remember { mutableStateOf("") }
     var aviso by remember { mutableStateOf<String?>(null) }
+    var editando by remember { mutableStateOf<String?>(null) }
+    var textoEditado by remember { mutableStateOf("") }
+    var avisoMemoria by remember { mutableStateOf<String?>(null) }
 
     Text("Base de conhecimento", style = MaterialTheme.typography.titleMedium)
     Text(base.persistencia(sessao).descricao, style = MaterialTheme.typography.bodyMedium)
@@ -130,7 +133,7 @@ fun ConhecimentoTela(
                     Text(rotuloTrecho(t), style = MaterialTheme.typography.bodySmall)
                     Text(t.texto, style = MaterialTheme.typography.bodyMedium)
                     FilterChip(
-                        selected = trechosEscolhidos[t.materialId].orEmpty().any { it.posicao == t.posicao },
+                        selected = trechosEscolhidos[t.materialId].orEmpty().any { it.posicao == t.posicao && it.texto == t.texto },
                         onClick = { aoAlternarTrecho(t) },
                         label = { Text("Escolher para o pedido") }
                     )
@@ -148,8 +151,32 @@ fun ConhecimentoTela(
     if (memorias.isEmpty()) Text("Nenhuma memória guardada.", style = MaterialTheme.typography.bodyMedium)
     memorias.forEach { m ->
         Column {
-            Text(m.texto, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { aoAlterarBase(base.esquecer(sessao, m.id)) }) { Text("Esquecer") }
+            if (editando == m.id) {
+                Campo("Texto da memória", textoEditado, true) { textoEditado = it }
+                TextButton(onClick = {
+                    when (val r = base.editarMemoria(sessao, m.id, textoEditado)) {
+                        is ResultadoMemoria.Gravada -> {
+                            aoAlterarBase(r.base)
+                            editando = null
+                            avisoMemoria = "Memória alterada."
+                        }
+                        is ResultadoMemoria.Recusada -> avisoMemoria = r.causa.mensagem
+                    }
+                }) { Text("Salvar memória") }
+                TextButton(onClick = { editando = null }) { Text("Cancelar edição") }
+            } else {
+                Text(m.texto, style = MaterialTheme.typography.bodyMedium)
+                if (!m.ativa) Text("Desativada: não é usada.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    editando = m.id
+                    textoEditado = m.texto
+                    avisoMemoria = null
+                }) { Text("Editar") }
+                TextButton(onClick = { aoAlterarBase(base.ativarMemoria(sessao, m.id, !m.ativa)) }) {
+                    Text(if (m.ativa) "Desativar" else "Reativar")
+                }
+                TextButton(onClick = { aoAlterarBase(base.esquecer(sessao, m.id)) }) { Text("Esquecer") }
+            }
         }
     }
     Campo("Nova memória deste atendimento", novaMemoria, true) { novaMemoria = it }
@@ -158,9 +185,10 @@ fun ConhecimentoTela(
             is ResultadoMemoria.Gravada -> {
                 aoAlterarBase(r.base)
                 novaMemoria = ""
-                aviso = "Memória guardada."
+                avisoMemoria = "Memória guardada."
             }
-            is ResultadoMemoria.Recusada -> aviso = r.causa.mensagem
+            is ResultadoMemoria.Recusada -> avisoMemoria = r.causa.mensagem
         }
     }
+    avisoMemoria?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 }

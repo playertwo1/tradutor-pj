@@ -1,0 +1,216 @@
+package br.com.notefael.tradutorpj
+
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** M53 na Biblioteca, em Coleções e no Início. Dados fictícios. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+class BibliotecaTelaTest {
+    @get:Rule(order = 0)
+    val registrarActivity = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val info = ActivityInfo().apply {
+                name = ComponentActivity::class.java.name
+                packageName = app.packageName
+            }
+            Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
+        }
+    }
+
+    @get:Rule(order = 1)
+    val tela = createComposeRule()
+
+    private val aprovado = ficha("Padaria Fictícia", "g-a", aprovada = true)
+    private val rascunho = ficha("Oficina Modelo", "g-r", aprovada = false)
+    private val antigo = ficha(
+        "Mercado Exemplo",
+        "g-d",
+        aprovada = true,
+        dados = JSONObject().put("indices", "Banco Central do Brasil (Copom) · SGS 432 Selic · 10.5 % a.a. · referência 10/01/2025 · obtido 10/01/2025 · confirmado")
+    )
+
+    private var favoritos by mutableStateOf(emptySet<String>())
+    private var colecoes by mutableStateOf(EstadoColecoes())
+    private var busca by mutableStateOf("")
+    private var aba by mutableStateOf(AbaBiblioteca.APROVADOS)
+    private val seguidas = mutableListOf<Pair<String, AcaoContinuidade>>()
+
+    private fun ficha(cliente: String, grupo: String, aprovada: Boolean, dados: JSONObject = JSONObject()) = Ficha("f-$grupo", grupo, "Consórcio", cliente, 1, dados.toString(), 1_700_000_000_000, aprovada = aprovada)
+
+    private fun naTela(conteudo: @androidx.compose.runtime.Composable () -> Unit) = tela.setContent {
+        MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { conteudo() } }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Biblio(lista: List<Ficha>) = BibliotecaConteudo(
+        lista = lista,
+        favoritos = favoritos,
+        colecoes = colecoes,
+        busca = busca,
+        aoMudarBusca = { busca = it },
+        abaAtual = aba,
+        aoEscolherAba = { aba = it },
+        filtros = FiltrosBiblioteca(),
+        aoAbrirFiltros = {},
+        aoLimparFiltros = {},
+        aoAbrirColecoes = {},
+        aoSeguirContinuidade = { f, a -> seguidas += f.cliente to a },
+        aoAbrirDetalhes = {},
+        aoAlternarFavorito = { g -> favoritos = if (g in favoritos) favoritos - g else favoritos + g },
+        aoAlternarColecao = { id, g, dentro -> colecoes = if (dentro) removerDaColecao(colecoes, id, g) else incluirNaColecao(colecoes, id, g) },
+        corRascunho = Color.Red
+    )
+
+    @androidx.compose.runtime.Composable
+    private fun Colecoes(lista: List<Ficha>) = ColecoesConteudo(
+        lista = lista,
+        favoritos = favoritos,
+        colecoes = colecoes,
+        corRascunho = Color.Red,
+        aoCriarColecao = {},
+        aoRenomearColecao = { id, nome -> colecoes = renomearColecao(colecoes, id, nome) },
+        aoRemoverDaColecao = { id, g -> colecoes = removerDaColecao(colecoes, id, g) },
+        aoFiltrarNaBiblioteca = {},
+        aoSeguirContinuidade = { f, a -> seguidas += f.cliente to a },
+        aoAlternarFavorito = {},
+        abrirDialogoCriar = false,
+        aoFecharDialogoCriar = {}
+    )
+
+    private fun tocar(texto: String) = tela.onNodeWithText(texto).performScrollTo().performClick()
+
+    private fun vezes(texto: String, n: Int) = tela.onAllNodesWithText(texto).assertCountEquals(n)
+
+    private fun duasColecoes(grupo: String) {
+        var e = criarColecao(criarColecao(EstadoColecoes(), "Visitas", "c1"), "Mesa", "c2")
+        e = incluirNaColecao(incluirNaColecao(e, "c1", grupo), "c2", grupo)
+        colecoes = e
+    }
+
+    @Test fun buscaAchaComESemAcento() {
+        naTela { Biblio(listOf(aprovado, ficha("Loja Teste", "g-l", true).copy(produto = "Antecipação"))) }
+        for (termo in listOf("consorcio", "consórcio", "ficticia", "FICTÍCIA")) {
+            tela.onNode(hasSetTextAction()).performTextReplacement(termo)
+            tela.waitForIdle()
+            vezes("Padaria Fictícia", 1)
+            vezes("Loja Teste", 0)
+        }
+        tela.onNode(hasSetTextAction()).performTextReplacement("inexistente")
+        vezes("Padaria Fictícia", 0)
+        vezes("Nenhum explicador encontrado para essa busca.", 1)
+    }
+
+    @Test fun itemEmDuasColecoesApareceUmaVezNaLista() {
+        duasColecoes("g-a")
+        naTela { Biblio(listOf(aprovado)) }
+        vezes("Padaria Fictícia", 1)
+    }
+
+    @Test fun renomearMantemOsItensETirarNaoApaga() {
+        duasColecoes("g-a")
+        var naBiblioteca by mutableStateOf(false)
+        naTela { if (naBiblioteca) Biblio(listOf(aprovado)) else Colecoes(listOf(aprovado)) }
+        // O diálogo de renomear não é exercitado: um AlertDialog com campo de texto nunca fica ocioso no
+        // Robolectric daqui. A tela recebe o resultado da mesma função que o diálogo aciona.
+        tocar("Visitas")
+        vezes("Padaria Fictícia", 1)
+        colecoes = renomearColecao(colecoes, "c1", "Visitas de maio")
+        vezes("Visitas", 0)
+        assertEquals(setOf("g-a"), colecoes.colecoes.single { it.id == "c1" }.grupos)
+        vezes("Visitas de maio", 1)
+        vezes("Padaria Fictícia", 1)
+
+        tocar("Remover")
+        vezes("Padaria Fictícia", 0)
+        assertEquals(emptySet<String>(), colecoes.colecoes.single { it.id == "c1" }.grupos)
+        assertEquals(setOf("g-a"), colecoes.colecoes.single { it.id == "c2" }.grupos)
+
+        naBiblioteca = true
+        vezes("Padaria Fictícia", 1)
+    }
+
+    @Test fun cadaSituacaoTemAAcaoCertaSemApresentarRascunho() {
+        naTela { Biblio(listOf(aprovado, rascunho, antigo)) }
+        val casos = listOf(
+            Triple(AbaBiblioteca.APROVADOS, aprovado, AcaoContinuidade.ABRIR),
+            Triple(AbaBiblioteca.RASCUNHOS, rascunho, AcaoContinuidade.CONTINUAR),
+            Triple(AbaBiblioteca.REVER, antigo, AcaoContinuidade.ATUALIZAR)
+        )
+        for ((destino, f, acao) in casos) {
+            tocar(destino.rotulo)
+            casos.forEach { vezes(it.second.cliente, if (it.second == f) 1 else 0) }
+            seguidas.clear()
+            tocar(f.cliente)
+            tela.onNodeWithContentDescription("Mais opções").performScrollTo().performClick()
+            vezes("Apresentar", 0)
+            vezes("Compartilhar", 0)
+            tela.onNodeWithText(acao.rotulo).performClick()
+            assertEquals(List(2) { f.cliente to acao }, seguidas)
+        }
+    }
+
+    @Test fun recentesTemAAcaoCertaPorSituacao() {
+        naTela { Colecoes(listOf(aprovado, rascunho, antigo)) }
+        tocar("Recentes")
+        listOf(AcaoContinuidade.ABRIR, AcaoContinuidade.CONTINUAR, AcaoContinuidade.ATUALIZAR).forEach { vezes(it.rotulo, 1) }
+        vezes("Apresentar", 0)
+        tocar(AcaoContinuidade.CONTINUAR.rotulo)
+        assertEquals(listOf(rascunho.cliente to AcaoContinuidade.CONTINUAR), seguidas)
+    }
+
+    @Test fun favoritoApareceNoInicioENaBiblioteca() {
+        var noInicio by mutableStateOf(false)
+        naTela {
+            if (noInicio) {
+                ListaInicio(lembrarSecoesInicio(listOf(aprovado), favoritos), Color.Red, {}, { _, _ -> }, {})
+            } else {
+                Biblio(listOf(aprovado))
+            }
+        }
+        tela.onNodeWithContentDescription("Favoritar").performScrollTo().performClick()
+        tela.onAllNodesWithContentDescription("Remover dos favoritos").assertCountEquals(1)
+
+        noInicio = true
+        vezes("Favoritos", 1)
+        // Um cartão em Favoritos e outro em Aprovados, ambos marcados.
+        vezes("Favorito · Aprovado · offline", 2)
+
+        noInicio = false
+        tela.onNodeWithContentDescription("Remover dos favoritos").performScrollTo().performClick()
+        noInicio = true
+        vezes("Favoritos", 0)
+    }
+}

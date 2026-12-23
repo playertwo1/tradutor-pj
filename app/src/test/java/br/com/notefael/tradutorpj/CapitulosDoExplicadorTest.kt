@@ -91,6 +91,20 @@ class CapitulosDoExplicadorTest {
         for (ruim in listOf(null, "null", "\"x\"", JSONObject.quote("{}"))) assertNull(posicaoDosCapitulos(ruim))
     }
 
+    @Test fun editarUmPrazoComparadoMudaSoAqueleCenario() {
+        val f = ficha()
+        val e = estado(f)
+        val antes = payload(htmlDosCapitulos(f, e, null, false))
+        val depois = payload(htmlDosCapitulos(f, e, null, false, mapOf("prazo-108" to mapOf("valor" to "150000"), "prazo-999" to mapOf("valor" to "1"))))
+        val c0 = antes.getJSONArray("cenarios")
+        val c1 = depois.getJSONArray("cenarios")
+        assertEquals("108 meses (editado)", c1.getJSONObject(0).getString("rotulo"))
+        assertNotEquals(c0.getJSONObject(0).getJSONArray("valores").toString(), c1.getJSONObject(0).getJSONArray("valores").toString())
+        for (i in 1..2) assertEquals(c0.getJSONObject(i).toString(), c1.getJSONObject(i).toString())
+        for (chave in listOf("capitulos", "formatos")) assertEquals(chave, antes.get(chave).toString(), depois.get(chave).toString())
+        assertEquals("Prazo 108 meses (editado)", cenariosDaComparacao(e, mapOf("prazo-108" to mapOf("valor" to "150000"))).grafico(listOf("parcela"), UnidadeCapitulo.REAL_MES)[0].rotulo)
+    }
+
     @Test fun textoLivreNaoViraMarcadorNemSaiDoScript() {
         val f = ficha()
         val html = htmlDosCapitulos(f, estado(f), null, false)

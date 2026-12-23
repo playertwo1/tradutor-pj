@@ -13,6 +13,9 @@ import org.json.JSONObject
  * segurança, a cópia é recusada em vez de sair com número do atendimento de origem.
  */
 
+/** `modo` do pedido nos pacotes criados por [reusar]. */
+internal const val MODO_REUSO = "reuso"
+
 enum class CaminhoReuso { REUTILIZAR_ESTRUTURA, ADAPTAR_COPIA, DO_ZERO }
 
 /** O que se pretende montar. `hibrido` nulo aceita os dois formatos. */
@@ -394,7 +397,7 @@ fun reusar(
         val envelope = raiz.optString("formato") == PacoteHibrido.VERSAO
         val dados = if (envelope) {
             JSONObject().put("formato", PacoteHibrido.VERSAO)
-                .put("pedido", JSONObject().put("atendimentoId", base.grupo).put("revisaoOrigem", base.id).put("idioma", "pt-BR").put("modo", "reuso"))
+                .put("pedido", JSONObject().put("atendimentoId", base.grupo).put("revisaoOrigem", base.id).put("idioma", "pt-BR").put("modo", MODO_REUSO))
                 .put("resposta", JSONObject().put("provedor", "reuso").put("conteudo", "Estrutura reaproveitada, sem conteúdo de origem."))
                 .put("visual", visual!!)
         } else {
@@ -407,7 +410,8 @@ fun reusar(
             saida.put("cliente", cliente).put("produto", origem.produto)
             visual?.let { saida.put("visual", it) }
             validar(saida)
-            saida
+            // Número ilustrativo não pode aparecer como informado pelo gerente.
+            JSONObject(marcarInformados(saida.toString(), valores.keys))
         }
         if (envelope) PacoteHibrido.ler(dados.toString())
 

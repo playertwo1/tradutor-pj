@@ -7,7 +7,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,6 +58,96 @@ class CapitulosTelaTest {
     private var dados by mutableStateOf(f.dadosDoLeitor())
 
     private fun abrir() = tela.setContent { MaterialTheme { Column { CapitulosTela(f, dados, false, posicao, { dados = it }, {}) } } }
+
+    private val restauracao by lazy { StateRestorationTester(tela) }
+
+    private fun abrirPainelMais() {
+        tela.onNodeWithText("Mais").performClick()
+        tela.waitForIdle()
+    }
+
+    private fun pedir(pedido: String) {
+        tela.onNodeWithText("Peça outro formato").performTextReplacement(pedido)
+        tela.onNodeWithText("Abrir neste formato").performScrollTo().performClick()
+        tela.waitForIdle()
+    }
+
+    private fun formato() = JSONObject(posicao.value!!).getString("formato")
+
+    @Test fun pedidoDeFormatoAbreListaOCondensadoEVolta() {
+        posicao.value = PosicaoLeitor("custo", "relatorio", "prazo-132", 0).paraJson()
+        abrir()
+        abrirPainelMais()
+        pedir("deixa mais bonito")
+        tela.onNodeWithText("Diga um formato", substring = true).assertExists()
+        assertEquals("relatorio", formato())
+
+        pedir("transforme em resumo")
+        assertEquals("resumo", formato())
+        assertEquals("custo", JSONObject(posicao.value!!).getString("capitulo"))
+        assertEquals("prazo-132", JSONObject(posicao.value!!).getString("cenario"))
+        assertEquals(f.dadosDoLeitor(), dados)
+        tela.onNodeWithText("Formato: resumo").assertExists()
+        tela.onAllNodesWithText("o texto corrido virou", substring = true).assertCountEquals(3)
+
+        tela.onNodeWithText("Voltar para relatório executivo").performClick()
+        tela.waitForIdle()
+        assertEquals("relatorio", formato())
+        tela.onNodeWithText("Formato: resumo").assertDoesNotExist()
+    }
+
+    @Test fun mudaSoUmPrazoComparadoSobreviveARotacaoEDesfaz() {
+        restauracao.setContent { MaterialTheme { Column { CapitulosTela(f, dados, false, posicao, { dados = it }, {}) } } }
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 108 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Crédito (R$)").performTextReplacement("900000000")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        tela.onNodeWithText("fora do limite", substring = true).assertExists()
+        tela.onNodeWithText("Crédito (R$)").performTextReplacement("150000")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        tela.waitForIdle()
+        assertEquals(f.dadosDoLeitor(), dados)
+        tela.onNodeWithText("Cenário: valores aprovados").assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 120 meses").assertExists()
+        tela.onNodeWithText("Mudar 132 meses").assertExists()
+        tela.onNodeWithText("Mudar 108 meses (editado)").performScrollTo().performClick()
+        tela.onNodeWithText("150000").assertExists()
+        tela.onNodeWithText("Desfazer mudanças deste prazo").performScrollTo().performClick()
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 108 meses").assertExists()
+        tela.onNodeWithText("(editado)", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun mudarOsValoresPrincipaisDescartaOsPrazosEditados() {
+        posicao.value = PosicaoLeitor("custo", "relatorio", "prazo-120", 0).paraJson()
+        abrir()
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 132 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Lance (%)").performTextReplacement("30")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        assertEquals("prazo-132", JSONObject(posicao.value!!).getString("cenario"))
+        tela.onNodeWithText("Mudar valores").performClick()
+        tela.onNodeWithText("serão desfeitos", substring = true).assertExists()
+        tela.onNodeWithText("Crédito (R$)").performTextReplacement("180000")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        tela.waitForIdle()
+        // A marcação volta ao prazo atual, sem sair do capítulo.
+        assertEquals("", JSONObject(posicao.value!!).getString("cenario"))
+        assertEquals("custo", JSONObject(posicao.value!!).getString("capitulo"))
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 132 meses").assertExists()
+        tela.onNodeWithText("(editado)", substring = true).assertDoesNotExist()
+
+        // Voltar aos aprovados não ressuscita a edição.
+        tela.onNodeWithText("Mudar valores").performClick()
+        tela.onNodeWithText("Voltar aos valores aprovados").performScrollTo().performClick()
+        tela.waitForIdle()
+        abrirPainelMais()
+        tela.onNodeWithText("(editado)", substring = true).assertDoesNotExist()
+    }
 
     @Test fun mudarValoresRecusaForaDoLimiteAplicaERestaura() {
         abrir()

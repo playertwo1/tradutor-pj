@@ -198,28 +198,47 @@ internal fun prazosVizinhos(estado: EstadoCapitulos): List<Int> {
 /** Chave dupla em texto livre viraria marcador do roteiro. */
 private fun semMarcador(s: String) = s.replace(Regex("\\{+"), "{")
 
-/** Página dos capítulos com os valores que estão na tela. [posicao] vem de [posicaoDosCapitulos]. */
-fun htmlDosCapitulos(f: Ficha, estado: EstadoCapitulos, posicao: String?, escuro: Boolean): String {
+/** Valores mudados em um só prazo comparado: id do cenário → controle → texto digitado. */
+typealias EdicoesDeCenario = Map<String, Map<String, String>>
+
+/** Prazo atual e vizinhos, com [edicoes] aplicadas só no próprio cenário. Edição que não serve é ignorada. */
+fun cenariosDaComparacao(estado: EstadoCapitulos, edicoes: EdicoesDeCenario = emptyMap()): Comparador {
+    val base = cenariosDePrazo(estado, prazosVizinhos(estado))
+    return base.cenarios.fold(base) { comparador, cenario ->
+        edicoes[cenario.id].orEmpty().entries.fold(comparador) { c, (controle, texto) ->
+            (c.definirTexto(cenario.id, controle, texto) as? EdicaoComparador.Aplicada)?.comparador ?: c
+        }
+    }
+}
+
+private fun roteiroDosCapitulos(f: Ficha, estado: EstadoCapitulos): RoteiroNarrativa {
     val o = JSONObject(f.dadosDoLeitor())
     val base = requireNotNull(roteiroDe(f.produto, fonteDaConta(o))) { "Produto sem capítulos" }
     // Premissa não confirmada e valor explorado continuam marcados aqui (M26).
     val marcadas = linhasDeOrigem(f, f.copy(dados = exploracaoDosCapitulos(f, estado)))
         .filter { it.rotulo == OrigemNumero.NAO_CONFIRMADA.rotulo || (it.rotulo.startsWith("Hipótese") && "Recalculado" !in it.detalhe) }
         .map { semMarcador(it.completa) }
-    val roteiro = RoteiroNarrativa(
+    return RoteiroNarrativa(
         base.secoes,
         base.custos,
         listOf(semMarcador(o.getString("risco"))),
         listOf("Simulação sem impostos, seguros e tarifas que não aparecem na memória de cálculo.") + marcadas
     )
+}
+
+/** A mesma narrativa que a página mostra em [formato]. */
+fun narrativaDosCapitulos(f: Ficha, estado: EstadoCapitulos, formato: FormatoNarrativa): VersaoNarrativa = gerarNarrativa(estado, roteiroDosCapitulos(f, estado), formato)
+
+/** Página dos capítulos com os valores que estão na tela. [posicao] vem de [posicaoDosCapitulos]. */
+fun htmlDosCapitulos(f: Ficha, estado: EstadoCapitulos, posicao: String?, escuro: Boolean, edicoes: EdicoesDeCenario = emptyMap()): String {
     val prazos = prazosVizinhos(estado)
     val atual = estado.valores.getValue("prazo").intValueExact()
     return htmlLeitorCapitulos(
         estado,
-        roteiro,
+        roteiroDosCapitulos(f, estado),
         "${f.produto} · ${f.cliente}",
         PosicaoLeitor.reabrir(posicao, estado.modelo, prazos, atual),
-        cenarios = cenariosDePrazo(estado, prazos),
+        cenarios = cenariosDaComparacao(estado, edicoes),
         escuro = escuro
     )
 }

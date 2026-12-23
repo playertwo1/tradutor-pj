@@ -138,6 +138,20 @@ class HistoricoIndicesTest {
         assertTrue(r.efeitos.single { it.campo == CampoConferencia.TOTAL_GIRO }.diferenca.signum() > 0)
     }
 
+    @Test fun taxaInformadaAoAtualizarDeixaDeSerPremissa() {
+        val ficha = aprovada(ipcaOutubro).let { it.copy(dados = marcarInformados(it.dados, setOf("valor"))) }
+        fun origemDaTaxa(f: Ficha) = origensDoExplicador(f).single { it.campo == "taxa" }.origem
+        fun atualizar(taxa: BigDecimal?) = reabrirExplicador(
+            DecisaoReabertura.ATUALIZAR,
+            ficha,
+            HistoricoIndices(sgs(ponto("01/11/2026", "0.36"), ponto("01/10/2026", "0.30")), { hoje }),
+            taxaNova = taxa
+        ).rascunho!!
+        assertEquals(OrigemNumero.NAO_CONFIRMADA, origemDaTaxa(ficha))
+        assertEquals(OrigemNumero.INFORMADA, origemDaTaxa(atualizar(BigDecimal("3"))))
+        assertEquals(OrigemNumero.NAO_CONFIRMADA, origemDaTaxa(atualizar(null)))
+    }
+
     @Test fun semTaxaNovaOCustoNaoMudaESemNovidadeNaoHaRascunho() {
         val transporte = sgs(ponto("01/10/2026", "0.30"))
         val r = reabrirExplicador(DecisaoReabertura.ATUALIZAR, aprovada(ipcaOutubro), HistoricoIndices(transporte, { hoje }))
