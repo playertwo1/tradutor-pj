@@ -118,4 +118,21 @@ class ValidacaoEHierarquiaTest {
         assertEquals("Tradutor PJ · $aviso", rotuloVersaoApp(null))
         assertEquals("Tradutor PJ · $aviso", rotuloVersaoApp("   "))
     }
+
+    @Test fun validarAjustePedidoBloqueiaVazioEAceitaInstrucao() {
+        assertNotNull(validarAjustePedido(""))
+        assertNotNull(validarAjustePedido("   \n\t "))
+        assertEquals(null, validarAjustePedido("Linguagem mais simples"))
+    }
+
+    @Test fun validarTrocaClienteRejeitaVazioIgualLongoEProibido() {
+        assertNotNull(validarTrocaCliente("Padaria Sol", ""))
+        assertNotNull(validarTrocaCliente("Padaria Sol", "   "))
+        assertNotNull(validarTrocaCliente("Padaria Sol", "padaria sol"))
+        assertNotNull(validarTrocaCliente("Água Viva", "agua viva"))
+        assertNotNull(validarTrocaCliente("Padaria Sol", "a".repeat(121)))
+        assertNotNull(validarTrocaCliente("Padaria Sol", "Cliente <Novo>"))
+        assertNotNull(validarTrocaCliente("Padaria Sol", "Cliente \"Novo\""))
+        assertEquals(null, validarTrocaCliente("Padaria Sol", "Metalúrgica Aurora"))
+    }
 }

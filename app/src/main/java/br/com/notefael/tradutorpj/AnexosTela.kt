@@ -1,25 +1,37 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.io.InputStream
@@ -87,7 +99,11 @@ fun AnexosTela(
     aoRepetir: (String) -> Unit,
     aoRemover: (String) -> Unit,
     aoAlternarLinha: (String, Int) -> Unit,
-    aoGuardar: (Anexo) -> Unit
+    aoGuardar: (Anexo) -> Unit,
+    revisoesOcr: Map<String, RevisaoOcrAnexo> = emptyMap(),
+    aoCorrigirLinhaOcr: (String, Int, String) -> Unit = { _, _, _ -> },
+    aoConfirmarLinhaOcr: (String, Int) -> Unit = { _, _ -> },
+    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)? = null
 ) {
     val seletor = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) aoEscolher(uris)
@@ -102,14 +118,18 @@ fun AnexosTela(
     if (visiveis.isEmpty()) Text("Nenhum arquivo neste atendimento.", style = MaterialTheme.typography.bodyMedium)
     visiveis.forEach { anexo ->
         CartaoAnexo(
-            anexo,
-            linhasEscolhidas[anexo.id].orEmpty(),
-            aoLer,
-            aoCancelar,
-            aoRepetir,
-            aoRemover,
-            aoAlternarLinha,
-            aoGuardar
+            anexo = anexo,
+            escolhidas = linhasEscolhidas[anexo.id].orEmpty(),
+            revisaoOcr = revisoesOcr[anexo.id],
+            aoLer = aoLer,
+            aoCancelar = aoCancelar,
+            aoRepetir = aoRepetir,
+            aoRemover = aoRemover,
+            aoAlternarLinha = aoAlternarLinha,
+            aoGuardar = aoGuardar,
+            aoCorrigirLinhaOcr = aoCorrigirLinhaOcr,
+            aoConfirmarLinhaOcr = aoConfirmarLinhaOcr,
+            carregarRecorte = carregarRecorte
         )
     }
 }
@@ -118,12 +138,16 @@ fun AnexosTela(
 private fun CartaoAnexo(
     anexo: Anexo,
     escolhidas: Set<Int>,
+    revisaoOcr: RevisaoOcrAnexo?,
     aoLer: (String) -> Unit,
     aoCancelar: (String) -> Unit,
     aoRepetir: (String) -> Unit,
     aoRemover: (String) -> Unit,
     aoAlternarLinha: (String, Int) -> Unit,
-    aoGuardar: (Anexo) -> Unit
+    aoGuardar: (Anexo) -> Unit,
+    aoCorrigirLinhaOcr: (String, Int, String) -> Unit,
+    aoConfirmarLinhaOcr: (String, Int) -> Unit,
+    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)?
 ) {
     val estado = anexo.estado
     Card(Modifier.fillMaxWidth()) {
@@ -131,6 +155,27 @@ private fun CartaoAnexo(
             Text(anexo.nome, style = MaterialTheme.typography.titleSmall)
             Text(descricaoAnexo(anexo), style = MaterialTheme.typography.bodySmall)
             Text(rotuloEstado(anexo), style = MaterialTheme.typography.bodyMedium)
+            if (revisaoOcr?.ilegivel == true) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Leitura bloqueada para envio",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            revisaoOcr.motivoIlegivel
+                                ?: "Não foi possível ler este arquivo com segurança. Digite os valores manualmente no pedido.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
             if (estado == EstadoAnexo.Recebido) Botao("Ler arquivo") { aoLer(anexo.id) }
             if (estado == EstadoAnexo.Recebido || estado == EstadoAnexo.Processando) {
                 TextButton(onClick = { aoCancelar(anexo.id) }) { Text("Cancelar leitura") }
@@ -139,7 +184,17 @@ private fun CartaoAnexo(
                 Botao("Tentar de novo") { aoRepetir(anexo.id) }
             }
             if (estado is EstadoAnexo.PreviaPronta) {
-                PreviaAnexo(anexo, estado.texto, escolhidas, aoAlternarLinha, aoGuardar)
+                PreviaAnexo(
+                    anexo = anexo,
+                    texto = revisaoOcr?.textoFormatado() ?: estado.texto,
+                    escolhidas = escolhidas,
+                    revisaoOcr = revisaoOcr,
+                    aoAlternarLinha = aoAlternarLinha,
+                    aoGuardar = aoGuardar,
+                    aoCorrigirLinhaOcr = aoCorrigirLinhaOcr,
+                    aoConfirmarLinhaOcr = aoConfirmarLinhaOcr,
+                    carregarRecorte = carregarRecorte
+                )
             }
             TextButton(onClick = { aoRemover(anexo.id) }) { Text("Remover do atendimento") }
         }
@@ -151,10 +206,89 @@ private fun PreviaAnexo(
     anexo: Anexo,
     texto: String?,
     escolhidas: Set<Int>,
+    revisaoOcr: RevisaoOcrAnexo?,
     aoAlternarLinha: (String, Int) -> Unit,
-    aoGuardar: (Anexo) -> Unit
+    aoGuardar: (Anexo) -> Unit,
+    aoCorrigirLinhaOcr: (String, Int, String) -> Unit,
+    aoConfirmarLinhaOcr: (String, Int) -> Unit,
+    carregarRecorte: ((Anexo, RegiaoOcr) -> Bitmap?)?
 ) {
     if (texto.isNullOrBlank()) return
+    val bloqueadoOcr = revisaoOcr?.bloqueadoParaEnvio == true
+    var recorteAberto by remember(anexo.id) { mutableStateOf<Pair<LinhaExtraida, Bitmap>?>(null) }
+
+    if (revisaoOcr != null && revisaoOcr.pendentes.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Conferência OCR (${revisaoOcr.pendentes.size} pendente(s))",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    "Trechos com confiança abaixo de ${(CONFIANCA_MINIMA_OCR * 100).toInt()}% precisam ser conferidos e confirmados antes de selecionar ou salvar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                revisaoOcr.pendentes.forEach { linha ->
+                    var textoEditado by remember(anexo.id, linha.numero, linha.texto) { mutableStateOf(linha.texto) }
+                    val pct = ((linha.confianca ?: 0.0) * 100).toInt()
+                    val destaqueNumero = if (contemNumeroFinanceiro(linha.texto)) " · Confira valor numérico" else ""
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "${linha.origem} · confiança $pct%$destaqueNumero",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        OutlinedTextField(
+                            value = textoEditado,
+                            onValueChange = { textoEditado = it },
+                            label = { Text("Corrigir texto da linha ${linha.numero}") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (linha.regiao != null && carregarRecorte != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        carregarRecorte(anexo, linha.regiao)?.let { bmp ->
+                                            recorteAberto = linha to bmp
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Ver recorte")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (textoEditado.trim() == linha.texto) {
+                                        aoConfirmarLinhaOcr(anexo.id, linha.numero)
+                                    } else {
+                                        aoCorrigirLinhaOcr(anexo.id, linha.numero, textoEditado)
+                                    }
+                                },
+                                enabled = textoEditado.isNotBlank(),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Confirmar valor")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val linhas = texto.lines()
     Text(
         "Linhas escolhidas: ${escolhidas.size} de ${linhas.size}. Só elas entram no pedido, ao tocar em Incluir no pedido.",
@@ -163,11 +297,12 @@ private fun PreviaAnexo(
     linhas.take(LINHAS_NA_TELA).forEachIndexed { indice, linha ->
         val numero = indice + 1
         Surface(
-            onClick = { aoAlternarLinha(anexo.id, numero) },
+            onClick = { if (!bloqueadoOcr) aoAlternarLinha(anexo.id, numero) },
+            enabled = !bloqueadoOcr,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = numero in escolhidas, onCheckedChange = null)
+                Checkbox(checked = numero in escolhidas, onCheckedChange = null, enabled = !bloqueadoOcr)
                 Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -175,5 +310,27 @@ private fun PreviaAnexo(
     if (linhas.size > LINHAS_NA_TELA) {
         Text("Mostrando as primeiras $LINHAS_NA_TELA de ${linhas.size} linhas.", style = MaterialTheme.typography.bodySmall)
     }
-    TextButton(onClick = { aoGuardar(anexo) }) { Text("Guardar na base deste atendimento") }
+    TextButton(onClick = { aoGuardar(anexo) }, enabled = !bloqueadoOcr) {
+        Text("Guardar na base deste atendimento")
+    }
+
+    recorteAberto?.let { (linha, bmp) ->
+        AlertDialog(
+            onDismissRequest = { recorteAberto = null },
+            title = { Text("Recorte · ${linha.origem}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Recorte original de ${linha.origem}",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(linha.texto, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { recorteAberto = null }) { Text("Fechar") }
+            }
+        )
+    }
 }

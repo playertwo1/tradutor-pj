@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -54,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -354,6 +358,7 @@ fun BibliotecaConteudo(
 
     Text(
         "Biblioteca",
+        modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold
     )
@@ -704,107 +709,116 @@ fun FolhaFiltrosBiblioteca(
         onDismissRequest = aoFechar,
         sheetState = sheetState
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(
-                "Filtrar biblioteca",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Produto", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Escolha(
-                    lista = listOf("Todos") + produtos,
-                    atual = rascunho.produto ?: "Todos"
-                ) { escolhido ->
-                    rascunho = rascunho.copy(produto = if (escolhido == "Todos") null else escolhido)
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("A partir da data", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { abrirCalendario = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(
-                            if (rascunho.desdeTexto.isBlank()) "Selecionar data" else "A partir de ${rascunho.desdeTexto}"
-                        )
-                    }
-                    if (rascunho.desdeTexto.isNotBlank()) {
-                        TextButton(
-                            onClick = { rascunho = rascunho.copy(desdeTexto = "") },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("Limpar data")
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    "Somente favoritos",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    "Filtrar biblioteca",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
                 )
-                Switch(
-                    checked = rascunho.somenteFavoritos,
-                    onCheckedChange = { rascunho = rascunho.copy(somenteFavoritos = it) }
-                )
-            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Coleção", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (colecoes.colecoes.isEmpty()) {
-                    Text(
-                        "Nenhuma coleção criada ainda.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Produto", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Escolha(
+                        lista = listOf("Todos") + produtos,
+                        atual = rascunho.produto ?: "Todos"
+                    ) { escolhido ->
+                        rascunho = rascunho.copy(produto = if (escolhido == "Todos") null else escolhido)
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("A partir da data", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = rascunho.colecaoId == null,
-                            onClick = { rascunho = rascunho.copy(colecaoId = null) },
-                            label = { Text("Todas") },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                        OutlinedButton(
+                            onClick = { abrirCalendario = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                if (rascunho.desdeTexto.isBlank()) "Selecionar data" else "A partir de ${rascunho.desdeTexto}"
+                            )
+                        }
+                        if (rascunho.desdeTexto.isNotBlank()) {
+                            TextButton(
+                                onClick = { rascunho = rascunho.copy(desdeTexto = "") },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Limpar data")
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Somente favoritos",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Switch(
+                        checked = rascunho.somenteFavoritos,
+                        onCheckedChange = { rascunho = rascunho.copy(somenteFavoritos = it) }
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Coleção", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    if (colecoes.colecoes.isEmpty()) {
+                        Text(
+                            "Nenhuma coleção criada ainda.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        colecoes.colecoes.forEach { col ->
+                    } else {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             FilterChip(
-                                selected = rascunho.colecaoId == col.id,
-                                onClick = { rascunho = rascunho.copy(colecaoId = col.id) },
-                                label = { Text(col.nome) },
+                                selected = rascunho.colecaoId == null,
+                                onClick = { rascunho = rascunho.copy(colecaoId = null) },
+                                label = { Text("Todas") },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
+                            colecoes.colecoes.forEach { col ->
+                                FilterChip(
+                                    selected = rascunho.colecaoId == col.id,
+                                    onClick = { rascunho = rascunho.copy(colecaoId = col.id) },
+                                    label = { Text(col.nome) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            HorizontalDivider()
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -892,12 +906,13 @@ fun ColecoesConteudo(
     var aba by rememberSaveable { mutableStateOf(AbaColecoes.TODOS.name) }
     val abaAtual = AbaColecoes.valueOf(aba)
     var colecaoAbertaId by rememberSaveable { mutableStateOf<String?>(null) }
-    var renomearAlvo by remember { mutableStateOf<Colecao?>(null) }
-    var textoNovoNome by remember { mutableStateOf("") }
-    var textoNovaColecao by remember { mutableStateOf("") }
+    var renomearAlvoId by rememberSaveable { mutableStateOf<String?>(null) }
+    var textoNovoNome by rememberSaveable { mutableStateOf("") }
+    var textoNovaColecao by rememberSaveable { mutableStateOf("") }
 
     Text(
         "Favoritos e coleções",
+        modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold
     )
@@ -1090,7 +1105,7 @@ fun ColecoesConteudo(
                                             onClick = {
                                                 menuAberto = false
                                                 textoNovoNome = col.nome
-                                                renomearAlvo = col
+                                                renomearAlvoId = col.id
                                             }
                                         )
                                         DropdownMenuItem(
@@ -1278,6 +1293,8 @@ fun ColecoesConteudo(
     Spacer(Modifier.height(84.dp))
 
     if (abrirDialogoCriar) {
+        val erroCriar = validarNomeColecao(colecoes, textoNovaColecao)
+        val mostrarErroCriar = erroCriar != null && textoNovaColecao.isNotEmpty()
         AlertDialog(
             onDismissRequest = {
                 textoNovaColecao = ""
@@ -1290,13 +1307,20 @@ fun ColecoesConteudo(
                     onValueChange = { textoNovaColecao = it },
                     label = { Text("Nome da coleção") },
                     singleLine = true,
+                    isError = mostrarErroCriar,
+                    supportingText = if (mostrarErroCriar) {
+                        { Text(erroCriar!!.mensagem) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = erroCriar == null,
                     onClick = {
-                        if (textoNovaColecao.isNotBlank()) {
+                        if (erroCriar == null) {
                             aoCriarColecao(textoNovaColecao)
                             textoNovaColecao = ""
                             aoFecharDialogoCriar()
@@ -1319,10 +1343,12 @@ fun ColecoesConteudo(
         )
     }
 
-    val alvo = renomearAlvo
+    val alvo = renomearAlvoId?.let { id -> colecoes.colecoes.find { it.id == id } }
     if (alvo != null) {
+        val erroRenomear = validarNomeColecao(colecoes, textoNovoNome, ignorarId = alvo.id)
+        val mostrarErroRenomear = erroRenomear != null && erroRenomear != ErroNomeColecao.SEM_ALTERACAO
         AlertDialog(
-            onDismissRequest = { renomearAlvo = null },
+            onDismissRequest = { renomearAlvoId = null },
             title = { Text("Renomear coleção") },
             text = {
                 OutlinedTextField(
@@ -1330,15 +1356,20 @@ fun ColecoesConteudo(
                     onValueChange = { textoNovoNome = it },
                     label = { Text("Novo nome da coleção") },
                     singleLine = true,
+                    isError = mostrarErroRenomear,
+                    supportingText = erroRenomear?.let { erro ->
+                        { Text(erro.mensagem) }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 TextButton(
+                    enabled = erroRenomear == null,
                     onClick = {
-                        if (textoNovoNome.isNotBlank()) {
+                        if (erroRenomear == null) {
                             aoRenomearColecao(alvo.id, textoNovoNome)
-                            renomearAlvo = null
+                            renomearAlvoId = null
                         }
                     }
                 ) {
@@ -1346,7 +1377,7 @@ fun ColecoesConteudo(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renomearAlvo = null }) {
+                TextButton(onClick = { renomearAlvoId = null }) {
                     Text("Cancelar")
                 }
             }

@@ -128,5 +128,20 @@ internal fun revisorPelaIa(
     respostaDoRevisor(chamarIa(provedor, instrucaoRevisor(copia), token))
 }
 
-/** Revisor ligado ao cofre desta instalação. Só lê token de sessão ativa, no momento do envio. */
-fun revisorDoCofre(cofre: Cofre): Revisor = revisorPelaIa({ provedor -> cofre.sessoes.tokenParaUso(servico(provedor)) })
+/** Revisor ligado ao cofre desta instalação. Renova token expirado no momento do envio. */
+fun revisorDoCofre(cofre: Cofre): Revisor = revisorDoCofre(cofre, renovar = ::renovarCodex)
+
+internal fun revisorDoCofre(
+    cofre: Cofre,
+    renovar: (String) -> Credencial,
+    chamarIa: (provedor: String, texto: String, token: String) -> String = { provedor, texto, token ->
+        if (provedor == GPT) Chat.gerar(texto, token) else Gemini.gerar(texto, token)
+    },
+    verificarConta: (provedor: String, token: String) -> Unit = { provedor, token ->
+        if (provedor == GEM) verificarGoogle(token)
+    }
+): Revisor = revisorPelaIa(
+    tokenDo = { provedor -> obterOuRenovarToken(provedor, cofre, renovar) },
+    chamarIa = chamarIa,
+    verificarConta = verificarConta
+)

@@ -355,7 +355,7 @@ fun CentralCompartilhamento(
 
         if (historico.isNotEmpty()) {
             Secao("Histórico de preparações") {
-                val data = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
+                val data = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("pt-BR"))
                 historico.forEach { r ->
                     Column {
                         Text(
