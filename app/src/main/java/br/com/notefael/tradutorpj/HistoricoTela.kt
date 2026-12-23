@@ -35,7 +35,9 @@ data class RevisaoVista(
     val texto: String,
     val valores: List<String>,
     val atualNumero: Int,
-    val aprovada: Boolean
+    val aprovada: Boolean,
+    val id: String = "",
+    val atual: Boolean = numero == atualNumero
 )
 
 private val fuso = ZoneId.of("America/Sao_Paulo")
@@ -63,8 +65,14 @@ fun linhasDoHistorico(revisoes: List<Revisao>, datas: Map<String, Long>, aprovad
     val porId = ordenadas.associateBy { it.id }
     val ultima = ordenadas.lastOrNull()?.id
     return ordenadas.mapIndexed { i, r ->
-        val anterior = r.origemId?.let { porId[it]?.conteudo } ?: ordenadas.getOrNull(i - 1)?.conteudo
-        LinhaHistorico(r.id, r.numero, rotuloData(datas[r.id]), motivoEntre(anterior, r.conteudo), r.id == aprovadaId, r.id == ultima)
+        val origem = r.origemId?.let { porId[it] }
+        val anterior = origem?.conteudo ?: ordenadas.getOrNull(i - 1)?.conteudo
+        val motivo = if (origem != null && origem.conteudo == r.conteudo) {
+            "Restaurada da revisão ${origem.numero}"
+        } else {
+            motivoEntre(anterior, r.conteudo)
+        }
+        LinhaHistorico(r.id, r.numero, rotuloData(datas[r.id]), motivo, r.id == aprovadaId, r.id == ultima)
     }
 }
 
@@ -81,7 +89,9 @@ fun vistaReaberta(historico: Historico, id: String): RevisaoVista {
         vista.conteudo.texto,
         vista.conteudo.valores.toSortedMap().map { "${it.key}: ${it.value}" },
         atual.numero,
-        historico.aprovada()?.id == vista.id
+        historico.aprovada()?.id == vista.id,
+        id = vista.id,
+        atual = vista.id == atual.id
     )
 }
 
@@ -95,6 +105,7 @@ fun HistoricoPainel(
     aoFechar: () -> Unit,
     aoEscolher: (String) -> Unit,
     aoReabrir: (String) -> Unit,
+    aoRestaurar: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,6 +148,14 @@ fun HistoricoPainel(
             Text(it.texto)
             it.valores.forEach { valor -> Text(valor) }
             Text("A revisão ${it.atualNumero} continua sendo a atual. Nada foi substituído.")
+            if (!it.atual && aoRestaurar != null && it.id.isNotBlank()) {
+                Text(
+                    "Restaurar cria um novo rascunho para revisão e preserva a revisão atual e a versão aprovada.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Botao("Restaurar como novo rascunho") { aoRestaurar(it.id) }
+            }
         }
     }
 }

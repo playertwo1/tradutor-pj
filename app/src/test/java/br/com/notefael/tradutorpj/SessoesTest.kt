@@ -308,6 +308,48 @@ class SessoesTest {
         assertNull(cofre.ler("ChatGPT.renova"))
     }
 
+    @Test
+    fun revisorDoCofreRenovaTokenExpiradoAntesDeChamarIa() {
+        val cofre = cofreDeTeste()
+        val futuro = System.currentTimeMillis() + 60_000
+        cofre.guardar("ChatGPT", "access-expirado")
+        cofre.guardar("ChatGPT.expira", "1")
+        cofre.guardar("ChatGPT.renova", "refresh-revisor")
+        var tokenUsado = ""
+        val revisor = revisorDoCofre(
+            cofre = cofre,
+            renovar = { refresh ->
+                assertEquals("refresh-revisor", refresh)
+                Credencial("access-revisor-novo", futuro, "refresh-revisor-2")
+            },
+            chamarIa = { _, _, token ->
+                tokenUsado = token
+                """{"resumo":"Conferido.","posicao":"MANTEM","achados":[]}"""
+            }
+        )
+        val resposta = revisor.revisar(GPT, "cópia mínima")
+        assertEquals("access-revisor-novo", tokenUsado)
+        assertEquals("Conferido.", resposta.resumo)
+        assertEquals("refresh-revisor-2", cofre.ler("ChatGPT.renova"))
+    }
+
+    @Test
+    fun revisorDoCofreRevogaSessaoQuandoRefreshFalhaCom401() {
+        val cofre = cofreDeTeste()
+        cofre.guardar("ChatGPT", "access-expirado")
+        cofre.guardar("ChatGPT.expira", "1")
+        cofre.guardar("ChatGPT.renova", "refresh-revogado")
+        val revisor = revisorDoCofre(
+            cofre = cofre,
+            renovar = { throw Falha(401) },
+            chamarIa = { _, _, _ -> error("Não deveria chamar IA") }
+        )
+        val erro = falhou { revisor.revisar(GPT, "cópia mínima") }
+        assertTrue(erro is Falha)
+        assertEquals(401, (erro as Falha).codigo)
+        assertEquals(Estado.Recusada, cofre.sessoes.estado(Servico.CHATGPT))
+    }
+
     private fun entrarComRefresh(servico: Servico, token: String, refresh: String) {
         val tentativa = sessoes.iniciar(servico)
         assertTrue(sessoes.concluir(servico, tentativa, token, validade, refresh))

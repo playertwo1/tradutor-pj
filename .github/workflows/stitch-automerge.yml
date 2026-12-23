@@ -15,6 +15,7 @@ jobs:
   wait-for-checks:
     name: Wait for CI checks
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     permissions:
       contents: read
       checks: read

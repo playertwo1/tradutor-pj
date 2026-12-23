@@ -160,10 +160,14 @@ fun avisosDeInstrucao(c: Comparacao): List<String> = c.instrucoes.map {
 
 /**
  * Extrai texto para a prévia. TXT e CSV saem linha a linha: a linha escolhida é a linha do arquivo.
- * Planilha e Word saem com aba e célula ou seção. PDF e imagem ficam sem texto até M31.
+ * Planilha e Word saem com aba e célula ou seção. PDF e imagem usam [leitorMidia] local (PDFBox + ML Kit OCR offline).
  * Arquivo recusado falha em vez de entregar texto parcial.
  */
-class ExtratorDeMateriais(private val bytesMaximos: Long = LimitesDocumento.TAMANHO_MAXIMO_BYTES) : ExtratorAnexo {
+class ExtratorDeMateriais(
+    private val bytesMaximos: Long = LimitesDocumento.TAMANHO_MAXIMO_BYTES,
+    private val leitorMidia: LeitorPdfOcr? = null,
+    private val aoLerMidia: ((ResultadoLeituraMidia) -> Unit)? = null
+) : ExtratorAnexo {
     private val simples = ExtratorTextoSimples()
 
     override fun extrair(tipo: TipoAnexo, conteudo: InputStream, limite: Int, cancelamento: Cancelamento): String? = when (tipo) {
@@ -176,7 +180,20 @@ class ExtratorDeMateriais(private val bytesMaximos: Long = LimitesDocumento.TAMA
             val leitura = lerWord(lerTudo(conteudo, cancelamento, bytesMaximos), LimitesDocumento.PADRAO)
             revisao(leitura.recusa, textoParaRevisao(leitura))
         }
-        TipoAnexo.PDF, TipoAnexo.IMAGEM -> null
+        TipoAnexo.PDF -> {
+            val leitor = leitorMidia ?: return null
+            val bytes = lerTudo(conteudo, cancelamento, bytesMaximos)
+            val resultado = leitor.lerPdf(bytes, limite, cancelamento)
+            aoLerMidia?.invoke(resultado)
+            if (resultado.ilegivel) null else formatarTextoExtraido(resultado.linhas, limite)
+        }
+        TipoAnexo.IMAGEM -> {
+            val leitor = leitorMidia ?: return null
+            val bytes = lerTudo(conteudo, cancelamento, bytesMaximos)
+            val resultado = leitor.lerImagem(bytes, limite, cancelamento)
+            aoLerMidia?.invoke(resultado)
+            if (resultado.ilegivel) null else formatarTextoExtraido(resultado.linhas, limite)
+        }
     }
 
     /** Tira a linha de título da revisão. Sem texto útil, nulo. */
@@ -211,11 +228,25 @@ fun previaDoPedido(
     linhasDeAnexo: Map<String, Set<Int>>,
     base: BaseConhecimento,
     sessao: SessaoConhecimento,
-    trechosDeBase: Map<String, List<TrechoCitavel>>
+    trechosDeBase: Map<String, List<TrechoCitavel>>,
+    revisoesOcr: Map<String, RevisaoOcrAnexo> = emptyMap()
 ): PreviaEnvio {
     val doAnexo = anexos
         .filter { temTexto(it) && linhasDeAnexo[it.id].orEmpty().isNotEmpty() }
-        .map { itemDeAnexo(it, linhasDeAnexo[it.id].orEmpty()) }
+        .map { anexo ->
+            val revisao = revisoesOcr[anexo.id]
+            val metadados = buildMap {
+                if (revisao != null && revisao.paginas > 0 && anexo.tipo == TipoAnexo.PDF) {
+                    put(MetadadoEnvio.PAGINAS, "${revisao.paginas}")
+                }
+            }
+            itemDeAnexo(
+                anexo,
+                linhasDeAnexo[anexo.id].orEmpty(),
+                metadados = metadados,
+                confiancaOcr = revisao?.confiancaEfetiva
+            )
+        }
     val materiais = base.materiais(sessao)
     val daBase = trechosDeBase.filterValues { it.isNotEmpty() }.mapNotNull { (id, trechos) ->
         materiais.firstOrNull { it.id == id }?.let { itemDeMaterial(it, trechos) }
@@ -285,13 +316,25 @@ fun motivoRecusaDoTrecho(texto: String): String? = when (impedimentoDaRegra(text
 fun montarInclusao(
     anexos: List<Anexo>,
     linhasEscolhidas: Map<String, Set<Int>>,
-    trechosEscolhidos: Map<String, List<TrechoCitavel>>
+    trechosEscolhidos: Map<String, List<TrechoCitavel>>,
+    revisoesOcr: Map<String, RevisaoOcrAnexo> = emptyMap()
 ): InclusaoMateriais {
     val candidatos = mutableListOf<TrechoIncluido>()
+    val bloqueadosOcr = mutableListOf<String>()
     for (anexo in anexos) {
-        val texto = (anexo.estado as? EstadoAnexo.PreviaPronta)?.texto ?: continue
+        val revisao = revisoesOcr[anexo.id]
+        val selecionadas = linhasEscolhidas[anexo.id].orEmpty().sorted()
+        if (selecionadas.isEmpty()) continue
+        if (revisao != null && revisao.bloqueadoParaEnvio) {
+            bloqueadosOcr += "${anexo.nome}: " + (
+                revisao.motivoIlegivel
+                    ?: "confirme os valores de baixa confiança do OCR antes de incluir no pedido."
+                )
+            continue
+        }
+        val texto = revisao?.textoFormatado() ?: (anexo.estado as? EstadoAnexo.PreviaPronta)?.texto ?: continue
         val linhasDoTexto = texto.lines()
-        for (numero in linhasEscolhidas[anexo.id].orEmpty().sorted()) {
+        for (numero in selecionadas) {
             val linha = linhasDoTexto.getOrNull(numero - 1)?.trim() ?: continue
             candidatos += TrechoIncluido("anexo:${anexo.id}:$numero", "${anexo.nome}, linha $numero", linha)
         }
@@ -302,7 +345,7 @@ fun montarInclusao(
 
     val vistos = HashSet<String>()
     val aceitos = mutableListOf<TrechoIncluido>()
-    val recusados = mutableListOf<String>()
+    val recusados = bloqueadosOcr.toMutableList()
     var tamanho = 0
     for (c in candidatos) {
         if (!vistos.add(c.chave) || c.texto.isBlank()) continue
@@ -345,9 +388,17 @@ fun repositorioDeMateriais(contexto: Context): RepositorioMateriais = Repositori
 class MateriaisAtendimentoEstado(
     val repositorio: RepositorioMateriais,
     val atendimentoId: String,
-    extrator: ExtratorAnexo = ExtratorDeMateriais()
+    extrator: ExtratorAnexo? = null,
+    leitorMidia: LeitorPdfOcr? = null
 ) {
-    private val anexos = AnexosAtendimento(atendimentoId, repositorio.armazenamento(), extrator = extrator)
+    @Volatile
+    private var ultimoResultadoMidia: ResultadoLeituraMidia? = null
+
+    private val extratorEfetivo: ExtratorAnexo = extrator ?: ExtratorDeMateriais(
+        leitorMidia = leitorMidia,
+        aoLerMidia = { ultimoResultadoMidia = it }
+    )
+    private val anexos = AnexosAtendimento(atendimentoId, repositorio.armazenamento(), extrator = extratorEfetivo)
 
     var itens by mutableStateOf<List<Anexo>>(emptyList())
         private set
@@ -376,6 +427,7 @@ class MateriaisAtendimentoEstado(
 
     val linhas = mutableStateMapOf<String, Set<Int>>()
     val trechos = mutableStateMapOf<String, List<TrechoCitavel>>()
+    val revisoesOcr = mutableStateMapOf<String, RevisaoOcrAnexo>()
 
     /** Lê o disco. Bloqueia: chame fora da thread principal. */
     fun carregarDoDisco(): DadosAtendimento = repositorio.carregar(atendimentoId)
@@ -435,7 +487,43 @@ class MateriaisAtendimentoEstado(
 
     /** Copia e extrai o arquivo. Bloqueia: chame fora da thread principal. */
     fun processar(id: String) {
+        ultimoResultadoMidia = null
         anexos.processar(id)
+        val midia = ultimoResultadoMidia
+        if (midia != null) {
+            revisoesOcr[id] = RevisaoOcrAnexo(
+                linhas = midia.linhas,
+                paginas = midia.paginas,
+                usouOcr = midia.usouOcr,
+                ilegivel = midia.ilegivel,
+                motivoIlegivel = midia.motivoIlegivel
+            )
+        }
+    }
+
+    fun corrigirLinhaOcr(anexoId: String, numeroLinha: Int, novoTexto: String) {
+        val atual = revisoesOcr[anexoId] ?: return
+        val limpo = novoTexto.trim()
+        if (limpo.isEmpty()) return
+        val novasLinhas = atual.linhas.map { linha ->
+            if (linha.numero == numeroLinha) {
+                linha.copy(texto = limpo, confianca = 1.0, editada = true)
+            } else {
+                linha
+            }
+        }
+        revisoesOcr[anexoId] = atual.copy(linhas = novasLinhas)
+        aviso = if (revisoesOcr[anexoId]?.pendentes.isNullOrEmpty()) {
+            "Valores OCR conferidos. Agora você pode selecionar as linhas para o pedido."
+        } else {
+            "Linha $numeroLinha atualizada e confirmada."
+        }
+    }
+
+    fun confirmarLinhaOcr(anexoId: String, numeroLinha: Int) {
+        val atual = revisoesOcr[anexoId] ?: return
+        val alvo = atual.linhas.firstOrNull { it.numero == numeroLinha } ?: return
+        corrigirLinhaOcr(anexoId, numeroLinha, alvo.texto)
     }
 
     fun cancelar(id: String) {
@@ -457,6 +545,7 @@ class MateriaisAtendimentoEstado(
     fun remover(id: String) {
         base = removerAnexoDaBase(anexos, base, sessao, id)
         linhas.remove(id)
+        revisoesOcr.remove(id)
         incluidos = incluidos.filterNot { it.chave.startsWith("anexo:$id:") }
         podarFonte(chaveDoAnexo(id))
         atualizar()
@@ -464,13 +553,26 @@ class MateriaisAtendimentoEstado(
     }
 
     fun alternarLinha(id: String, numero: Int) {
+        if (revisoesOcr[id]?.bloqueadoParaEnvio == true) {
+            aviso = "Confirme os valores de baixa confiança do OCR antes de selecionar linhas."
+            return
+        }
         val atuais = linhas[id].orEmpty()
         linhas[id] = if (numero in atuais) atuais - numero else atuais + numero
         salvar()
     }
 
     fun guardarNaBase(anexo: Anexo) {
-        when (val r = guardarAnexo(base, sessao, anexo)) {
+        val revisao = revisoesOcr[anexo.id]
+        if (revisao != null && revisao.bloqueadoParaEnvio) {
+            aviso = revisao.motivoIlegivel
+                ?: "Confirme os valores de baixa confiança do OCR antes de guardar na base."
+            return
+        }
+        val anexoParaBase = revisao?.textoFormatado()?.let { textoAtualizado ->
+            anexo.copy(estado = EstadoAnexo.PreviaPronta(textoAtualizado))
+        } ?: anexo
+        when (val r = guardarAnexo(base, sessao, anexoParaBase)) {
             is GuardaAnexo.Guardado -> {
                 base = r.base
                 aviso = "“${anexo.nome}” guardado na base deste atendimento."
@@ -522,7 +624,7 @@ class MateriaisAtendimentoEstado(
             aviso = "Escolha linhas de arquivos ou trechos da base antes de incluir no pedido."
             return false
         }
-        val inclusao = montarInclusao(anexos.itens(), linhas.toMap(), trechos.toMap())
+        val inclusao = montarInclusao(anexos.itens(), linhas.toMap(), trechos.toMap(), revisoesOcr.toMap())
         incluidos = inclusao.incluidos
         recusas = inclusao.recusados
         aviso = if (inclusao.incluidos.isEmpty()) {
@@ -555,7 +657,10 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             null
         }
     }
-    val estado = remember(atendimentoId) { atendimentoId?.let { MateriaisAtendimentoEstado(repositorio, it) } }
+    val leitorMidia = remember(contexto) { leitorPdfOcrAndroid(contexto) }
+    val estado = remember(atendimentoId, leitorMidia) {
+        atendimentoId?.let { MateriaisAtendimentoEstado(repositorio, it, leitorMidia = leitorMidia) }
+    }
     var destinatario by remember { mutableStateOf("") }
     var comparacao by remember { mutableStateOf<Comparacao?>(null) }
     val comparados = remember { mutableStateListOf<String>() }
@@ -622,7 +727,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     }
 
     val escolhido = e.linhas.values.any { it.isNotEmpty() } || e.trechos.values.any { it.isNotEmpty() }
-    val proposta = montarInclusao(e.itens, e.linhas.toMap(), e.trechos.toMap())
+    val proposta = montarInclusao(e.itens, e.linhas.toMap(), e.trechos.toMap(), e.revisoesOcr.toMap())
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TituloSecao("Materiais deste atendimento")
@@ -653,7 +758,16 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             aoRepetir = { id -> repetir(id) },
             aoRemover = { id -> e.remover(id) },
             aoAlternarLinha = { id, numero -> e.alternarLinha(id, numero) },
-            aoGuardar = { anexo -> e.guardarNaBase(anexo) }
+            aoGuardar = { anexo -> e.guardarNaBase(anexo) },
+            revisoesOcr = e.revisoesOcr,
+            aoCorrigirLinhaOcr = { id, numero, novoTexto -> e.corrigirLinhaOcr(id, numero, novoTexto) },
+            aoConfirmarLinhaOcr = { id, numero -> e.confirmarLinhaOcr(id, numero) },
+            carregarRecorte = { anexo, regiao ->
+                anexo.caminho?.let { caminho ->
+                    val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
+                    if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null
+                }
+            }
         )
 
         ConhecimentoTela(
