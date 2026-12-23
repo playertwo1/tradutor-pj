@@ -22,6 +22,7 @@ O gerente pede uma explicação, confere de onde vieram os números, aprova uma 
 12. **Fontes e documentos (23/12/2026).** Origem dos números no HTML e no PDF, histórico do período na pesquisa e comparação de documentos com testes de tela ([M26](docs/reviews/M26.md), [M25](docs/reviews/M25.md), [M33](docs/reviews/M33.md)).
 13. **Queda ao rolar Compartilhar (23/12/2026).** Rolar a tela até o fim fechava o app. Corrigido e conferido no emulador; falta o celular ([M44](docs/reviews/M44.md)).
 14. **Arquivos e regras (23/12/2026).** Origem dos números também no PowerPoint, Excel, cards e vídeo, central ligada ao aprovado e regras pessoais no pedido à IA ([M26](docs/reviews/M26.md), [M49](docs/reviews/M49.md), [M51](docs/reviews/M51.md)). Aceites abertos.
+15. **Capítulos no explicador aprovado (23/12/2026).** O leitor em capítulos existia sem nenhuma tela que o abrisse. Agora Apresentar tem "Ver em capítulos" nos quatro produtos, com quatro formatos, comparação de prazos e o mesmo cenário da apresentação ([M37](docs/reviews/M37.md), [M38](docs/reviews/M38.md), [M39](docs/reviews/M39.md)). Aceites abertos; linha do tempo depende de decisão ([M40](docs/reviews/M40.md)).
 
 ## Entregas e fichas
 

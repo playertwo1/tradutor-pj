@@ -46,6 +46,7 @@ enum class UnidadeCapitulo(val simbolo: String, val grandeza: String, val period
             REAL_ANO -> "R$ $numero/ano"
             REAL_KWH -> "R$ $numero/kWh"
             PERCENTUAL -> "$numero%"
+            MESES -> if (valor.compareTo(BigDecimal.ONE) == 0) "1 mês" else "$numero $simbolo"
             else -> "$numero $simbolo"
         }
     }

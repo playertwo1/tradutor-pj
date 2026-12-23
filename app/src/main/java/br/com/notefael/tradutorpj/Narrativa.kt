@@ -13,7 +13,7 @@ enum class FormatoNarrativa(
     internal val mostraIndicadores: Boolean,
     internal val mostraGraficos: Boolean
 ) {
-    INFOGRAFICO("infográfico vertical", "Bloco", false, true, false),
+    INFOGRAFICO("infográfico vertical", "Bloco", false, true, true),
     SLIDES("sequência de slides", "Slide", false, true, true),
     RELATORIO("relatório executivo", "Seção", true, true, true),
     RESUMO("resumo", "Tópico", false, false, false)

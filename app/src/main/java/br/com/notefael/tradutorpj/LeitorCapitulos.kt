@@ -37,11 +37,11 @@ data class PosicaoLeitor(val capitulo: String, val formato: String, val cenario:
         .toString()
 
     companion object {
-        fun padrao(modelo: ModeloCapitulos): PosicaoLeitor = PosicaoLeitor(modelo.capitulos.first().id, FormatoNarrativa.RELATORIO.name.lowercase(), idCenario(PRAZOS_COMPARADOS.first()), 0)
+        fun padrao(modelo: ModeloCapitulos, prazo: Int = PRAZOS_COMPARADOS.first()): PosicaoLeitor = PosicaoLeitor(modelo.capitulos.first().id, FormatoNarrativa.RELATORIO.name.lowercase(), idCenario(prazo), 0)
 
         /** Versão, capítulo, formato ou cenário desconhecido caem no padrão, campo a campo. */
-        fun reabrir(json: String?, modelo: ModeloCapitulos): PosicaoLeitor {
-            val base = padrao(modelo)
+        fun reabrir(json: String?, modelo: ModeloCapitulos, prazos: List<Int> = PRAZOS_COMPARADOS, prazoPadrao: Int = prazos.first()): PosicaoLeitor {
+            val base = padrao(modelo, prazoPadrao)
             if (json == null) return base
             val o = try {
                 JSONObject(json)
@@ -55,7 +55,7 @@ data class PosicaoLeitor(val capitulo: String, val formato: String, val cenario:
             return PosicaoLeitor(
                 capitulo = if (modelo.capitulos.any { it.id == capitulo }) capitulo else base.capitulo,
                 formato = if (FORMATOS_LEITOR.any { it.name.lowercase() == formato }) formato else base.formato,
-                cenario = if (PRAZOS_COMPARADOS.any { idCenario(it) == cenario }) cenario else base.cenario,
+                cenario = if (prazos.any { idCenario(it) == cenario }) cenario else base.cenario,
                 passo = o.optInt("passo", 0).coerceAtLeast(0)
             )
         }
@@ -92,7 +92,14 @@ private fun capituloJson(c: CapituloLido): JSONObject = JSONObject()
     .put("indicadores", JSONArray(c.indicadores.map(::valorJson)))
     .put(
         "graficos",
-        JSONArray(c.graficos.map { g -> JSONObject().put("titulo", g.titulo).put("alternativo", g.textoAlternativo) })
+        JSONArray(
+            c.graficos.map { g ->
+                val barras = g.series.filter { it.valor != null }.map { s ->
+                    JSONObject().put("rotulo", s.rotulo).put("texto", g.unidade.formatar(s.valor!!, 2)).put("valor", s.valor.toDouble()).put("traco", s.traco.name.lowercase())
+                }
+                JSONObject().put("titulo", g.titulo).put("alternativo", g.textoAlternativo).put("barras", JSONArray(barras))
+            }
+        )
     )
 
 /** O rótulo é o prazo atual do cenário; um cenário editado depois de criado leva "(editado)". */
@@ -165,20 +172,27 @@ fun htmlLeitorCapitulos(
     titulo: String,
     posicao: PosicaoLeitor,
     operacao: OperacaoTemporal? = null,
-    cenarios: Comparador = cenariosDePrazo(estado)
+    cenarios: Comparador = cenariosDePrazo(estado),
+    /** Tema escolhido no app. Null segue o aparelho. */
+    escuro: Boolean? = null
 ): String {
+    val temaEscuro = when (escuro) {
+        true -> "all"
+        false -> "not all"
+        null -> "(prefers-color-scheme:dark)"
+    }
     val dados = payloadLeitor(estado, roteiro, titulo, posicao, operacao, cenarios).toString().replace("<", "\\u003c")
     return """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"><title>Tradutor PJ · Leitor</title>
 <style>
-:root{--ink:#0f1f38;--muted:#475b78;--primary:#0d3b7a;--accent:#1954a6;--soft:#eaf0fa;--border:#cbd7e8;--draft:#d97706;--bg:#f5f8fc;--surface:#ffffff}
-@media (prefers-color-scheme:dark){:root{--ink:#e8eef8;--muted:#9fb0c8;--primary:#3b82f6;--accent:#60a5fa;--soft:#1a2a44;--border:#2c3f5f;--draft:#fbbf24;--bg:#0b1424;--surface:#131f33}}
+:root{--ink:#0f1f38;--muted:#475b78;--primary:#0d3b7a;--accent:#1954a6;--soft:#eaf0fa;--border:#cbd7e8;--draft:#d97706;--bg:#f5f8fc;--surface:#ffffff;--sobre:#ffffff}
+@media $temaEscuro{:root{--ink:#e8eef8;--muted:#9fb0c8;--primary:#60a5fa;--sobre:#0b1424;--accent:#60a5fa;--soft:#1a2a44;--border:#2c3f5f;--draft:#fbbf24;--bg:#0b1424;--surface:#131f33}}
 body{font:1rem/1.5 system-ui,sans-serif;margin:0;padding:16px;color:var(--ink);background:var(--bg);overflow-wrap:anywhere}
 main{max-width:920px;margin:0 auto}
 h1{font-size:1.5rem;color:var(--primary);margin:8px 0}
 h2{font-size:1.125rem;color:var(--primary);margin:4px 0}
 h3{font-size:1rem;margin:12px 0 4px}
 button{min-height:48px;min-width:48px;padding:8px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
-button[aria-pressed=true]{background:var(--primary);color:#fff;border-color:var(--primary)}
+button[aria-pressed=true]{background:var(--primary);color:var(--sobre);border-color:var(--primary)}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .bloco{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;margin:12px 0}
@@ -187,18 +201,27 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);ou
 .rotulo{font-size:.875rem;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+td{white-space:nowrap}
+th{overflow-wrap:normal}
+th:first-child{position:sticky;left:0;background:var(--surface)}
+#tabela{overflow-x:auto}
 th[aria-current=true]{text-decoration:underline}
+.barra{height:14px;border-radius:7px;min-width:2px;background:var(--accent)}
+.barra.tracejado{background:repeating-linear-gradient(90deg,var(--accent) 0 8px,transparent 8px 12px)}
+.barra.pontilhado{background:repeating-linear-gradient(90deg,var(--accent) 0 3px,transparent 3px 7px)}
+.barra.traco_ponto{background:repeating-linear-gradient(90deg,var(--accent) 0 8px,transparent 8px 11px,var(--accent) 11px 13px,transparent 13px 16px)}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 li.estimativa{border-left:4px dashed var(--draft);padding-left:8px;margin:8px 0}
 li.realizado{border-left:4px solid var(--primary);padding-left:8px;margin:8px 0}
 footer{margin-top:24px;font-size:.875rem;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
-<header><div class="grupo" role="group" aria-label="Capítulos" id="capitulos"></div><div class="grupo" role="group" aria-label="Formato" id="formatos"></div><div class="grupo"><button type="button" id="resumo">Resumo</button></div></header>
+<header><div class="grupo" role="group" aria-label="Capítulos" id="capitulos"></div><div class="grupo" role="group" aria-label="Formato" id="formatos"></div></header>
 <main id="principal" tabindex="-1">
 <h1 id="titulo"></h1>
-<section class="bloco" aria-live="polite"><div class="grupo"><button type="button" id="voltar">Anterior</button><span id="posicao"></span><button type="button" id="avancar">Próximo</button></div></section>
+<section class="bloco" aria-live="polite"><span id="posicao"></span><div class="grupo"><button type="button" id="voltar">Anterior</button><button type="button" id="avancar">Próximo</button></div></section>
 <div id="conteudo"></div>
-<section class="bloco" aria-labelledby="cab-cen"><h2 id="cab-cen">Comparação de prazos</h2><div class="grupo" role="group" aria-label="Cenário de prazo" id="cenarios"></div><div id="tabela"></div></section>
+<section class="bloco" aria-labelledby="cab-cen"><h2 id="cab-cen">Comparação de prazos</h2><div class="grupo" role="group" aria-label="Cenário de prazo" id="cenarios"></div><p class="rotulo">O prazo escolhido fica sublinhado. Arraste a tabela para o lado para ver todos os prazos.</p><div id="tabela" tabindex="0" role="region" aria-label="Tabela de prazos"></div></section>
 <section class="bloco" id="tempo" aria-labelledby="cab-tempo"><h2 id="cab-tempo">Linha do tempo</h2><div class="grupo"><button type="button" id="tocar">Tocar</button><button type="button" id="repetir">Repetir</button><button type="button" id="passoAnt">Passo anterior</button><button type="button" id="passoProx">Próximo passo</button></div><p id="posTempo" aria-live="polite"></p><ol id="etapas"></ol><p id="conclusao"></p><h3>Riscos da operação</h3><ul id="riscosTempo"></ul></section>
 <section class="bloco" id="garantias" aria-label="Resultados, custos, riscos e limitações"></section>
 </main>
@@ -219,6 +242,18 @@ function botao(texto,ativo,acao){var b=no('button',texto);b.type='button';b.setA
 function indiceCap(){for(var i=0;i<caps.length;i++){if(caps[i].id===cap)return i;}return 0;}
 function textoDe(c,id){for(var i=0;i<c.valores.length;i++){if(c.valores[i].id===id)return c.valores[i].texto;}return 'indefinido';}
 function lista(pai,titulo,itens){pai.appendChild(no('h3',titulo));var u=no('ul');itens.forEach(function(t){u.appendChild(no('li',t));});pai.appendChild(u);}
+// As barras são só visuais; o leitor de tela recebe a descrição completa do gráfico.
+function desenho(g){
+ var x=no('div'), b=no('div'), maior=Math.max.apply(null,g.barras.map(function(s){return Math.abs(s.valor);}).concat([0]));
+ b.setAttribute('aria-hidden','true');
+ b.appendChild(no('h3',g.titulo));
+ g.barras.forEach(function(s){
+  b.appendChild(no('div',s.rotulo+': '+s.texto,'rotulo'));
+  var r=no('div',null,'barra '+s.traco);r.style.width=(maior?Math.abs(s.valor)/maior*100:0)+'%';b.appendChild(r);
+ });
+ x.appendChild(b);x.appendChild(no('p',g.alternativo,'so-leitor'));
+ return x;
+}
 function secao(s,mostraTexto){
  var a=no('article',null,'bloco');a.id='sec-'+s.id;
  if(s.id===cap)a.setAttribute('aria-current','true');
@@ -228,25 +263,30 @@ function secao(s,mostraTexto){
  a.appendChild(no('div',s.destaque.texto,'numero'));
  a.appendChild(no('p',s.legenda));
  s.indicadores.forEach(function(v){a.appendChild(no('p',v.rotulo+': '+v.texto));});
- s.graficos.forEach(function(t){a.appendChild(no('p',t,'rotulo'));});
+ if(s.graficos.length)caps.forEach(function(c){if(c.id===s.id)c.graficos.forEach(function(g){a.appendChild(desenho(g));});});
  if(mostraTexto&&s.texto)a.appendChild(no('p',s.texto));
  a.appendChild(no('p',s.transicao,'rotulo'));
  return a;
 }
+// O app lê a posição no próprio documento; a página não chama o app.
+function guardar(){d.capitulo=cap;d.formato=fmt;d.cenario=cen;d.passo=passo;}
 function render(){
+ guardar();
  var i=indiceCap(), f=d.formatos[fmt];
  var cab=vazio(el('capitulos'));
- caps.forEach(function(c){cab.appendChild(botao(c.titulo,c.id===cap,function(){cap=c.id;render();}));});
+ caps.forEach(function(c){cab.appendChild(botao(c.titulo,c.id===cap,function(){irPara(c.id);}));});
  var fm=vazio(el('formatos'));
  Object.keys(nomes).forEach(function(k){fm.appendChild(botao(nomes[k],k===fmt,function(){fmt=k;render();}));});
  el('titulo').textContent=d.titulo+' · '+nomes[fmt];
+ el('voltar').disabled=i<=0;
+ el('avancar').disabled=i>=caps.length-1;
  el('posicao').textContent='Capítulo '+(i+1)+' de '+caps.length+': '+caps[i].titulo;
  var corpo=vazio(el('conteudo'));
  f.secoes.forEach(function(s){if(fmt==='slides'&&s.id!==cap)return;corpo.appendChild(secao(s,fmt==='relatorio'));});
  var cn=vazio(el('cenarios'));
  d.cenarios.forEach(function(c){cn.appendChild(botao(c.rotulo,c.id===cen,function(){cen=c.id;render();}));});
  var t=no('table');
- t.appendChild(no('caption','Valores de cada prazo. A coluna do cenário escolhido fica sublinhada no cabeçalho.'));
+
  var cabecalho=no('tr');cabecalho.appendChild(no('th','Valor'));
  d.cenarios.forEach(function(c){var th=no('th',c.rotulo);if(c.id===cen)th.setAttribute('aria-current','true');cabecalho.appendChild(th);});
  t.appendChild(cabecalho);
@@ -265,6 +305,7 @@ function render(){
 }
 function parar(){if(timer){clearInterval(timer);timer=null;}}
 function renderTempo(){
+ guardar();
  var sec=el('tempo');
  if(!tempo){sec.hidden=true;return;}
  var n=tempo.etapas.length, lista=vazio(el('etapas'));
@@ -297,18 +338,22 @@ function tocarTempo(){
 }
 function irCap(delta){
  var i=indiceCap();
- cap=caps[Math.max(0,Math.min(caps.length-1,i+delta))].id;
- render();
+ irPara(caps[Math.max(0,Math.min(caps.length-1,i+delta))].id);
+}
+// Slides mostram um capítulo por vez; nos outros formatos a página rola até ele.
+function irPara(id){
+ cap=id;render();
+ if(fmt!=='slides')el('sec-'+id).scrollIntoView();
 }
 el('voltar').onclick=function(){irCap(-1);};
 el('avancar').onclick=function(){irCap(1);};
-el('resumo').onclick=function(){fmt='resumo';render();};
 el('tocar').onclick=tocarTempo;
 el('repetir').onclick=function(){if(!tempo)return;parar();passo=0;renderTempo();tocarTempo();};
 el('passoAnt').onclick=function(){if(!tempo)return;parar();passo=Math.max(0,passo-1);renderTempo();};
 el('passoProx').onclick=function(){if(!tempo)return;parar();passo=Math.min(tempo.etapas.length-1,passo+1);renderTempo();};
 var x0=null, principal=el('principal');
-principal.addEventListener('touchstart',function(e){x0=e.touches[0].clientX;},{passive:true});
+// Arrastar a tabela para o lado rola a tabela, não troca de capítulo.
+principal.addEventListener('touchstart',function(e){x0=el('tabela').contains(e.target)?null:e.touches[0].clientX;},{passive:true});
 principal.addEventListener('touchend',function(e){
  if(x0===null)return;
  var dx=e.changedTouches[0].clientX-x0;x0=null;

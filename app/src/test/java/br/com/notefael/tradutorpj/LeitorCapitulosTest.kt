@@ -159,7 +159,7 @@ class LeitorCapitulosTest {
         assertTrue(html.contains("window.estadoLeitor"))
         assertTrue(html.contains("prefers-reduced-motion"))
         assertTrue(html.contains("touchstart") && html.contains("ArrowRight") && html.contains("id=\"avancar\""))
-        for (id in listOf("tocar", "repetir", "passoAnt", "passoProx", "resumo")) assertTrue(id, html.contains("id=\"$id\""))
+        for (id in listOf("tocar", "repetir", "passoAnt", "passoProx")) assertTrue(id, html.contains("id=\"$id\""))
         // O aviso fixo (D15) e o selo de versão viajam no payload que o rodapé mostra.
         val dados = payload(operacao = op)
         assertEquals(aviso, dados.getString("aviso"))

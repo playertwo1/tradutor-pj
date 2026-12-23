@@ -2088,6 +2088,16 @@ fun MainActivity.Aplicativo() {
                                             }
                                         }
                                     }
+                                    val posicaoCapitulos = rememberSaveable(f.id) { mutableStateOf<String?>(null) }
+                                    var capitulosAbertos by rememberSaveable(f.id) { mutableStateOf(false) }
+                                    val comCapitulos = apresentar && remember(f.id, f.dados) { temCapitulos(f) }
+                                    if (capitulosAbertos && comCapitulos) {
+                                        CapitulosDialogo(f, if (temExploracao)sessaoControles else f.dadosDoLeitor(), escuro, posicaoCapitulos, aoMudar = { novos ->
+                                            sessaoFicha = f.id
+                                            sessaoControles = conservarControles(novos, PassoApresentacao.APRESENTAR)
+                                            web?.aplicarEstado(novos)
+                                        }, aoFechar = { capitulosAbertos = false })
+                                    }
                                     val previaModifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
                                     key(f.id, f.aprovada) {
                                         if (historicoAberto) {
@@ -2237,6 +2247,7 @@ fun MainActivity.Aplicativo() {
                                             }
                                             Row {
                                                 TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores") }
+                                                if (apresentarDeitado && comCapitulos)TextButton({ capitulosAbertos = true }, Modifier.heightIn(min = 48.dp)) { Text("Capítulos") }
                                                 if (apresentarDeitado && chrome.compartilhar)TextButton({ transitar("Compartilhar com o cliente") }, Modifier.heightIn(min = 48.dp)) { Text("Compartilhar") }
                                             }
                                         }
@@ -2382,6 +2393,7 @@ fun MainActivity.Aplicativo() {
                                         }
                                         if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
                                         if (!apresentar)Botao("Apresentar") { transitar("Apresentar") }
+                                        if (comCapitulos && !apresentarDeitado)TextButton({ capitulosAbertos = true }, Modifier.heightIn(min = 48.dp)) { Text("Ver em capítulos") }
                                         if (chrome.compartilhar && !apresentarDeitado)TextButton({ transitar("Compartilhar com o cliente") }) { Text("Compartilhar") }
                                     }
                                 }
