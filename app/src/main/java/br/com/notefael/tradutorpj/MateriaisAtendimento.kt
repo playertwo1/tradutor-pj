@@ -2,6 +2,8 @@ package br.com.notefael.tradutorpj
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,10 +60,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-<<<<<<< HEAD
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
-=======
->>>>>>> f81540e (Recolher materiais opcionais em abas e filtrar prévia de link localmente)
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -496,6 +496,7 @@ class ConsultaDeLink(
         private set
     private var leitor: LeitorDePagina? = null
     private var trabalho: Job? = null
+    private var requisicaoAtual: Long = 0L
     private var enderecoConsultado: String? = null
     private var dadosIsolados: List<Citacao> = emptyList()
 
@@ -506,6 +507,7 @@ class ConsultaDeLink(
     fun ler(escopo: CoroutineScope, endereco: String, procurar: String, hoje: LocalDate = LocalDate.now()) {
         val limpo = endereco.trim()
         if (carregando || limpo.isBlank()) return
+        val token = ++requisicaoAtual
         carregando = true
         leitura = null
         enderecoConsultado = null
@@ -520,7 +522,7 @@ class ConsultaDeLink(
                     val isolado = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto) }
                     resultado to isolado
                 }
-                if (!isActive) return@launch
+                if (!isActive || token != requisicaoAtual) return@launch
                 val (resultado, isolado) = resposta
                 val termos = termosProcurados(ultimoProcurar)
                 if (resultado is ResultadoLink.Lido && isolado != null) {
@@ -533,7 +535,11 @@ class ConsultaDeLink(
                     leitura = LeituraDeLink(resultado, emptyList(), termos.isNotEmpty())
                 }
             } finally {
-                carregando = false
+                if (token == requisicaoAtual) {
+                    carregando = false
+                    trabalho = null
+                    leitor = null
+                }
             }
         }
     }
@@ -550,11 +556,16 @@ class ConsultaDeLink(
     }
 
     fun cancelar() {
-        trabalho?.cancel()
-        (leitor as? Closeable)?.close()
+        requisicaoAtual += 1
+        val anteriorTrabalho = trabalho
+        val anteriorLeitor = leitor
+        trabalho = null
+        leitor = null
         enderecoConsultado = null
         dadosIsolados = emptyList()
         carregando = false
+        anteriorTrabalho?.cancel()
+        (anteriorLeitor as? Closeable)?.close()
     }
 }
 
@@ -595,7 +606,8 @@ class MateriaisAtendimentoEstado(
     val repositorio: RepositorioMateriais,
     val atendimentoId: String,
     extrator: ExtratorAnexo? = null,
-    leitorMidia: LeitorPdfOcr? = null
+    leitorMidia: LeitorPdfOcr? = null,
+    private val naThreadPrincipal: (() -> Unit) -> Unit = { it() }
 ) {
     // Só dentro de [processar], que é sincronizado: a conferência de um arquivo nunca vai para outro.
     private var ultimoResultadoMidia: ResultadoLeituraMidia? = null
@@ -678,7 +690,9 @@ class MateriaisAtendimentoEstado(
     /** Grava em segundo plano, na ordem das mudanças. Sem efeito antes de [aplicar]. */
     fun salvar() {
         if (!carregado) return
-        repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou -> falhaGravacao = !gravou }
+        repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou ->
+            naThreadPrincipal { falhaGravacao = !gravou }
+        }
     }
 
     /** Grava agora e espera. Falha lança exceção. */
@@ -694,22 +708,35 @@ class MateriaisAtendimentoEstado(
         return novos.filter { it.estado == EstadoAnexo.Recebido }.map { it.id }
     }
 
-    /** Copia e extrai o arquivo. Bloqueia: chame fora da thread principal. */
+    /** Copia e extrai o arquivo fora da thread principal, devolvendo a revisão OCR sem tocar estado Compose. */
     @Synchronized
-    fun processar(id: String) {
+    fun processarEmSegundoPlano(id: String): RevisaoOcrAnexo? {
         ultimoResultadoMidia = null
         anexos.processar(id)
-        val midia = ultimoResultadoMidia
-        if (midia != null) {
-            revisoesOcr[id] = RevisaoOcrAnexo(
-                linhas = midia.linhas,
-                paginas = midia.paginas,
-                usouOcr = midia.usouOcr,
-                ilegivel = midia.ilegivel,
-                motivoIlegivel = midia.motivoIlegivel,
-                paginasNaoLidas = midia.paginasNaoLidas
-            )
+        val midia = ultimoResultadoMidia ?: return null
+        return RevisaoOcrAnexo(
+            linhas = midia.linhas,
+            paginas = midia.paginas,
+            usouOcr = midia.usouOcr,
+            ilegivel = midia.ilegivel,
+            motivoIlegivel = midia.motivoIlegivel,
+            paginasNaoLidas = midia.paginasNaoLidas
+        )
+    }
+
+    /** Aplica na thread principal o resultado OCR extraído em segundo plano, ignorando anexos já removidos. */
+    fun aplicarRevisaoOcr(id: String, revisao: RevisaoOcrAnexo?) {
+        if (revisao == null) return
+        val ativo = anexos.itens().any { it.id == id && it.estado != EstadoAnexo.Removido }
+        if (ativo) {
+            revisoesOcr[id] = revisao
         }
+    }
+
+    /** Copia e extrai o arquivo. Bloqueia: chame fora da thread principal (atalho para testes síncronos JVM). */
+    @Synchronized
+    fun processar(id: String) {
+        aplicarRevisaoOcr(id, processarEmSegundoPlano(id))
     }
 
     fun corrigirLinhaOcr(anexoId: String, numeroLinha: Int, novoTexto: String) {
@@ -937,8 +964,22 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         }
     }
     val leitorMidia = remember(contexto) { leitorPdfOcrAndroid(contexto) }
+    val principal = remember { Handler(Looper.getMainLooper()) }
     val estado = remember(atendimentoId, leitorMidia) {
-        atendimentoId?.let { MateriaisAtendimentoEstado(repositorio, it, leitorMidia = leitorMidia) }
+        atendimentoId?.let {
+            MateriaisAtendimentoEstado(
+                repositorio = repositorio,
+                atendimentoId = it,
+                leitorMidia = leitorMidia,
+                naThreadPrincipal = { acao ->
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        acao()
+                    } else {
+                        principal.post(acao)
+                    }
+                }
+            )
+        }
     }
     var destinatario by rememberSaveable { mutableStateOf("") }
     var comparacao by remember { mutableStateOf<Comparacao?>(null) }
@@ -1024,14 +1065,18 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             fun ler(id: String) {
                 escopo.launch {
                     e.atualizar()
-                    // Gravar dentro do trabalho de IO: sair da tela no meio da leitura não perde a cópia nem o vínculo.
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            e.processar(id)
+                    var revisao: RevisaoOcrAnexo? = null
+                    try {
+                        revisao = runCatching {
+                            withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
+                        }.getOrNull()
+                    } finally {
+                        withContext(NonCancellable) {
+                            e.aplicarRevisaoOcr(id, revisao)
+                            e.atualizar()
                             e.salvar()
                         }
                     }
-                    e.atualizar()
                 }
             }
 

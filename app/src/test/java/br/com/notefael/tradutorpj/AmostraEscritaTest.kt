@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -153,21 +154,43 @@ class AmostraEscritaTest {
 
     @Test fun campoDosAjustesColaLigaEApaga() {
         val dir = pasta.newFolder()
-        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { MeuJeitoDeEscrever(dir) } }
+        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { MeuJeitoDeEscrever(dir, atrasoGravacaoMs = 50L) } }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Usar nos próximos pedidos").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Usar nos próximos pedidos").assertIsNotEnabled()
         compose.onNodeWithText("Dois ou três parágrafos seus").performTextInput("a".repeat(MAXIMO_AMOSTRA + 50))
-        assertEquals(MeuJeito("a".repeat(MAXIMO_AMOSTRA), ligado = false), lerMeuJeito(dir))
+        compose.waitUntil(5_000) { lerMeuJeito(dir) == MeuJeito("a".repeat(MAXIMO_AMOSTRA), ligado = false) }
         compose.onNodeWithText("Usar nos próximos pedidos").performClick()
-        assertTrue(lerMeuJeito(dir).ligado)
+        compose.waitUntil(5_000) { lerMeuJeito(dir).ligado }
         compose.onNodeWithText("Apagar amostra").performScrollTo()
         compose.onNodeWithText("Apagar amostra").performClick()
-        assertEquals(MeuJeito(), lerMeuJeito(dir))
+        compose.onNodeWithText("Apagar amostra de escrita?").assertExists()
+        compose.onNodeWithText("Cancelar").performClick()
+        assertTrue(lerMeuJeito(dir).amostra.isNotEmpty())
+        compose.onNodeWithText("Apagar amostra").performScrollTo()
+        compose.onNodeWithText("Apagar amostra").performClick()
+        compose.onAllNodesWithText("Apagar amostra")[1].performClick()
+        compose.waitUntil(5_000) { lerMeuJeito(dir) == MeuJeito() }
+    }
+
+    @Test fun falhaAoGravarAmostraMostraErroSemQuebrar() {
+        val caminhoInvalido = pasta.newFile("nao-e-pasta")
+        assertTrue(gravarMeuJeito(caminhoInvalido, MeuJeito("Texto", ligado = false)).isFailure)
+        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { MeuJeitoDeEscrever(caminhoInvalido, atrasoGravacaoMs = 20L) } }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Dois ou três parágrafos seus").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Dois ou três parágrafos seus").performTextInput("Texto meu")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Não foi possível salvar sua amostra agora.").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test fun avisoSoReescreveComToque() {
         var toques = 0
         val apontamentos = revisarEscrita("Vale ressaltar que a parcela é fixa.", "")
-        compose.setContent { AvisoDeEscrita(apontamentos, androidx.compose.ui.graphics.Color.Black) { toques++ } }
+        compose.setContent { AvisoDeEscrita(apontamentos, androidx.compose.ui.graphics.Color.Black, aoReescrever = { toques++ }) }
         compose.onNodeWithText("Este texto está com cara de IA").assertExists()
         compose.onNodeWithText("Explicação: “Vale ressaltar que a parcela é fixa.”\nMotivo: frase que só anuncia o que vem").assertExists()
         assertEquals(0, toques)

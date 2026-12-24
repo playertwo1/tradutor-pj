@@ -6,16 +6,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -235,5 +241,65 @@ class PesquisaTelaTest {
         ve("Selic (SGS 432): 12,25 % a.a. · referência 02/01/2025")
         assertTrue(criados.isEmpty())
         assertEquals(dados, ficha.dados)
+    }
+
+    @Test fun taxaInvalidaMostraErroInlineELimpaAoEditar() {
+        abrir(responder = atualizadas)
+        val campoTaxa = compose.onNodeWithText("Nova taxa em % (só se o gerente informar)").performScrollTo()
+        campoTaxa.performTextInput("abc")
+        tocar("Comparar com os valores atuais")
+        ve("Taxa inválida: use um número, por exemplo 3,5.")
+        assertEquals(0, urls.size)
+
+        campoTaxa.performTextReplacement("3,5")
+        compose.waitForIdle()
+        naoVe("Taxa inválida: use um número, por exemplo 3,5.")
+    }
+
+    @Test fun pesquisaOcupadaDesabilitaBotoes() {
+        val liberacao = CountDownLatch(1)
+        val entrou = CountDownLatch(1)
+        val sgs = TransporteSgs {
+            entrou.countDown()
+            liberacao.await(5, TimeUnit.SECONDS)
+            """[{"data":"02/01/2025","valor":"12.25"}]"""
+        }
+        val repo = RepositorioMemoria().also { it.gravar(Revisao("f1", "g", 1, null, conteudoDe(registroPlano(dados)))) }
+        val coordenador = CoordenadorPesquisa(
+            busca = BuscaSeriesSuportadas(sgs) { hoje },
+            sgs = sgs,
+            revisor = SemAcesso.revisor,
+            repositorio = repo,
+            hoje = { hoje },
+            revisorConectado = false,
+            io = Dispatchers.IO
+        )
+        compose.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PesquisaTela(ficha, coordenador) { criados += it }
+            }
+        }
+        compose.onNodeWithText("Pergunta para pesquisar").performTextInput("Selic em 2025")
+        compose.onNodeWithText("Pesquisar fontes").performScrollTo().performClick()
+        assertTrue(entrou.await(5, TimeUnit.SECONDS))
+        compose.waitForIdle()
+        compose.onNodeWithText("Aguarde…").assertIsNotEnabled()
+        compose.onNodeWithText("Manter original").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Comparar com os valores atuais").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Atualizar em rascunho novo").performScrollTo().assertIsNotEnabled()
+        liberacao.countDown()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Pesquisar fontes").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun botaoFecharDaTelaCheiaTemAlturaMinimaDe48dp() {
+        val repo = RepositorioMemoria().also { it.gravar(Revisao("f1", "g", 1, null, conteudoDe(registroPlano(dados)))) }
+        val cofre = Cofre(ApplicationProvider.getApplicationContext())
+        compose.setContent {
+            AcessoPesquisaAuditoria(ficha, repo, cofre) {}
+        }
+        compose.onNodeWithText("Pesquisar fontes").performClick()
+        compose.onNodeWithText("Fechar").assertHeightIsAtLeast(48.dp)
     }
 }

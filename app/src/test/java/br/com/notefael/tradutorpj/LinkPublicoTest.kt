@@ -279,4 +279,48 @@ class LinkPublicoTest {
         estado.salvarAgora()
         assertEquals(estado.base.materiais(estado.sessao), repositorio.carregar(sessao.atendimentoId).base.materiais(sessao))
     }
+
+    @Test fun cancelarEIniciarNovaLeituraAntesDaPrimeiraTerminarMantemCarregandoEResultadoNovo() = runBlocking {
+        val liberarPrimeira = CountDownLatch(1)
+        val liberarSegunda = CountDownLatch(1)
+        val chamadas = AtomicInteger(0)
+        val consulta = ConsultaDeLink(
+            novoLeitor = {
+                val n = chamadas.incrementAndGet()
+                LeitorDePagina { url ->
+                    if (n == 1) {
+                        liberarPrimeira.await(5, TimeUnit.SECONDS)
+                        RespostaPagina(url.toString(), 200, "Resposta antiga")
+                    } else {
+                        liberarSegunda.await(5, TimeUnit.SECONDS)
+                        RespostaPagina(url.toString(), 200, "Resposta nova valida com taxa 1,5%.")
+                    }
+                }
+            },
+            emSegundoPlano = kotlinx.coroutines.Dispatchers.IO
+        )
+
+        consulta.ler(this, "https://exemplo.com.br/primeira", "", hoje)
+        assertTrue(consulta.carregando)
+        consulta.cancelar()
+        assertFalse(consulta.carregando)
+
+        consulta.ler(this, "https://exemplo.com.br/segunda", "", hoje)
+        assertTrue(consulta.carregando)
+
+        // Libera a primeira coroutine para desenrolar seu finally enquanto a segunda ainda está ativa
+        liberarPrimeira.countDown()
+        kotlinx.coroutines.delay(50)
+        assertTrue(consulta.carregando)
+        assertNull(consulta.leitura)
+
+        liberarSegunda.countDown()
+        val limite = System.currentTimeMillis() + 5_000
+        while (consulta.carregando && System.currentTimeMillis() < limite) {
+            kotlinx.coroutines.delay(10)
+        }
+        assertFalse(consulta.carregando)
+        val lido = consulta.leitura?.resultado as? ResultadoLink.Lido
+        assertTrue(lido != null && lido.texto.contains("Resposta nova"))
+    }
 }

@@ -143,7 +143,8 @@ class RepositorioMateriais(private val raiz: File) {
     fun gravar(dados: DadosAtendimento) = noFundo { gravarSync(dados) }
 
     /**
-     * Grava depois, na ordem de chegada, mesmo que a tela saia. [aoTerminar] recebe true se gravou.
+     * Grava depois, na ordem de chegada, mesmo que a tela saia. [aoTerminar] recebe true se gravou
+     * e é invocado na thread em segundo plano da fila; quem atualiza estado Compose deve despachar para a thread principal.
      * Falha não lança: o chamador decide o aviso.
      */
     fun gravarEmSegundoPlano(dados: DadosAtendimento, aoTerminar: (Boolean) -> Unit = {}) {

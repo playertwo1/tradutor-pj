@@ -58,6 +58,12 @@ data class Material(
         validade == null || validade.isBefore(hoje.plusDays(DIAS_PARA_REVISAR)) -> EstadoFonte.REVISAR
         else -> EstadoFonte.ATUALIZADO
     }
+
+    internal val termosIndexados: Set<String> by lazy { termosDeBusca("$titulo\n$colecao\n$texto") }
+
+    internal val trechosIndexados: List<Pair<String, Set<String>>> by lazy {
+        dividirEmTrechos(texto).map { it to termosDeBusca(it) }
+    }
 }
 
 /** Conversa em andamento. [temporaria] é escolhida antes de iniciar. */
@@ -83,7 +89,9 @@ data class MemoriaLocal(
     val fontes: List<String> = emptyList(),
     /** Desativada continua guardada e visível, mas não entra na consulta. */
     val ativa: Boolean = true
-)
+) {
+    internal val termosIndexados: Set<String> by lazy { termosDeBusca(texto) }
+}
 
 data class TrechoCitavel(
     val materialId: String,
@@ -137,41 +145,56 @@ private val palavrasVazias = setOf(
     "que", "com", "para", "por", "uma", "umas", "uns", "das", "dos", "nos", "nas", "como", "qual", "quais", "sobre", "sem", "mais"
 )
 
-private fun termosDeBusca(s: String): Set<String> = Regex("""[\p{L}\p{N}]+""")
-    .findAll(Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase())
+private val regexPalavrasBusca = Regex("""[\p{L}\p{N}]+""")
+private val regexAcentos = Regex("""\p{M}""")
+private val regexFimFrase = Regex("""(?<=[.!?])\s+""")
+private val regexToken = Regex("""\S+""")
+
+private fun termosDeBusca(s: String): Set<String> = regexPalavrasBusca
+    .findAll(Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(regexAcentos, "").lowercase())
     .map { it.value }
     .filter { it.length >= 3 && it !in palavrasVazias }
     .toSet()
 
-/** Quantos termos do assunto aparecem, aceitando o plural simples. */
-private fun acertos(assunto: Set<String>, texto: String): Int {
-    val palavras = termosDeBusca(texto)
-    return assunto.count { it in palavras || "${it}s" in palavras || (it.endsWith("s") && it.dropLast(1) in palavras) }
-}
+/** Quantos termos do assunto aparecem no conjunto de palavras indexadas, aceitando o plural simples. */
+internal fun acertos(assunto: Set<String>, palavras: Set<String>): Int = assunto.count { it in palavras || "${it}s" in palavras || (it.endsWith("s") && it.dropLast(1) in palavras) }
 
 /** O corte respeita o limite da guarda dos trechos do pedido, medido como ela mede (texto normalizado). */
 private fun cabe(trecho: String) = normalizar(trecho).length <= LIMITE_REGRA
 
 /** Linhas do material; linha que não cabe num trecho é dividida por frase. */
 private fun frases(texto: String): List<String> = texto.split('\n')
-    .flatMap { if (cabe(it)) listOf(it) else it.split(Regex("""(?<=[.!?])\s+""")) }
+    .flatMap { if (cabe(it)) listOf(it) else it.split(regexFimFrase) }
     .map { it.trim() }
     .filter { it.isNotEmpty() }
 
 /** Frase que não cabe é cortada entre palavras. Uma palavra sozinha maior que o limite fica inteira. */
 private fun cortar(frase: String): List<String> {
     if (cabe(frase)) return listOf(frase)
+    val palavras = regexToken.findAll(frase).map { it.range }.toList()
+    if (palavras.isEmpty()) return listOf(frase)
     val partes = mutableListOf<String>()
-    var inicio = 0
-    var fim = 0
-    Regex("""\S+""").findAll(frase).forEach { palavra ->
-        if (fim > inicio && !cabe(frase.substring(inicio, palavra.range.last + 1))) {
-            partes += frase.substring(inicio, fim)
-            inicio = palavra.range.first
+    var i = 0
+    while (i < palavras.size) {
+        val inicio = if (i == 0) 0 else palavras[i].first
+        var lo = i
+        var passo = 1
+        while (i + passo < palavras.size && cabe(frase.substring(inicio, palavras[i + passo].last + 1))) {
+            lo = i + passo
+            passo *= 2
         }
-        fim = palavra.range.last + 1
+        var hi = minOf(i + passo, palavras.size - 1)
+        while (lo < hi) {
+            val mid = (lo + hi + 1) ushr 1
+            if (cabe(frase.substring(inicio, palavras[mid].last + 1))) {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
+        }
+        partes += frase.substring(inicio, palavras[lo].last + 1)
+        i = lo + 1
     }
-    partes += frase.substring(inicio, fim)
     return partes
 }
 
@@ -355,11 +378,11 @@ data class BaseConhecimento(
         val visiveis = materiais(sessao)
 
         val trechos = visiveis
-            .map { it to acertos(termos, "${it.titulo}\n${it.colecao}\n${it.texto}") }
+            .map { it to acertos(termos, it.termosIndexados) }
             .filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<Material, Int>> { it.second }.thenBy { it.first.vencido(hoje) })
             .flatMap { (m, _) ->
-                val partes = dividirEmTrechos(m.texto).mapIndexed { i, t -> Triple(i + 1, t, acertos(termos, t)) }
+                val partes = m.trechosIndexados.mapIndexed { i, (t, palavras) -> Triple(i + 1, t, acertos(termos, palavras)) }
                 // Acerto só no título ou na coleção: cita o começo do material.
                 val escolhidas = partes.filter { it.third > 0 }.sortedByDescending { it.third }
                     .take(TRECHOS_POR_MATERIAL).ifEmpty { partes.take(1) }
@@ -376,7 +399,7 @@ data class BaseConhecimento(
         } else {
             // Fonte removida derruba a memória; fonte de outra conversa continua valendo.
             val ids = (global + porAtendimento.values.flatten()).map { it.id }.toSet()
-            memorias(sessao).filter { it.ativa && ids.containsAll(it.fontes) && acertos(termos, it.texto) > 0 }
+            memorias(sessao).filter { it.ativa && ids.containsAll(it.fontes) && acertos(termos, it.termosIndexados) > 0 }
         }
         return ConsultaConhecimento(trechos, usadas)
     }
