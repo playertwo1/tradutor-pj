@@ -95,13 +95,18 @@ private const val ESQUEMA_PORTAVEL = 1
 private const val TIPO_FICHA = "ficha"
 private const val TIPO_COLECOES = "colecoes"
 private const val TIPO_FAVORITOS = "favoritos"
+
+/** Motivo interno da recusa de restauração (vira [AVISO_COLECOES_ILEGIVEIS_RESTAURACAO] na tela). */
+private const val MOTIVO_COLECOES_ILEGIVEIS = "colecoes-ilegiveis"
 private val idPortavel = Regex("[A-Za-z0-9-]{1,64}")
 private val soDigitos = Regex("""\d{11,}""")
 
 data class AcervoLocal(
     val fichas: List<Ficha> = emptyList(),
     val colecoes: EstadoColecoes = EstadoColecoes(),
-    val favoritos: Set<String> = emptySet()
+    val favoritos: Set<String> = emptySet(),
+    /** Coleções salvas no aparelho que não se leem. A restauração não grava por cima. */
+    val colecoesIlegiveis: Boolean = false
 )
 
 /** `recusadas` conta fichas aprovadas que ficaram de fora. */
@@ -195,7 +200,7 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
     }.getString("conteudo")
     return ConteudoPortavel(
         itens.filter { it.getString("tipo") == TIPO_FICHA }.map { JSONObject(it.getString("conteudo")) },
-        lerColecoes(unico(TIPO_COLECOES)),
+        requireNotNull(lerColecoesOuNulo(unico(TIPO_COLECOES))) { "Arquivo incompleto ou ilegível" },
         lerFavoritos(unico(TIPO_FAVORITOS))
     )
 }
@@ -255,6 +260,8 @@ fun restaurarPortavel(
     val gravadas = try {
         destino.transacao {
             val local = destino.ler()
+            // Antes de qualquer gravação: coleções ilegíveis no aparelho não podem ser trocadas em silêncio.
+            check(!local.colecoesIlegiveis) { MOTIVO_COLECOES_ILEGIVEIS }
             val conteudo = abrirPacote(previa.texto)
             val analise = analisarConteudo(conteudo, local.fichas)
             check(
@@ -317,10 +324,10 @@ fun restaurarPortavel(
         }
     } catch (e: Exception) {
         return ResultadoRestauracao.Falhou(
-            if (e.message == "mudou") {
-                "O acervo mudou. Refaça a prévia."
-            } else {
-                "Não foi possível gravar. Confira o espaço livre; o acervo anterior foi mantido."
+            when (e.message) {
+                "mudou" -> "O acervo mudou. Refaça a prévia."
+                MOTIVO_COLECOES_ILEGIVEIS -> AVISO_COLECOES_ILEGIVEIS_RESTAURACAO
+                else -> "Não foi possível gravar. Confira o espaço livre; o acervo anterior foi mantido."
             }
         )
     }
@@ -342,5 +349,11 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
 
 fun Biblioteca.acervoLocal(): AcervoLocal {
     val preferencias = dao.preferencias().associate { it.chave to it.valor }
-    return AcervoLocal(dao.todas(), lerColecoes(preferencias[CHAVE_COLECOES]), lerFavoritos(preferencias[CHAVE_FAVORITOS]))
+    val colecoes = lerColecoesOuNulo(preferencias[CHAVE_COLECOES])
+    return AcervoLocal(
+        dao.todas(),
+        colecoes ?: EstadoColecoes(),
+        lerFavoritos(preferencias[CHAVE_FAVORITOS]),
+        colecoesIlegiveis = colecoes == null
+    )
 }

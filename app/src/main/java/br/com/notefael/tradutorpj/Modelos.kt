@@ -200,16 +200,27 @@ private fun semComentariosHtml(html: String): String {
 private val numerosGenericos = setOf(1000.0, 1200.0, 10000.0, 30000.0, 100000.0, 1000000.0, 1e10, 1e12)
 private val numeroNoTexto = Regex("""\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?""")
 private val dataNoTexto = Regex("""\b(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b""")
+
+/** Ano solto no texto (2025) não identifica o atendimento. Depois de "R$" é valor; em campo numérico nem passa por aqui. */
+private val anoSolto = Regex("""19\d{2}|20\d{2}|2100""")
+private val cifraAntes = Regex("""R\$\s*$""")
 private val semNumeroParticular = setOf(
     "pedido", "css", "js", "html", "recursos", "limites", "indices", "fonte", "fontes", "data"
 )
 
 private fun numeros(valor: Any?): Sequence<Double> = when (valor) {
     is Number -> sequenceOf(valor.toDouble())
-    is String -> numeroNoTexto.findAll(dataNoTexto.replace(valor, " ")).mapNotNull { m ->
-        val s = m.value
-        val pontuado = ',' in s || Regex("""\d{1,3}(?:\.\d{3})+""").matches(s)
-        (if (pontuado) s.replace(".", "").replace(',', '.') else s).toDoubleOrNull()
+    is String -> {
+        val texto = dataNoTexto.replace(valor, " ")
+        numeroNoTexto.findAll(texto).mapNotNull { m ->
+            val s = m.value
+            val pontuado = ',' in s || Regex("""\d{1,3}(?:\.\d{3})+""").matches(s)
+            if (anoSolto.matches(s) && !cifraAntes.containsMatchIn(texto.substring(0, m.range.first))) {
+                null
+            } else {
+                (if (pontuado) s.replace(".", "").replace(',', '.') else s).toDoubleOrNull()
+            }
+        }
     }
     is JSONObject -> valor.keys().asSequence().filter { it !in semNumeroParticular }.flatMap { numeros(valor.get(it)) }
     is JSONArray -> (0 until valor.length()).asSequence().flatMap { numeros(valor.get(it)) }

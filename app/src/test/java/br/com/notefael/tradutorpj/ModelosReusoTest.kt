@@ -116,6 +116,20 @@ class ModelosReusoTest {
         }
     }
 
+    @Test fun anoNoTextoFicaMasValorNaMesmaFaixaSai() {
+        val dados = JSONObject(envelope().dados)
+        val visual = dados.getJSONObject("visual")
+        visual.put("html", visual.getString("html") + "<p>Simulação de 2025, base 10/01/2025</p><p>Entrada 2050, taxa fixa 2.075,00 e caixa 1987</p>")
+        visual.getJSONObject("dadosIniciais")
+            .put("explicacao", "Plano de 2025 com entrada de R$ 2050 e custo de 2.075,00")
+            .put("faturamentoMensal", 1987)
+        for (caminho in listOf(CaminhoReuso.REUTILIZAR_ESTRUTURA, CaminhoReuso.ADAPTAR_COPIA)) {
+            val html = JSONObject(criado(legado().copy(dados = dados.toString()), caminho).dados).getJSONObject("visual").getString("html")
+            assertTrue(html, html.contains("Simulação de 2025, base 10/01/2025"))
+            for (valor in listOf("2050", "2.075", "1987")) assertFalse("$valor ficou em $html", html.contains(valor))
+        }
+    }
+
     @Test fun adaptarMantemTextoSemParticularidadeEReutilizarNao() {
         fun risco(c: CaminhoReuso) = JSONObject(criado(legado(), c).dados).getString("risco")
         assertEquals("Sem garantia de contemplação", risco(CaminhoReuso.ADAPTAR_COPIA))

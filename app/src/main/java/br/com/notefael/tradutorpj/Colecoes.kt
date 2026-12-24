@@ -144,31 +144,41 @@ fun gravarColecoes(estado: EstadoColecoes): String {
     return JSONObject().put("versao", 1).put("colecoes", arr).toString()
 }
 
-fun lerColecoes(valor: String?): EstadoColecoes {
+/** Aviso quando a tela tenta mudar coleções que não se leem. Nada é gravado por cima. */
+const val AVISO_COLECOES_ILEGIVEIS = "Não consegui ler suas coleções salvas. Nada foi alterado."
+
+/** Aviso da restauração recusada porque as coleções deste aparelho não se leem. */
+const val AVISO_COLECOES_ILEGIVEIS_RESTAURACAO = "Não consegui ler as coleções salvas neste aparelho. Nada foi restaurado e o acervo foi mantido."
+
+/**
+ * Coleções do valor salvo. Nulo quando o valor existe e não se lê (JSON inválido, versão diferente de 1, sem a lista
+ * "colecoes" ou item malformado): quem grava não pode substituí-lo. Valor nulo ou vazio é lista vazia normal.
+ */
+fun lerColecoesOuNulo(valor: String?): EstadoColecoes? {
     if (valor.isNullOrBlank()) return EstadoColecoes()
-    val raiz = runCatching { JSONObject(valor) }.getOrNull() ?: return EstadoColecoes()
-    if (raiz.optInt("versao") != 1) return EstadoColecoes()
-    val arr = raiz.optJSONArray("colecoes") ?: return EstadoColecoes()
-    val lista = buildList {
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val id = o.optString("id")
-            val nome = o.optString("nome")
-            if (id.isBlank() || nome.isBlank()) continue
-            val gruposJson = o.optJSONArray("grupos")
-            val grupos = buildSet {
-                if (gruposJson != null) {
-                    for (j in 0 until gruposJson.length()) {
-                        val g = gruposJson.optString(j)
-                        if (g.isNotBlank()) add(g)
-                    }
-                }
+    val raiz = runCatching { JSONObject(valor) }.getOrNull() ?: return null
+    if (raiz.optInt("versao") != 1) return null
+    val arr = raiz.optJSONArray("colecoes") ?: return null
+    val lista = mutableListOf<Colecao>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: return null
+        val id = o.optString("id")
+        val nome = o.optString("nome")
+        val gruposJson = o.optJSONArray("grupos") ?: return null
+        if (id.isBlank() || nome.isBlank()) return null
+        val grupos = buildSet {
+            for (j in 0 until gruposJson.length()) {
+                val g = gruposJson.optString(j)
+                if (g.isNotBlank()) add(g)
             }
-            add(Colecao(id, nome, grupos))
         }
+        lista += Colecao(id, nome, grupos)
     }
     return EstadoColecoes(lista)
 }
+
+/** Como [lerColecoesOuNulo], mas valor ilegível vira lista vazia. Só para leitura: quem grava usa [lerColecoesOuNulo]. */
+fun lerColecoes(valor: String?): EstadoColecoes = lerColecoesOuNulo(valor) ?: EstadoColecoes()
 
 data class EntradaIndiceBiblioteca(
     val situacao: SituacaoRevisao,

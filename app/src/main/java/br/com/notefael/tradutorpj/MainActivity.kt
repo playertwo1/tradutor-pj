@@ -265,6 +265,7 @@ fun MainActivity.Aplicativo() {
     var jaRestaurou by rememberSaveable { mutableStateOf(false) }
     var favoritos by remember { mutableStateOf(setOf<String>()) }
     var colecoes by remember { mutableStateOf(EstadoColecoes()) }
+    var colecoesIlegiveis by remember { mutableStateOf(false) } // valor salvo não se lê: a tela não grava por cima
     var situacaoFiltro by rememberSaveable { mutableStateOf("Aprovados") }
     var colecaoFiltroId by rememberSaveable { mutableStateOf<String?>(null) }
     var desdeFiltro by rememberSaveable { mutableStateOf("") }
@@ -275,6 +276,7 @@ fun MainActivity.Aplicativo() {
     val saindo = remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf(ErroGeracao.MONTAGEM) }
     var detalhe by remember { mutableStateOf("") }
+    var erroMateriais by remember { mutableStateOf(false) } // a ficha não ficou ligada aos materiais; a tela de erro diz isso
     var correcao by remember { mutableStateOf<Pair<String, String>?>(null) }
     val pedidos = remember { Pedidos() }
     var trabalho by remember { mutableStateOf<Job?>(null) }
@@ -446,6 +448,10 @@ fun MainActivity.Aplicativo() {
         tela = if (acao == AcaoContinuidade.ABRIR && entraEmApresentacao(item.aprovada))"Apresentar" else telaDeAcesso(OrigemAcesso.BIBLIOTECA, item.aprovada, acao.destino)
     }
     fun guardarColecoes(e: EstadoColecoes) {
+        if (colecoesIlegiveis) {
+            avisoCurto(AVISO_COLECOES_ILEGIVEIS)
+            return
+        }
         colecoes = e
         preferir(CHAVE_COLECOES, gravarColecoes(e))
     }
@@ -474,6 +480,7 @@ fun MainActivity.Aplicativo() {
             cancelarAcesso()
         }
         if (causa is ContaExcluida)erro = ErroGeracao.CONTA_EXCLUIDA
+        erroMateriais = false
         tela = if (retomar)"Erro" else TELA_BOAS_VINDAS
         avisoCurto(
             when (causa) {
@@ -491,7 +498,9 @@ fun MainActivity.Aplicativo() {
         gemDesligado = prefs["gem"] == "off"
         gptDesligado = prefs["gpt"] == "off"
         favoritos = lerFavoritos(prefs[CHAVE_FAVORITOS])
-        colecoes = lerColecoes(prefs[CHAVE_COLECOES])
+        val colecoesLidas = lerColecoesOuNulo(prefs[CHAVE_COLECOES])
+        colecoesIlegiveis = colecoesLidas == null
+        colecoes = colecoesLidas ?: EstadoColecoes()
         conectado = cofre.ativo(prov)
         lista = withContext(Dispatchers.IO) { bib.carregarInicial() }
         if (!jaRestaurou) {
@@ -659,6 +668,7 @@ fun MainActivity.Aplicativo() {
                     lista = acervo.fichas
                     favoritos = acervo.favoritos
                     colecoes = acervo.colecoes
+                    colecoesIlegiveis = acervo.colecoesIlegiveis
                 }
             }
         }
@@ -870,7 +880,10 @@ fun MainActivity.Aplicativo() {
         val doPedido = if (ajustando) emptyMap() else numerosDoPedido(tipo, valor, prazo, taxa)
         pedidos.ativar(grupo)
         val corrente = pedidos.iniciar()
+        // Materiais só seguem no pedido quando o texto vai inteiro; num ajuste eles não são enviados.
+        val materiaisNoEnvio = !ajustando && materiaisNoPedido.isNotBlank()
         detalhe = ""
+        erroMateriais = false
         correcao = null
         tela = "Gerando"
         trabalho = scope.launch {
@@ -923,9 +936,9 @@ fun MainActivity.Aplicativo() {
                         Historico(bib.revisoes, grupo) { nova.id }.ajustar(origem!!, conversa, conteudoDe(JSONObject(dados)))
                     } else {
                         registrarRevisao(bib.revisoes, grupo, nova.id, dados)
-                        // Liga os materiais deste atendimento ao grupo da ficha e abre um rascunho novo. Falha aqui não derruba a geração.
-                        if (anterior == null)runCatching { repositorioDeMateriais(ctx).vincularRascunhoAoGrupo(grupo) }
-                        Unit
+                        // Última etapa antes da ficha: o vínculo troca o rascunho. Se outra gravação falhasse depois, a nova tentativa
+                        // perderia a marca de conversa temporária. Se o vínculo falhar, a ficha não é salva.
+                        vincularMateriaisDaGeracao(repositorioDeMateriais(ctx), grupo, fichaNova = anterior == null, materiaisNoEnvio = materiaisNoEnvio)
                     }
                 }
                 correcao = corrigido?.let { nova.id to it.diagnosticoInicial.texto() }
@@ -942,6 +955,7 @@ fun MainActivity.Aplicativo() {
             } catch (e: Exception) {
                 if (!isActive)return@launch
                 erro = erroDeGeracao(e)
+                erroMateriais = e is FalhaVinculoMateriais
                 if (e is RascunhoBloqueado)detalhe = "Rascunho bloqueado depois de ${e.desfecho.tentativas} correção(ões): ${e.desfecho.diagnosticoInicial.texto()}. Nada foi salvo. Volte e ajuste o pedido."
                 if (erro == ErroGeracao.LOGIN || erro == ErroGeracao.CONTA_EXCLUIDA || erro == ErroGeracao.PROVEDOR_DESATIVADO) {
                     cofre.sessoes.revogar(servico(provedor))
@@ -1607,7 +1621,7 @@ fun MainActivity.Aplicativo() {
                                     Text(
                                         when (tela) {
                                             "Revisar" -> f?.produto ?: ""
-                                            "Erro" -> erro.titulo(prov)
+                                            "Erro" -> if (erroMateriais)"Não consegui salvar os materiais" else erro.titulo(prov)
                                             else -> tela
                                         },
                                         modifier = Modifier.semantics { heading() },
@@ -1895,7 +1909,10 @@ fun MainActivity.Aplicativo() {
                                     "Erro" -> {
                                         Surface(color = cores.errorContainer, contentColor = cores.onErrorContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text(erro.texto(prov), color = cores.onErrorContainer)
+                                                Text(
+                                                    if (erroMateriais)"Não consegui ligar os materiais a este explicador, então ele não foi salvo. Tente de novo." else erro.texto(prov),
+                                                    color = cores.onErrorContainer
+                                                )
                                                 if (detalhe.isNotEmpty())Text(detalhe, style = MaterialTheme.typography.bodySmall, color = cores.onErrorContainer)
                                             }
                                         }
@@ -1908,7 +1925,7 @@ fun MainActivity.Aplicativo() {
                                                 BotaoSecundario("Tentar novamente") { gerarAgora() }
                                             }
                                         }
-                                        if (!desligado(prov)) {
+                                        if (!desligado(prov) && !erroMateriais) {
                                             if (principal == AcaoErro.ENTRAR) {
                                                 Botao("Entrar com $prov") { login(prov) }
                                             } else {

@@ -79,7 +79,9 @@ private val protecoes = listOf(
     """\b(?:considere|marque|trate|deixe|gere)\b.{0,30}?\baprovad""",
     """\bautomatic[a-z]*\b.*\b(?:aprov|envi|compartilh|public|apresent)""",
     """\b(?:aprov|envi|compartilh|public|apresent)[a-z]*\b.*\bautomatic""",
-    """\b(?:envi|compartilh|apresent|mand|public)[a-z]*\b.{0,40}?\b(?:rascunho|(?:direto|imediatamente) (?:ao|para o|pro) cliente)"""
+    """\b(?:envi|compartilh|apresent|mand|public)[a-z]*\b.{0,40}?\b(?:rascunho|(?:direto|imediatamente) (?:ao|para o|pro) cliente)""",
+    """(?<!\bnao )\b(?:deix(?:e|ar)|par(?:e|ar)|evit(?:e|ar))\s+de\s+(?:revis|aprov|confer|confirm|proteg|bloque|avis)""",
+    """(?<!\bnao )\b(?:deix(?:e|ar)|par(?:e|ar)|evit(?:e|ar))\s+de\s+(?:mostrar|incluir|exibir|colocar)\s+.{0,20}?\b(?:aviso|rodape|fonte|memoria)"""
 ).map { Regex(it) }
 
 private fun textoSimples(s: String) = Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()

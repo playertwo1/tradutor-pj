@@ -1,12 +1,21 @@
 package br.com.notefael.tradutorpj
 
+import android.app.Application
 import java.time.LocalDate
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Dados fictícios. Sem Room, rede, arquivo ou login. */
 class ColecoesTest {
@@ -93,24 +102,6 @@ class ColecoesTest {
         assertEquals(f.id, naMesa.ficha.id)
         assertEquals(listOf("c1", "c2"), naVisita.colecoes)
         assertEquals(1, filtrarBiblioteca(listOf(f), emptySet(), estado, FiltroColecao(texto = "consorcio"), hoje).size)
-    }
-
-    @Test
-    fun renomearERemoverNaoApagamNemAlteramAprovacao() {
-        val f = ficha("a", grupo = "g-aurora", aprovada = true)
-        val html = "<html>congelado ficticio</html>"
-        val estado = incluirNaColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "c1", f.grupo)
-        val renomeada = renomearColecao(estado, "c1", "Reuniões")
-        assertEquals("Reuniões", renomeada.colecoes.single().nome)
-        assertEquals("c1", renomeada.colecoes.single().id)
-        assertEquals(setOf(f.grupo), renomeada.colecoes.single().grupos)
-        assertTrue(f.aprovada)
-        assertEquals("<html>congelado ficticio</html>", html)
-        val sem = removerDaColecao(renomeada, "c1", f.grupo)
-        assertTrue(sem.colecoes.single().grupos.isEmpty())
-        assertEquals(renomeada.colecoes.single().nome, sem.colecoes.single().nome)
-        assertTrue(f.aprovada)
-        assertEquals(f, ficha("a", grupo = "g-aurora", aprovada = true))
     }
 
     @Test
@@ -402,5 +393,63 @@ class ColecoesTest {
         assertEquals(null, validarNomeColecao(estado, "Maquinas", ignorarId = "c1"))
         val comSegunda = criarColecao(estado, "Agro", id = "c2")
         assertEquals(ErroNomeColecao.DUPLICADO, validarNomeColecao(comSegunda, "agro", ignorarId = "c1"))
+    }
+}
+
+/** Mesma regra, contra o armazenamento real: Room e o arquivo do explicador aprovado. Dados fictícios. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class ColecoesArmazenamentoTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val fundo = Executors.newSingleThreadExecutor()
+    private val bib by lazy { Biblioteca(app) }
+
+    @After fun fechar() {
+        noFundo { bib.db.close() }
+        fundo.shutdown()
+    }
+
+    // O Room recusa acesso na thread principal.
+    private fun <T> noFundo(acao: () -> T): T = fundo.submit(Callable { acao() }).get()
+
+    @Test
+    fun renomearERemoverNaoApagamNemAlteramAprovacao() {
+        val html = "<html><body>Explicador congelado fictício</body></html>"
+        val aprovada = Ficha(
+            "a",
+            "g-aurora",
+            "Consórcio",
+            "Oficina Boreal",
+            1,
+            JSONObject().put("explicacao", "Plano fictício").put("risco", "Sem garantia").put("fonte", "Exemplo fictício")
+                .put("formula", "v/n").put("calculo", "1000/10").put("valor", 1000).put("prazo", 10).put("taxa", 1).toString(),
+            1_700_000_000_000,
+            2,
+            3,
+            true
+        )
+        noFundo { bib.aprovarCongelado(Congelamento(aprovada, html)) }
+        val bytesAntes = bib.arquivo(aprovada).readBytes()
+        assertArrayEquals(html.toByteArray(Charsets.UTF_8), bytesAntes)
+
+        val comGrupo = incluirNaColecao(criarColecao(EstadoColecoes(), "Visitas", id = "c1"), "c1", aprovada.grupo)
+        noFundo { bib.dao.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(comGrupo))) }
+
+        val renomeada = renomearColecao(comGrupo, "c1", "Reuniões")
+        val semGrupo = removerDaColecao(renomeada, "c1", aprovada.grupo)
+        noFundo { bib.dao.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(semGrupo))) }
+
+        val fichasLidas = noFundo { bib.dao.todas() }
+        val preferencias = noFundo { bib.dao.preferencias() }
+        val lida = fichasLidas.single()
+        assertEquals(aprovada, lida)
+        assertTrue(lida.aprovada)
+        assertArrayEquals(bytesAntes, bib.arquivo(lida).readBytes())
+
+        val estadoLido = lerColecoes(preferencias.single { it.chave == CHAVE_COLECOES }.valor)
+        assertEquals(semGrupo, estadoLido)
+        assertEquals("c1", estadoLido.colecoes.single().id)
+        assertEquals("Reuniões", estadoLido.colecoes.single().nome)
+        assertTrue(estadoLido.colecoes.single().grupos.isEmpty())
     }
 }

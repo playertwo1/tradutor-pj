@@ -420,3 +420,20 @@ class RepositorioMateriais(private val raiz: File) {
         val fila = Executors.newSingleThreadExecutor { r -> Thread(r, "materiais-tradutor-pj").apply { isDaemon = true } }
     }
 }
+
+/** Os materiais não ficaram ligados à ficha. Quem gera não salva a ficha. */
+class FalhaVinculoMateriais(causa: Throwable) : Exception("Materiais não ligados à ficha", causa)
+
+/**
+ * Liga o atendimento de materiais ao [grupo] antes de a ficha ser salva. A ficha nova sempre liga; versão seguinte liga
+ * só se os materiais seguiram no pedido ([materiaisNoEnvio]). Sem isso, nenhum arquivo é tocado.
+ * Qualquer falha vira [FalhaVinculoMateriais].
+ */
+fun vincularMateriaisDaGeracao(repo: RepositorioMateriais, grupo: String, fichaNova: Boolean, materiaisNoEnvio: Boolean) {
+    if (!fichaNova && !materiaisNoEnvio) return
+    try {
+        repo.vincularRascunhoAoGrupo(grupo)
+    } catch (e: Exception) {
+        throw FalhaVinculoMateriais(e)
+    }
+}
