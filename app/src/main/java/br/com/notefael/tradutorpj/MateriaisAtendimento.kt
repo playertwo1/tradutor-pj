@@ -2,6 +2,8 @@ package br.com.notefael.tradutorpj
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,10 +34,12 @@ import java.io.InputStream
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -460,32 +464,45 @@ class ConsultaDeLink(
         private set
     private var leitor: LeitorDePagina? = null
     private var trabalho: Job? = null
+    private var geracao = 0L
 
     /** Chame na thread principal. Toque repetido durante a leitura não abre outra. */
     fun ler(escopo: CoroutineScope, endereco: String, procurar: String, hoje: LocalDate = LocalDate.now()) {
         if (carregando || endereco.isBlank()) return
+        val token = ++geracao
         carregando = true
         leitura = null
         val desta = novoLeitor()
         leitor = desta
-        trabalho = escopo.launch {
+        val novoTrabalho = escopo.launch {
             try {
-                leitura = withContext(emSegundoPlano) {
+                val resultado = withContext(emSegundoPlano) {
                     val termos = termosProcurados(procurar)
-                    val resultado = consultarLink(endereco, termos, hoje, desta)
-                    val instrucoes = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto).instrucoes }
-                    LeituraDeLink(resultado, instrucoes.orEmpty(), termos.isNotEmpty())
+                    val lido = consultarLink(endereco, termos, hoje, desta)
+                    val instrucoes = (lido as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto).instrucoes }
+                    LeituraDeLink(lido, instrucoes.orEmpty(), termos.isNotEmpty())
                 }
+                if (geracao == token) leitura = resultado
             } finally {
-                carregando = false
+                if (geracao == token) {
+                    carregando = false
+                    trabalho = null
+                    leitor = null
+                }
             }
         }
+        if (geracao == token && novoTrabalho.isActive) trabalho = novoTrabalho
     }
 
     fun cancelar() {
-        trabalho?.cancel()
-        (leitor as? Closeable)?.close()
+        geracao++
+        val atual = trabalho
+        val leitorAtual = leitor
+        trabalho = null
+        leitor = null
         carregando = false
+        atual?.cancel()
+        (leitorAtual as? Closeable)?.close()
     }
 }
 
@@ -526,7 +543,8 @@ class MateriaisAtendimentoEstado(
     val repositorio: RepositorioMateriais,
     val atendimentoId: String,
     extrator: ExtratorAnexo? = null,
-    leitorMidia: LeitorPdfOcr? = null
+    leitorMidia: LeitorPdfOcr? = null,
+    private val naThreadPrincipal: (() -> Unit) -> Unit = { it() }
 ) {
     // Só dentro de [processar], que é sincronizado: a conferência de um arquivo nunca vai para outro.
     private var ultimoResultadoMidia: ResultadoLeituraMidia? = null
@@ -606,10 +624,12 @@ class MateriaisAtendimentoEstado(
         )
     }
 
-    /** Grava em segundo plano, na ordem das mudanças. Sem efeito antes de [aplicar]. */
+    /** Grava em segundo plano, na ordem das mudanças. Chame na thread principal. Sem efeito antes de [aplicar]. */
     fun salvar() {
         if (!carregado) return
-        repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou -> falhaGravacao = !gravou }
+        repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou ->
+            naThreadPrincipal { falhaGravacao = !gravou }
+        }
     }
 
     /** Grava agora e espera. Falha lança exceção. */
@@ -625,22 +645,34 @@ class MateriaisAtendimentoEstado(
         return novos.filter { it.estado == EstadoAnexo.Recebido }.map { it.id }
     }
 
-    /** Copia e extrai o arquivo. Bloqueia: chame fora da thread principal. */
+    /** Copia e extrai o arquivo sem tocar no estado da tela. Bloqueia: chame fora da thread principal. */
     @Synchronized
-    fun processar(id: String) {
+    fun processarEmSegundoPlano(id: String): RevisaoOcrAnexo? {
         ultimoResultadoMidia = null
         anexos.processar(id)
-        val midia = ultimoResultadoMidia
-        if (midia != null) {
-            revisoesOcr[id] = RevisaoOcrAnexo(
-                linhas = midia.linhas,
-                paginas = midia.paginas,
-                usouOcr = midia.usouOcr,
-                ilegivel = midia.ilegivel,
-                motivoIlegivel = midia.motivoIlegivel,
-                paginasNaoLidas = midia.paginasNaoLidas
-            )
-        }
+        val midia = ultimoResultadoMidia ?: return null
+        return RevisaoOcrAnexo(
+            linhas = midia.linhas,
+            paginas = midia.paginas,
+            usouOcr = midia.usouOcr,
+            ilegivel = midia.ilegivel,
+            motivoIlegivel = midia.motivoIlegivel,
+            paginasNaoLidas = midia.paginasNaoLidas
+        )
+    }
+
+    /** Aplica na thread principal a revisão OCR gerada por [processarEmSegundoPlano], se o anexo seguir ativo. */
+    fun aplicarRevisaoOcr(id: String, revisao: RevisaoOcrAnexo?) {
+        if (revisao == null) return
+        val anexo = anexos.itens().firstOrNull { it.id == id } ?: return
+        if (anexo.estado == EstadoAnexo.Removido) return
+        revisoesOcr[id] = revisao
+    }
+
+    /** Atalho síncrono para testes na JVM: extrai e aplica a revisão OCR. No app, use [processarEmSegundoPlano] e [aplicarRevisaoOcr]. */
+    @Synchronized
+    fun processar(id: String) {
+        aplicarRevisaoOcr(id, processarEmSegundoPlano(id))
     }
 
     fun corrigirLinhaOcr(anexoId: String, numeroLinha: Int, novoTexto: String) {
@@ -825,8 +857,18 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
         }
     }
     val leitorMidia = remember(contexto) { leitorPdfOcrAndroid(contexto) }
-    val estado = remember(atendimentoId, leitorMidia) {
-        atendimentoId?.let { MateriaisAtendimentoEstado(repositorio, it, leitorMidia = leitorMidia) }
+    val handlerPrincipal = remember { Handler(Looper.getMainLooper()) }
+    val estado = remember(atendimentoId, leitorMidia, handlerPrincipal) {
+        atendimentoId?.let {
+            MateriaisAtendimentoEstado(
+                repositorio = repositorio,
+                atendimentoId = it,
+                leitorMidia = leitorMidia,
+                naThreadPrincipal = { acao ->
+                    if (Looper.myLooper() == Looper.getMainLooper()) acao() else handlerPrincipal.post(acao)
+                }
+            )
+        }
     }
     var destinatario by remember { mutableStateOf("") }
     var comparacao by remember { mutableStateOf<Comparacao?>(null) }
@@ -864,14 +906,24 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     fun ler(id: String) {
         escopo.launch {
             e.atualizar()
-            // Gravar dentro do trabalho de IO: sair da tela no meio da leitura não perde a cópia nem o vínculo.
-            runCatching {
+            var revisao: RevisaoOcrAnexo? = null
+            try {
+                // Só a cópia e extração vão para IO; leitura/escrita de estado Compose e salvar() ficam na thread principal.
                 withContext(Dispatchers.IO) {
-                    e.processar(id)
+                    revisao = e.processarEmSegundoPlano(id)
+                }
+            } catch (cancelado: CancellationException) {
+                throw cancelado
+            } catch (_: Exception) {
+                // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
+            } finally {
+                // NonCancellable na thread principal: sair da tela no meio da leitura não perde a cópia, a revisão nem o vínculo.
+                withContext(NonCancellable) {
+                    e.aplicarRevisaoOcr(id, revisao)
+                    e.atualizar()
                     e.salvar()
                 }
             }
-            e.atualizar()
         }
     }
 
