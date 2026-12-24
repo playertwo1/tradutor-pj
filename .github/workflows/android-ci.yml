@@ -33,8 +33,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-robolectric-m2-${{ hashFiles('app/build.gradle*', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-m2-
+
       - name: Run ktlint, Android Lint, builds, and unit tests
-        run: ./gradlew ktlintCheck :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
+        run: ./gradlew -Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 ktlintCheck :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
 
       - name: Upload JUnit XML test results on failure
         if: failure()

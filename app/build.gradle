@@ -54,7 +54,19 @@ android {
   abortOnError = true
   checkReleaseBuilds = true
  }
- testOptions { unitTests { includeAndroidResources = true } }
+ testOptions {
+  unitTests {
+   includeAndroidResources = true
+   all {
+    def robolectricRepoUrl =
+     (findProperty('robolectric.dependency.repo.url')
+      ?: System.getProperty('robolectric.dependency.repo.url'))?.toString()?.trim()
+    if (robolectricRepoUrl && !systemProperties.containsKey('robolectric.dependency.repo.url')) {
+     systemProperty 'robolectric.dependency.repo.url', robolectricRepoUrl
+    }
+   }
+  }
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget='17' }
 }
