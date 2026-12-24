@@ -275,4 +275,41 @@ class ConhecimentoTest {
         assertTrue(inclusao.incluidos.isEmpty())
         assertTrue(inclusao.recusados.all { "a ordem não entra no pedido" in it })
     }
+
+    @Test fun palavraMaiorQueLimiteFicaInteiraSemLoopEJsonMantemIgualdade() {
+        val gigante = "a".repeat(LIMITE_REGRA + 50)
+        val base = BaseConhecimento().com(a, "m", novo("Palavra gigante", "$gigante lance final"))
+        val trechos = base.consultar(a, "lance", hoje).trechos
+        assertTrue(trechos.any { it.texto == "lance final" })
+        val todos = base.materiais(a).single().trechosIndexados.map { it.first }
+        assertEquals(listOf(gigante, "lance final"), todos)
+        assertEquals(base, BaseConhecimento.deJson(base.paraJson()))
+    }
+
+    @Test fun consultaAquecidaEmCincoDocumentosLongosCompletaAbaixoDoQuadro() {
+        val blocoPontuado = "O consórcio empresarial usa lance livre e prazo de 120 meses com reserva. ".repeat(830)
+        val blocoSemPonto = "consorcio empresarial lance prazo reserva taxa administracao ".repeat(980).trim()
+        var basePontuada = BaseConhecimento()
+        var baseSemPonto = BaseConhecimento()
+        for (i in 1..5) {
+            basePontuada = basePontuada.com(a, "p$i", novo("Doc $i", blocoPontuado))
+            baseSemPonto = baseSemPonto.com(a, "s$i", novo("SemPonto $i", blocoSemPonto))
+        }
+
+        // Consulta fria no corpus sem pontuação (baseline era ~1202.9 ms)
+        val inicioFria = System.nanoTime()
+        val rSemPonto = baseSemPonto.consultar(a, "lance prazo", hoje)
+        val friaMs = (System.nanoTime() - inicioFria) / 1_000_000.0
+        assertFalse(rSemPonto.trechos.isEmpty())
+        assertTrue("Consulta fria sem pontuação demorou ${friaMs}ms", friaMs < 1000.0)
+
+        // Aquece índice pontuado e mede consulta aquecida
+        assertFalse(basePontuada.consultar(a, "lance", hoje).trechos.isEmpty())
+        val inicioQuente = System.nanoTime()
+        repeat(5) {
+            assertFalse(basePontuada.consultar(a, "lance prazo reserva", hoje).trechos.isEmpty())
+        }
+        val mediaQuenteMs = ((System.nanoTime() - inicioQuente) / 1_000_000.0) / 5.0
+        assertTrue("Consulta aquecida demorou ${mediaQuenteMs}ms", mediaQuenteMs < 16.6)
+    }
 }

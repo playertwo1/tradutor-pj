@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,7 +60,11 @@ class ConhecimentoTelaTest {
         .also { it.aplicar(it.carregarDoDisco()) }
 
     /** Mesma ligação de [MateriaisAtendimento]. */
-    private fun abrir(e: MateriaisAtendimentoEstado) = tela.setContent {
+    private fun abrir(
+        e: MateriaisAtendimentoEstado,
+        dispatcherPesquisa: CoroutineDispatcher = Dispatchers.Unconfined,
+        atrasoPesquisaMs: Long = 0L
+    ) = tela.setContent {
         MaterialTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ConhecimentoTela(
@@ -68,7 +74,9 @@ class ConhecimentoTelaTest {
                     aoAlterarBase = { e.alterarBase(it) },
                     aoAlternarTrecho = { e.alternarTrecho(it) },
                     aoAlterarSessao = { e.alterarSessao(it) },
-                    aoRemoverFonte = { e.removerFonte(it) }
+                    aoRemoverFonte = { e.removerFonte(it) },
+                    dispatcherPesquisa = dispatcherPesquisa,
+                    atrasoPesquisaMs = atrasoPesquisaMs
                 )
             }
         }
@@ -88,6 +96,9 @@ class ConhecimentoTelaTest {
     private fun sumiu(texto: String) = tela.onAllNodesWithText(texto).assertCountEquals(0)
 
     private fun cadastrar(texto: String, validade: String = "") {
+        if (tela.onAllNodesWithText("Novo material manual").fetchSemanticsNodes().isNotEmpty()) {
+            tocar("Novo material manual")
+        }
         escrever("Título", "Guia fictício")
         escrever("Coleção", "Consórcio")
         escrever("Origem (órgão, documento, data)", "Manual fictício")
@@ -96,8 +107,26 @@ class ConhecimentoTelaTest {
         tocar("Cadastrar material")
     }
 
+    private fun abrirNovaMemoria() {
+        if (tela.onAllNodesWithText("Adicionar memória").fetchSemanticsNodes().isNotEmpty()) {
+            tocar("Adicionar memória")
+        }
+    }
+
     private val frase = "O lance embutido reduz o crédito."
     private val nada = "Nada encontrado neste atendimento nem na base geral."
+
+    @Test fun formulariosComecamRecolhidosEPesquisaFicaPrimeiro() {
+        val e = novoEstado()
+        abrir(e)
+        ver("Pesquisar")
+        sumiu("Título")
+        sumiu("Nova memória deste atendimento")
+        tocar("Novo material manual")
+        ver("Título")
+        tocar("Adicionar memória")
+        ver("Nova memória deste atendimento")
+    }
 
     @Test fun cadastraPesquisaERemoveOAcesso() {
         val e = novoEstado()
@@ -121,6 +150,7 @@ class ConhecimentoTelaTest {
         abrir(e)
         tocar("Conversa temporária")
         cadastrar(frase)
+        abrirNovaMemoria()
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
         ver(RecusaMemoria.TEMPORARIA.mensagem)
@@ -161,6 +191,7 @@ class ConhecimentoTelaTest {
         val e = novoEstado()
         abrir(e)
         cadastrar(frase)
+        abrirNovaMemoria()
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
         escrever("Assunto", "lance")
@@ -198,5 +229,30 @@ class ConhecimentoTelaTest {
         assertEquals(listOf(frase), e.trechos.values.flatten().map { it.texto })
         tocar("Escolher para o pedido")
         assertTrue(e.trechos.isEmpty())
+    }
+
+    @Test fun digitacaoRapidaAguardaDebounceELimparAssuntoOcultaImediatamente() {
+        val e = novoEstado()
+        abrir(e, dispatcherPesquisa = Dispatchers.Unconfined, atrasoPesquisaMs = 200L)
+        cadastrar(frase)
+
+        tela.mainClock.autoAdvance = false
+        escrever("Assunto", "lan")
+        tela.mainClock.advanceTimeBy(50L)
+        sumiu(frase)
+        sumiu(nada)
+
+        escrever("Assunto", "lance")
+        tela.mainClock.advanceTimeBy(100L)
+        sumiu(frase)
+
+        tela.mainClock.advanceTimeBy(150L)
+        tela.waitForIdle()
+        ver(frase)
+
+        escrever("Assunto", "")
+        tela.mainClock.advanceTimeByFrame()
+        sumiu(frase)
+        sumiu(nada)
     }
 }

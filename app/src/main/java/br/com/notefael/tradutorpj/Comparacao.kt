@@ -80,6 +80,16 @@ internal fun recusaDe(url: String): RecusaLink? {
     return null
 }
 
+/** Escolhe o trecho mais aderente aos [termos] em [dados] já isolados, sem sair do aparelho. */
+internal fun trechoParaTermos(dados: List<Citacao>, termos: Collection<String>): Citacao? {
+    val procurados = termos.map { simples(it).trim() }.filter { it.isNotEmpty() }
+    if (procurados.isEmpty()) return null
+    return dados
+        .map { d -> d to procurados.count { it in simples(d.texto) } }
+        .filter { it.second > 0 }
+        .maxByOrNull { it.second }?.first
+}
+
 /** [termos]: o que o gerente quer achar. Servem só para escolher o trecho, não saem do aparelho. */
 fun consultarLink(url: String, termos: Collection<String>, hoje: LocalDate, leitor: LeitorDePagina): ResultadoLink {
     val endereco = url.trim()
@@ -101,11 +111,7 @@ fun consultarLink(url: String, termos: Collection<String>, hoje: LocalDate, leit
     if (resposta.texto.isBlank()) return falhou(FalhaLink.VAZIA)
 
     val origem = destino.host.lowercase()
-    val procurados = termos.map { simples(it).trim() }.filter { it.isNotEmpty() }
-    val trecho = isolar(origem, origem, resposta.texto).dados
-        .map { d -> d to procurados.count { it in simples(d.texto) } }
-        .filter { it.second > 0 }
-        .maxByOrNull { it.second }?.first
+    val trecho = trechoParaTermos(isolar(origem, origem, resposta.texto).dados, termos)
     return ResultadoLink.Lido(resposta.urlFinal, origem, classificar(resposta.urlFinal), hoje, trecho, resposta.texto)
 }
 

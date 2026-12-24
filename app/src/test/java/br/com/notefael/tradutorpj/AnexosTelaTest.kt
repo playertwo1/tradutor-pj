@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -133,6 +134,8 @@ class AnexosTelaTest {
 
     @Test fun planilhaMostraAbasCelulasVaziasFormulaSemValorEAvisos() {
         mostrar(Fonte("contas.xlsx", planilha()))
+        ve("Resumo!B2: 1.500,5", 0)
+        tela.onNode(hasText("Selecionar linhas", substring = true) and hasClickAction()).performScrollTo().performClick()
         ve("Resumo!B2: 1.500,5")
         ve("Resumo!C2: (vazio)")
         ve("Resumo!C3: (vazio)")
