@@ -2448,7 +2448,6 @@ fun MainActivity.Aplicativo() {
     }
 }
 
-/** Chaves que fazem o painel "Revisão ativa" recarregar. */
 // Fica fora de Aplicativo: dentro dela o D8 gerava bytecode que o ART recusa (VerifyError ao abrir).
 @Composable
 private fun AjustesContaEAparencia(
@@ -2470,4 +2469,5 @@ private fun AjustesContaEAparencia(
     Escolha(listOf("PDF", "HTML"), formato, aoEscolherFormato)
 }
 
+/** Chaves que fazem o painel "Revisão ativa" recarregar. */
 internal fun chavesDoPainel(tela: String, ficha: Ficha?): List<Any?> = listOf(tela, ficha?.id, ficha?.dados, ficha?.aprovada)
