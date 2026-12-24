@@ -16,10 +16,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.util.Locale
@@ -161,27 +166,52 @@ fun mensagemFalhaLeitura(e: Throwable): String = when (e) {
 
 // ---- Tela ----
 
+data class MensagemPortabilidade(val texto: String, val erro: Boolean = false)
+
+@Composable
+fun AvisoDeStatus(
+    texto: String,
+    erro: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = texto,
+        color = if (erro) MaterialTheme.colorScheme.error else Color.Unspecified,
+        modifier = if (erro) {
+            modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        } else {
+            modifier
+        }
+    )
+}
+
 @Composable
 fun PortabilidadeTela(
     contexto: Context,
     bib: Biblioteca,
     previa: PreviaRestauracao?,
-    mensagem: String?,
+    mensagem: MensagemPortabilidade?,
     fase: FasePortabilidade = FasePortabilidade.OCIOSA,
     onExportar: () -> Unit,
     onImportar: () -> Unit,
     onConfirmar: (substituirConflitos: Boolean) -> Unit,
-    onCancelar: () -> Unit
+    onCancelar: () -> Unit,
+    medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp
 ) {
     var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
     var medicaoFalhou by remember { mutableStateOf(false) }
-    // Mede de novo depois de cada exportação ou importação (a mensagem muda).
-    LaunchedEffect(mensagem) {
-        val r = withContext(Dispatchers.IO) { runCatching { medirAreaDoApp(contexto, bib) } }
+    var tentativaMedicao by remember { mutableStateOf(0) }
+    // Mede de novo depois de cada exportação, importação ou nova tentativa manual.
+    LaunchedEffect(mensagem, tentativaMedicao) {
+        medicaoFalhou = false
+        val r = withContext(Dispatchers.IO) { runCatching { medirEspaco(contexto, bib) } }
         medicao = r.getOrNull()
         medicaoFalhou = r.isFailure
     }
-    var substituir by remember(previa) { mutableStateOf(false) }
+    var substituir by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(previa == null) {
+        if (previa == null) substituir = false
+    }
     val controlesHabilitados = !fase.ocupada
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,7 +234,7 @@ fun PortabilidadeTela(
             Text(textoFase, style = MaterialTheme.typography.bodySmall)
         }
 
-        if (mensagem != null) Text(mensagem)
+        if (mensagem != null) AvisoDeStatus(mensagem.texto, erro = mensagem.erro)
 
         if (previa != null) {
             val resumo = resumoDaPrevia(previa)
@@ -251,7 +281,10 @@ fun PortabilidadeTela(
                 }
                 Text("Nada é apagado por esta tela.", style = MaterialTheme.typography.bodySmall)
             }
-            medicaoFalhou -> Text("Não foi possível medir o espaço agora.")
+            medicaoFalhou -> {
+                AvisoDeStatus("Não foi possível medir o espaço agora.", erro = true)
+                BotaoTerciario("Tentar medir novamente") { tentativaMedicao++ }
+            }
             else -> Text("Medindo o espaço usado…")
         }
     }

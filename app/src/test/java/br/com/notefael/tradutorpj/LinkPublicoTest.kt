@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
@@ -119,6 +121,76 @@ class LinkPublicoTest {
         assertTrue(guardados.isEmpty())
         tela.onNodeWithText("Guardar como material").performScrollTo().performClick()
         assertEquals(1, guardados.size)
+    }
+
+    @Test fun buscaVaziaMostraPreviaImediataEFiltraLocalmenteSemNovaRequisicao() {
+        val consultas = AtomicInteger()
+        val textoPagina = "O consórcio reúne participantes em grupo fechado.\nTaxa de administração de 15% ao longo do prazo.\nLance embutido reduz o crédito disponível."
+        val consulta = ConsultaDeLink({
+            LeitorDePagina { url ->
+                consultas.incrementAndGet()
+                RespostaPagina(url.toString(), 200, textoPagina)
+            }
+        })
+        montar(consulta, mutableListOf())
+        preencher("Endereço (https://…)", "https://exemplo.com.br/consorcio")
+        tela.onNodeWithText("Ler página").performScrollTo().performClick()
+        esperar("Prévia da página: O consórcio reúne participantes em grupo fechado.")
+
+        assertEquals(1, consultas.get())
+        tela.onNode(hasText("leia de novo", substring = true)).assertDoesNotExist()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("lance embutido")
+        tela.waitForIdle()
+        assertEquals(1, consultas.get())
+        tela.onNode(hasText("Linha 3: “Lance embutido reduz o crédito disponível.”")).assertExists()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("taxa")
+        tela.waitForIdle()
+        assertEquals(1, consultas.get())
+        tela.onNode(hasText("Linha 2: “Taxa de administração de 15% ao longo do prazo.”")).assertExists()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("")
+        tela.waitForIdle()
+        assertEquals(1, consultas.get())
+        tela.onNode(hasText("Prévia da página: O consórcio reúne participantes em grupo fechado.", substring = true)).assertExists()
+    }
+
+    @Test fun cancelarDuranteLeituraParaARequisicaoEReabilitaLerPagina() {
+        val liberado = CountDownLatch(1)
+        val fechou = AtomicInteger()
+        val consulta = ConsultaDeLink({
+            object : LeitorDePagina, java.io.Closeable {
+                override fun ler(url: java.net.URI): RespostaPagina {
+                    liberado.await(10, TimeUnit.SECONDS)
+                    throw java.io.IOException("cancelado")
+                }
+
+                override fun close() {
+                    fechou.incrementAndGet()
+                    liberado.countDown()
+                }
+            }
+        })
+        montar(consulta, mutableListOf())
+        preencher("Endereço (https://…)", "https://exemplo.com.br/lento")
+        tela.onNodeWithText("Ler página").performScrollTo().performClick()
+        tela.onNodeWithText("Lendo a página…").assertExists()
+        tela.onNodeWithText("Ler página").assertIsNotEnabled()
+        tela.onNodeWithText("Cancelar").performScrollTo().performClick()
+        tela.waitForIdle()
+
+        assertFalse(consulta.carregando)
+        assertTrue(fechou.get() >= 1)
+        tela.onNodeWithText("Lendo a página…").assertDoesNotExist()
+        tela.onNodeWithText("Ler página").assertIsEnabled()
+        tela.onNode(hasText("A página não foi lida.", substring = true)).assertDoesNotExist()
     }
 
     @Test fun falhaOuRecusaNaoViraMaterial() {
@@ -264,5 +336,49 @@ class LinkPublicoTest {
         assertTrue(trecho.citacao().contains("https://exemplo.com.br/taxas · consultado em 23/12/2026"))
         estado.salvarAgora()
         assertEquals(estado.base.materiais(estado.sessao), repositorio.carregar(sessao.atendimentoId).base.materiais(sessao))
+    }
+
+    @Test fun cancelarEIniciarNovaLeituraAntesDaPrimeiraTerminarMantemCarregandoEResultadoNovo() = runBlocking {
+        val liberarPrimeira = CountDownLatch(1)
+        val liberarSegunda = CountDownLatch(1)
+        val chamadas = AtomicInteger(0)
+        val consulta = ConsultaDeLink(
+            novoLeitor = {
+                val n = chamadas.incrementAndGet()
+                LeitorDePagina { url ->
+                    if (n == 1) {
+                        liberarPrimeira.await(5, TimeUnit.SECONDS)
+                        RespostaPagina(url.toString(), 200, "Resposta antiga")
+                    } else {
+                        liberarSegunda.await(5, TimeUnit.SECONDS)
+                        RespostaPagina(url.toString(), 200, "Resposta nova valida com taxa 1,5%.")
+                    }
+                }
+            },
+            emSegundoPlano = kotlinx.coroutines.Dispatchers.IO
+        )
+
+        consulta.ler(this, "https://exemplo.com.br/primeira", "", hoje)
+        assertTrue(consulta.carregando)
+        consulta.cancelar()
+        assertFalse(consulta.carregando)
+
+        consulta.ler(this, "https://exemplo.com.br/segunda", "", hoje)
+        assertTrue(consulta.carregando)
+
+        // Libera a primeira coroutine para desenrolar seu finally enquanto a segunda ainda está ativa
+        liberarPrimeira.countDown()
+        kotlinx.coroutines.delay(50)
+        assertTrue(consulta.carregando)
+        assertNull(consulta.leitura)
+
+        liberarSegunda.countDown()
+        val limite = System.currentTimeMillis() + 5_000
+        while (consulta.carregando && System.currentTimeMillis() < limite) {
+            kotlinx.coroutines.delay(10)
+        }
+        assertFalse(consulta.carregando)
+        val lido = consulta.leitura?.resultado as? ResultadoLink.Lido
+        assertTrue(lido != null && lido.texto.contains("Resposta nova"))
     }
 }

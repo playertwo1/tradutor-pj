@@ -74,9 +74,18 @@ interface ExtratorPdf {
     fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf>
 }
 
+interface SessaoOcrPdf : AutoCloseable {
+    fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia
+}
+
 interface ReconhecedorOcr {
     fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia
     fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia
+    fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf = object : SessaoOcrPdf {
+        override fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = reconhecerPaginaPdf(bytesPdf, paginaIndex, cancelamento)
+
+        override fun close() = Unit
+    }
 }
 
 internal const val MINIMO_CARACTERES_PAGINA_NATIVA = 20
@@ -139,43 +148,64 @@ class LeitorPdfOcr(
         var erroOcr: String? = null
         val paginasNaoLidas = mutableListOf<Int>()
 
-        for (pagina in paginas) {
-            cancelamento.verificar()
-            if (!pagina.esparsa) {
-                val linhasPagina = pagina.texto.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                for (textoLinha in linhasPagina) {
-                    linhasSaida += LinhaExtraida(
-                        numero = proximoNumero++,
-                        texto = textoLinha,
-                        origem = "Pág. ${pagina.numero}"
-                    )
-                }
-            } else {
-                usouOcr = true
-                val ocr = runCatching {
-                    reconhecedorOcr.reconhecerPaginaPdf(bytes, pagina.numero - 1, cancelamento)
-                }.getOrElse { e ->
-                    if (e is LeituraCancelada) throw e
-                    erroOcr = "OCR offline indisponível para página digitalizada."
-                    ResultadoLeituraMidia(ilegivel = true, motivoIlegivel = erroOcr)
-                }
-                if (ocr.ilegivel || ocr.linhas.all { it.texto.isBlank() }) paginasNaoLidas += pagina.numero
-                if (!ocr.ilegivel) {
-                    for (linha in ocr.linhas) {
-                        val textoLimpo = linha.texto.trim()
-                        if (textoLimpo.isEmpty()) continue
+        var sessaoOcr: SessaoOcrPdf? = null
+        var falhaAbrirSessao = false
+        try {
+            for (pagina in paginas) {
+                cancelamento.verificar()
+                if (!pagina.esparsa) {
+                    val linhasPagina = pagina.texto.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    for (textoLinha in linhasPagina) {
                         linhasSaida += LinhaExtraida(
                             numero = proximoNumero++,
-                            texto = textoLimpo,
-                            origem = "Pág. ${pagina.numero} · OCR",
-                            confianca = linha.confianca,
-                            regiao = linha.regiao?.copy(paginaIndex = pagina.numero - 1)
+                            texto = textoLinha,
+                            origem = "Pág. ${pagina.numero}"
                         )
                     }
-                } else if (ocr.motivoIlegivel != null && erroOcr == null) {
-                    erroOcr = ocr.motivoIlegivel
+                } else {
+                    usouOcr = true
+                    if (sessaoOcr == null && !falhaAbrirSessao) {
+                        sessaoOcr = runCatching {
+                            reconhecedorOcr.abrirSessaoPdf(bytes, cancelamento)
+                        }.getOrElse { e ->
+                            if (e is LeituraCancelada) throw e
+                            falhaAbrirSessao = true
+                            erroOcr = "OCR offline indisponível para página digitalizada."
+                            null
+                        }
+                    }
+                    val sessaoAtual = sessaoOcr
+                    val ocr = if (sessaoAtual == null) {
+                        ResultadoLeituraMidia(ilegivel = true, motivoIlegivel = erroOcr)
+                    } else {
+                        runCatching {
+                            sessaoAtual.reconhecerPagina(pagina.numero - 1, cancelamento)
+                        }.getOrElse { e ->
+                            if (e is LeituraCancelada) throw e
+                            erroOcr = "OCR offline indisponível para página digitalizada."
+                            ResultadoLeituraMidia(ilegivel = true, motivoIlegivel = erroOcr)
+                        }
+                    }
+                    if (ocr.ilegivel || ocr.linhas.all { it.texto.isBlank() }) paginasNaoLidas += pagina.numero
+                    if (!ocr.ilegivel) {
+                        for (linha in ocr.linhas) {
+                            val textoLimpo = linha.texto.trim()
+                            if (textoLimpo.isEmpty()) continue
+                            linhasSaida += LinhaExtraida(
+                                numero = proximoNumero++,
+                                texto = textoLimpo,
+                                origem = "Pág. ${pagina.numero} · OCR",
+                                confianca = linha.confianca,
+                                regiao = linha.regiao?.copy(paginaIndex = pagina.numero - 1)
+                            )
+                        }
+                    } else if (ocr.motivoIlegivel != null && erroOcr == null) {
+                        erroOcr = ocr.motivoIlegivel
+                    }
                 }
             }
+        } finally {
+            runCatching { sessaoOcr?.close() }
         }
 
         if (linhasSaida.isEmpty()) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +92,11 @@ fun MinhasRegras(caderno: CadernoDeRegras) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Minhas regras")
-        if (caderno.ilegivel) Text(AVISO_REGRAS_ILEGIVEIS)
+        if (caderno.ilegivel) AvisoDeStatus(AVISO_REGRAS_ILEGIVEIS, erro = true)
+        if (caderno.estado == null && !caderno.ilegivel) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Carregando suas regras…", style = MaterialTheme.typography.bodySmall)
+        }
         val estado = caderno.estado ?: return@Column
         Text("Valem nos próximos pedidos à IA. Nenhuma muda números ou fontes, nem tira avisos, revisão ou aprovação. Ficam fora do arquivo de backup da biblioteca.")
         estado.sugestoes().forEach { s ->
@@ -104,6 +109,9 @@ fun MinhasRegras(caderno: CadernoDeRegras) {
         }
         estado.regras.forEach { r ->
             HorizontalDivider()
+            if (editando == r.id) {
+                Text("Em edição", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
             Text(r.texto)
             Text(r.destino.descricao(), style = MaterialTheme.typography.bodySmall)
             Row(
@@ -156,9 +164,9 @@ fun MinhasRegras(caderno: CadernoDeRegras) {
                         caderno.mudar { it.excluir(r.id, confirmado = true) }
                         if (editando == r.id) limpar()
                         excluindo = ""
-                    }) { Text("Excluir regra") }
+                    }, Modifier.heightIn(min = 48.dp)) { Text("Excluir regra") }
                 },
-                dismissButton = { TextButton({ excluindo = "" }) { Text("Cancelar") } }
+                dismissButton = { TextButton({ excluindo = "" }, Modifier.heightIn(min = 48.dp)) { Text("Cancelar") } }
             )
         }
     }

@@ -1,6 +1,5 @@
 package br.com.notefael.tradutorpj
 
-import java.security.MessageDigest
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
@@ -179,8 +178,6 @@ private fun canonico(v: Any?): String = when (v) {
     else -> v.toString()
 }
 
-private fun sha256(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-
 /** Só aprovados (D7). A soma detecta arquivo truncado ou editado; não é assinatura. */
 fun acervoParaJson(fichas: List<Ficha>): String {
     val itens = JSONArray()
@@ -190,7 +187,7 @@ fun acervoParaJson(fichas: List<Ficha>): String {
                 .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo)
         )
     }
-    return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256(canonico(itens))).put("itens", itens).toString()
+    return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256Hex(canonico(itens))).put("itens", itens).toString()
 }
 
 data class Conflito(val local: Ficha, val importada: Ficha)
@@ -229,7 +226,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     } else {
         val raiz = JSONObject(texto)
         require(raiz.getString("formato") == FORMATO_ACERVO && raiz.getInt("versao") == 1) { "Formato de acervo desconhecido" }
-        raiz.getJSONArray("itens").also { require(sha256(canonico(it)) == raiz.getString("sha256")) { "Arquivo corrompido ou alterado" } }
+        raiz.getJSONArray("itens").also { require(sha256Hex(canonico(it)) == raiz.getString("sha256")) { "Arquivo corrompido ou alterado" } }
     }
     require(itens.length() in 1..MAX_ITENS) { "Acervo vazio ou grande demais" }
     val novos = mutableListOf<Ficha>()

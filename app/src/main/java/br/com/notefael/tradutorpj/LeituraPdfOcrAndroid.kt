@@ -12,6 +12,7 @@ import androidx.exifinterface.media.ExifInterface
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 
 /*
  * M31 · Adaptadores Android para extração local de PDF (PDFBox-Android), renderização de página (PdfRenderer),
@@ -58,28 +60,42 @@ class ReconhecedorMlKitAndroid(private val contexto: Context) : ReconhecedorOcr 
                 ilegivel = true,
                 motivoIlegivel = "Imagem corrompida ou ilegível. Digite os dados manualmente."
             )
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         return try {
-            reconhecerBitmap(bitmap, prefixoOrigem = "Foto · Região", paginaIndex = null, cancelamento = cancelamento)
+            reconhecerBitmap(
+                recognizer = recognizer,
+                bitmap = bitmap,
+                prefixoOrigem = "Foto · Região",
+                paginaIndex = null,
+                cancelamento = cancelamento
+            )
         } finally {
+            runCatching { recognizer.close() }
             bitmap.recycle()
         }
     }
 
-    override fun reconhecerPaginaPdf(
-        bytesPdf: ByteArray,
-        paginaIndex: Int,
-        cancelamento: Cancelamento
-    ): ResultadoLeituraMidia {
+    override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf {
         cancelamento.verificar()
         val temp = File.createTempFile("pdf_ocr_", ".pdf", contexto.cacheDir)
-        return try {
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        var recognizer: TextRecognizer? = null
+        try {
             temp.writeBytes(bytesPdf)
-            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    if (paginaIndex !in 0 until renderer.pageCount) {
+            pfd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(pfd)
+            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val pfdAberto = pfd
+            val rendererAberto = renderer
+            val recognizerAberto = recognizer
+            return object : SessaoOcrPdf {
+                override fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia {
+                    cancelamento.verificar()
+                    if (paginaIndex !in 0 until rendererAberto.pageCount) {
                         return ResultadoLeituraMidia(usouOcr = true, ilegivel = true)
                     }
-                    renderer.openPage(paginaIndex).use { page ->
+                    return rendererAberto.openPage(paginaIndex).use { page ->
                         cancelamento.verificar()
                         val escala = min(
                             2.0f,
@@ -92,7 +108,8 @@ class ReconhecedorMlKitAndroid(private val contexto: Context) : ReconhecedorOcr 
                             Canvas(bitmap).drawColor(Color.WHITE)
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             reconhecerBitmap(
-                                bitmap,
+                                recognizer = recognizerAberto,
+                                bitmap = bitmap,
                                 prefixoOrigem = "Pág. ${paginaIndex + 1} · OCR",
                                 paginaIndex = paginaIndex,
                                 cancelamento = cancelamento
@@ -102,72 +119,87 @@ class ReconhecedorMlKitAndroid(private val contexto: Context) : ReconhecedorOcr 
                         }
                     }
                 }
+
+                override fun close() {
+                    runCatching { recognizerAberto.close() }
+                    runCatching { rendererAberto.close() }
+                    runCatching { pfdAberto.close() }
+                    runCatching { temp.delete() }
+                }
             }
-        } finally {
-            temp.delete()
+        } catch (t: Throwable) {
+            runCatching { recognizer?.close() }
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+            runCatching { temp.delete() }
+            throw t
         }
     }
 
+    override fun reconhecerPaginaPdf(
+        bytesPdf: ByteArray,
+        paginaIndex: Int,
+        cancelamento: Cancelamento
+    ): ResultadoLeituraMidia = abrirSessaoPdf(bytesPdf, cancelamento).use { sessao ->
+        sessao.reconhecerPagina(paginaIndex, cancelamento)
+    }
+
     private fun reconhecerBitmap(
+        recognizer: TextRecognizer,
         bitmap: Bitmap,
         prefixoOrigem: String,
         paginaIndex: Int?,
         cancelamento: Cancelamento
     ): ResultadoLeituraMidia {
         cancelamento.verificar()
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        return try {
-            val imagem = InputImage.fromBitmap(bitmap, 0)
-            val resultado = Tasks.await(recognizer.process(imagem), TIMEOUT_OCR_SEGUNDOS, TimeUnit.SECONDS)
-            cancelamento.verificar()
-            val w = bitmap.width.coerceAtLeast(1).toFloat()
-            val h = bitmap.height.coerceAtLeast(1).toFloat()
-            val linhas = mutableListOf<LinhaExtraida>()
-            var indice = 1
-            for (bloco in resultado.textBlocks) {
-                for (linha in bloco.lines) {
-                    val texto = linha.text.trim()
-                    if (texto.isEmpty()) continue
-                    val confiancaLinha = linha.confidence?.toDouble()
-                        ?: linha.elements.mapNotNull { it.confidence?.toDouble() }.takeIf { it.isNotEmpty() }?.average()
-                        ?: 0.75
-                    val box = linha.boundingBox
-                    val regiao = box?.let {
-                        RegiaoOcr(
-                            left = (it.left / w).coerceIn(0f, 1f),
-                            top = (it.top / h).coerceIn(0f, 1f),
-                            right = (it.right / w).coerceIn(0f, 1f),
-                            bottom = (it.bottom / h).coerceIn(0f, 1f),
-                            paginaIndex = paginaIndex
-                        )
-                    }
-                    val origem = if (paginaIndex != null) prefixoOrigem else "$prefixoOrigem $indice"
-                    linhas += LinhaExtraida(
-                        numero = indice++,
-                        texto = texto,
-                        origem = origem,
-                        confianca = confiancaLinha,
-                        regiao = regiao
+        val imagem = InputImage.fromBitmap(bitmap, 0)
+        val resultado = Tasks.await(recognizer.process(imagem), TIMEOUT_OCR_SEGUNDOS, TimeUnit.SECONDS)
+        cancelamento.verificar()
+        val w = bitmap.width.coerceAtLeast(1).toFloat()
+        val h = bitmap.height.coerceAtLeast(1).toFloat()
+        val linhas = mutableListOf<LinhaExtraida>()
+        var indice = 1
+        for (bloco in resultado.textBlocks) {
+            for (linha in bloco.lines) {
+                val texto = linha.text.trim()
+                if (texto.isEmpty()) continue
+                val confiancaLinha = linha.confidence?.toDouble()
+                    ?: linha.elements.mapNotNull { it.confidence?.toDouble() }.takeIf { it.isNotEmpty() }?.average()
+                    ?: 0.75
+                val box = linha.boundingBox
+                val regiao = box?.let {
+                    RegiaoOcr(
+                        left = (it.left / w).coerceIn(0f, 1f),
+                        top = (it.top / h).coerceIn(0f, 1f),
+                        right = (it.right / w).coerceIn(0f, 1f),
+                        bottom = (it.bottom / h).coerceIn(0f, 1f),
+                        paginaIndex = paginaIndex
                     )
                 }
-            }
-            if (linhas.isEmpty()) {
-                ResultadoLeituraMidia(
-                    usouOcr = true,
-                    ilegivel = true,
-                    motivoIlegivel = "Nenhum texto legível reconhecido na imagem. Digite os dados manualmente."
-                )
-            } else {
-                ResultadoLeituraMidia(
-                    linhas = linhas,
-                    paginas = 1,
-                    usouOcr = true,
-                    confiancaMinima = linhas.mapNotNull { it.confianca }.minOrNull(),
-                    ilegivel = false
+                val origem = if (paginaIndex != null) prefixoOrigem else "$prefixoOrigem $indice"
+                linhas += LinhaExtraida(
+                    numero = indice++,
+                    texto = texto,
+                    origem = origem,
+                    confianca = confiancaLinha,
+                    regiao = regiao
                 )
             }
-        } finally {
-            runCatching { recognizer.close() }
+        }
+        return if (linhas.isEmpty()) {
+            ResultadoLeituraMidia(
+                usouOcr = true,
+                ilegivel = true,
+                motivoIlegivel = "Nenhum texto legível reconhecido na imagem. Digite os dados manualmente."
+            )
+        } else {
+            ResultadoLeituraMidia(
+                linhas = linhas,
+                paginas = 1,
+                usouOcr = true,
+                confiancaMinima = linhas.mapNotNull { it.confianca }.minOrNull(),
+                ilegivel = false
+            )
         }
     }
 }
@@ -219,7 +251,7 @@ internal fun recortarRegiaoDoAnexo(
     arquivo: File,
     tipo: TipoAnexo?,
     regiao: RegiaoOcr
-): Bitmap? = runCatching {
+): Bitmap? = try {
     val base: Bitmap = when (tipo) {
         TipoAnexo.IMAGEM -> decodificarComOrientacaoExif(arquivo.readBytes()) ?: return null
         TipoAnexo.PDF -> {
@@ -238,6 +270,7 @@ internal fun recortarRegiaoDoAnexo(
         }
         else -> return null
     }
+    var recorte: Bitmap? = null
     try {
         val margem = 0.04f
         val x = ((regiao.left - margem).coerceIn(0f, 0.95f) * base.width).roundToInt()
@@ -246,11 +279,16 @@ internal fun recortarRegiaoDoAnexo(
         val bottom = ((regiao.bottom + margem).coerceIn(0.05f, 1f) * base.height).roundToInt()
         val w = (right - x).coerceIn(1, base.width - x)
         val h = (bottom - y).coerceIn(1, base.height - y)
-        Bitmap.createBitmap(base, x, y, w, h)
+        recorte = Bitmap.createBitmap(base, x, y, w, h)
+        recorte
     } finally {
-        base.recycle()
+        if (recorte !== base) base.recycle()
     }
-}.getOrNull()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Throwable) {
+    null
+}
 
 fun leitorPdfOcrAndroid(contexto: Context): LeitorPdfOcr = LeitorPdfOcr(
     extratorPdf = ExtratorPdfBoxAndroid(contexto.applicationContext),

@@ -7,7 +7,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,8 +104,10 @@ class RegrasTelaTest {
         tocar("Ligada")
         assertEquals(false, regrasGravadas(caderno).single().ativa)
         tocar("Editar")
+        tela.onNodeWithText("Em edição").assertExists()
         escrever("fale bem curto")
         tocar("Salvar regra")
+        tela.onAllNodesWithText("Em edição").assertCountEquals(0)
         assertEquals("fale bem curto", regrasGravadas(caderno).single().texto)
     }
 
@@ -127,8 +135,23 @@ class RegrasTelaTest {
         val caderno = caderno()
         abrir(caderno)
         caderno.mudar { it.memorizar("fale curto", Destino.global) }
-        tela.onNodeWithText(AVISO_REGRAS_ILEGIVEIS).assertExists()
+        tela.onNodeWithText(AVISO_REGRAS_ILEGIVEIS)
+            .assertExists()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         assertEquals(null, runBlocking { caderno.gravadas() })
         assertEquals("{quebrado", gravado)
+    }
+
+    @Test fun mostraCarregamentoAntesDeCarregarEBotoesDoDialogoCom48dp() {
+        val pendente = CadernoDeRegras(CoroutineScope(Dispatchers.Unconfined), { gravado }, { gravado = it.valor })
+        abrir(pendente)
+        tela.onNodeWithText("Carregando suas regras…").assertExists()
+        gravado = EstadoRegras().memorizar("fale curto", Destino.global, id = "r1").paraJson()
+        runBlocking { pendente.carregar() }
+        tela.waitForIdle()
+        tela.onAllNodesWithText("Carregando suas regras…").assertCountEquals(0)
+        tocar("Excluir")
+        tela.onNodeWithText("Excluir regra").assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("Cancelar").assertHeightIsAtLeast(48.dp)
     }
 }

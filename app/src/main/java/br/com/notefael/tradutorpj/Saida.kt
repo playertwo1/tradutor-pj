@@ -198,3 +198,94 @@ private fun gravarPdf(arq: File, blocos: List<Bloco>) {
         doc.close()
     }
 }
+
+/** Blocos estruturados dos capítulos no formato ativo para paginação A4 em [PdfDocument]. */
+internal fun blocosPdfDosCapitulos(
+    f: Ficha,
+    dados: String,
+    formato: FormatoNarrativa,
+    edicoes: EdicoesDeCenario = emptyMap(),
+    explorando: Boolean = false
+): List<Bloco> {
+    require(f.aprovada) { "Aprove o explicador antes de enviar." }
+    val estado = requireNotNull(estadoDosCapitulos(f, dados)) { "Explicador sem capítulos disponíveis." }
+    val narrativa = narrativaDosCapitulos(f, estado, formato)
+    val comparador = cenariosDaComparacao(estado, edicoes)
+    val emExploracao = explorando || edicoes.isNotEmpty() || estado.modelo.controles.any { estado.alterado(it.id) }
+    val blocos = mutableListOf<Bloco>()
+    blocos += Bloco(
+        "${f.produto} · ${f.cliente} · ${formato.rotulo}",
+        if (emExploracao) rotuloExploracao(f.versao) else "Valores aprovados · v${f.versao}"
+    )
+    narrativa.secoes.forEachIndexed { idx, secao ->
+        val linhas = buildList {
+            add(secao.pergunta)
+            add("${secao.destaque.rotulo}: ${secao.destaque.texto}")
+            if (secao.legenda.isNotBlank()) add(secao.legenda)
+            secao.texto?.takeIf { it.isNotBlank() }?.let(::add)
+            secao.indicadores.forEach { add("• ${it.rotulo}: ${it.texto}") }
+        }
+        blocos += Bloco("${narrativa.posicao(idx)} — ${secao.titulo}", linhas.joinToString("\n"))
+    }
+    val linhasComparacao = comparador.cenarios.map { c ->
+        val prazo = c.estado.leitura.valores.getValue("prazo").texto
+        val sufixo = if (c.editado) " (editado)" else ""
+        val resumoValores = c.estado.leitura.valores.values.joinToString(" · ") { "${it.rotulo}: ${it.texto}" }
+        "$prazo$sufixo — $resumoValores"
+    }
+    if (linhasComparacao.isNotEmpty()) {
+        blocos += Bloco("Comparação de prazos", linhasComparacao.joinToString("\n"))
+    }
+    if (narrativa.custos.isNotEmpty()) {
+        blocos += Bloco("Custos", narrativa.custos.joinToString("\n") { "${it.rotulo}: ${it.texto}" })
+    }
+    if (narrativa.riscos.isNotEmpty()) {
+        blocos += Bloco("Riscos", narrativa.riscos.joinToString("\n"))
+    }
+    if (narrativa.limitacoes.isNotEmpty()) {
+        blocos += Bloco("Limitações e fontes", (narrativa.limitacoes + narrativa.referencias).distinct().joinToString("\n"))
+    }
+    return blocos
+}
+
+/** Grava o HTML offline dos capítulos no formato ativo e com edições de prazo preservadas. */
+internal suspend fun gravarHtmlCapitulos(
+    ctx: Context,
+    f: Ficha,
+    dados: String,
+    posicao: String?,
+    formato: FormatoNarrativa,
+    edicoes: EdicoesDeCenario = emptyMap(),
+    escuro: Boolean = false,
+    onde: CoroutineDispatcher = Dispatchers.IO
+): File = withContext(onde) {
+    require(f.aprovada) { "Aprove o explicador antes de enviar." }
+    val estado = requireNotNull(estadoDosCapitulos(f, dados)) { "Explicador sem capítulos disponíveis." }
+    val basePos = PosicaoLeitor.reabrir(posicao, estado.modelo, prazosVizinhos(estado), estado.valores.getValue("prazo").intValueExact())
+    val posComFormato = basePos.copy(formato = formato.name.lowercase()).paraJson()
+    val html = htmlDosCapitulos(f, estado, posComFormato, escuro, edicoes)
+    val dir = diretorioEnvios(ctx)
+    val baseNome = nomeArquivo(f.produto, f.cliente, f.versao, false).removeSuffix(".html")
+    val arq = File(dir, "$baseNome-capitulos-${formato.name.lowercase()}.html")
+    arq.writeText(html)
+    arq
+}
+
+/** Grava o PDF paginado em A4 dos capítulos no formato ativo e com edições de prazo preservadas. */
+internal suspend fun gravarPdfCapitulos(
+    ctx: Context,
+    f: Ficha,
+    dados: String,
+    formato: FormatoNarrativa,
+    edicoes: EdicoesDeCenario = emptyMap(),
+    explorando: Boolean = false,
+    onde: CoroutineDispatcher = Dispatchers.IO
+): File = withContext(onde) {
+    require(f.aprovada) { "Aprove o explicador antes de enviar." }
+    val blocos = blocosPdfDosCapitulos(f, dados, formato, edicoes, explorando)
+    val dir = diretorioEnvios(ctx)
+    val baseNome = nomeArquivo(f.produto, f.cliente, f.versao, true).removeSuffix(".pdf")
+    val arq = File(dir, "$baseNome-capitulos-${formato.name.lowercase()}.pdf")
+    gravarPdf(arq, blocos)
+    arq
+}

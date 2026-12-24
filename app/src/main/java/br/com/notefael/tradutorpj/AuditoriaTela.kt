@@ -1,17 +1,13 @@
 package br.com.notefael.tradutorpj
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.Modifier
 
 private fun textoSituacao(s: Situacao) = when (s) {
     Situacao.PENDENTE -> "pendente"
@@ -34,77 +30,41 @@ private const val FALHA_AO_ENTREGAR =
  */
 @Composable
 fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho: (Ficha) -> Unit) {
-    val escopo = rememberCoroutineScope()
-    var origem by remember { mutableStateOf(GPT) }
-    var previa by remember { mutableStateOf<Previa?>(null) }
-    var controle by remember { mutableStateOf<ControleRevisao?>(null) }
-    var desfecho by remember { mutableStateOf<DesfechoRevisao?>(null) }
+    val vm = obterPesquisaAuditoriaViewModel()
+    val estado = remember(vm, ficha.id, ficha.versao) { vm.auditoriaPara(ficha) }
+    SideEffect { estado.entregarRascunho = aoCriarRascunho }
 
-    /** Leitura das revisões, pedido ao revisor ou debate em curso. */
-    var ocupado by remember { mutableStateOf(false) }
-
-    /** Gravação da cópia em curso. A cópia de trabalho não pode mudar enquanto grava. */
-    var gravando by remember { mutableStateOf(false) }
-
-    /** Rascunho já gravado desta cópia: o botão some e não há segunda gravação. */
-    var gravada by remember { mutableStateOf<Ficha?>(null) }
-    var auditoria by remember { mutableStateOf<Auditoria?>(null) }
-    var debate by remember { mutableStateOf<Debate?>(null) }
-    var versao by remember { mutableStateOf(0) }
-    var erro by remember { mutableStateOf("") }
-
-    // Fechar a tela cancela o pedido pendente: a thread do envio não espera uma resposta que ninguém vai ler.
-    DisposableEffect(Unit) { onDispose { controle?.cancelar() } }
+    val controlesHabilitados = !estado.ocupado && !estado.gravando
 
     /** [Auditoria] é mutável fora do Compose: cada decisão incrementa [versao] para recompor. Recusada durante a gravação. */
     fun aplicar(acao: () -> Unit) {
-        if (gravando) return
-        if (gravada != null) {
-            erro = "Esta cópia já foi gravada. Peça uma nova segunda opinião para decidir de novo."
+        if (estado.gravando || estado.ocupado) return
+        if (estado.gravada != null) {
+            estado.erro = "Esta cópia já foi gravada. Peça uma nova segunda opinião para decidir de novo."
             return
         }
-        erro = ""
-        runCatching { acao() }.onFailure { erro = "Ação recusada: ${it.message ?: "estado inválido"}" }
-        versao++
-    }
-
-    fun limparResultados() {
-        desfecho = null
-        auditoria = null
-        debate = null
-        gravada = null
+        estado.erro = ""
+        runCatching { acao() }.onFailure { estado.erro = "Ação recusada: ${it.message ?: "estado inválido"}" }
+        estado.versao++
     }
 
     TituloSecao("Segunda opinião (opcional)")
     Text("Só é consultada a pedido seu. Sem pedido, nenhuma chamada é feita. Cada envio pode gastar cota do provedor revisor.")
     Text("Provedor que gerou este explicador:")
-    Escolha(listOf(GPT, GEM), origem) {
-        if (!ocupado && !gravando) {
-            origem = it
-            previa = null
-            limparResultados()
+    Escolha(listOf(GPT, GEM), estado.origem) {
+        if (controlesHabilitados) {
+            estado.origem = it
+            estado.previa = null
+            estado.limparResultados()
         }
     }
-    Botao(if (ocupado && previa == null) "Lendo a revisão…" else "Ver o que seria enviado") {
-        if (!ocupado && !gravando) {
-            ocupado = true
-            previa = null
-            limparResultados()
-            erro = ""
-            escopo.launch {
-                try {
-                    coordenador.preverEmIo(ficha, origem)
-                        .onSuccess { previa = it }
-                        .onFailure { erro = FALHA_AO_LER }
-                } finally {
-                    ocupado = false
-                }
-            }
-        }
+    BotaoSecundario(if (estado.ocupado && estado.previa == null) "Lendo a revisão…" else "Ver o que seria enviado", enabled = controlesHabilitados) {
+        vm.preverAuditoria(ficha, coordenador, FALHA_AO_LER)
     }
+    if (estado.ocupado || estado.gravando) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-    val proposta = (previa as? Previa.Pronta)?.proposta
-    when (val p = previa) {
+    val proposta = (estado.previa as? Previa.Pronta)?.proposta
+    when (val p = estado.previa) {
         null -> Unit
         is Previa.SemRevisao -> Text(p.motivo)
         is Previa.Pronta -> {
@@ -115,54 +75,28 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
             if (!coordenador.revisorConectado) {
                 Text("Revisor não conectado nesta versão. O envio está desligado e nenhuma chamada será feita.")
             } else {
-                Botao(if (ocupado) "Aguardando o revisor…" else "Enviar ao revisor") {
-                    if (!ocupado && !gravando) {
-                        val c = ControleRevisao()
-                        controle = c
-                        limparResultados()
-                        erro = ""
-                        ocupado = true
-                        val autorizacao = p.proposta.autorizar()
-                        escopo.launch {
-                            try {
-                                coordenador.consultarRevisorEmIo(autorizacao, c, ficha)
-                                    .onSuccess { r ->
-                                        desfecho = r.desfecho
-                                        auditoria = r.auditoria
-                                        if (r.leituraFalhou) {
-                                            erro = "O parecer chegou, mas não foi possível conferir a revisão no aparelho. Nada foi alterado; peça de novo."
-                                        } else if (r.desfecho is DesfechoRevisao.Recebido && r.auditoria == null) {
-                                            erro = "O parecer não corresponde à revisão atual e foi descartado."
-                                        }
-                                    }
-                                    .onFailure { erro = FALHA_AO_LER }
-                                versao++
-                            } finally {
-                                ocupado = false
-                                controle = null
-                            }
-                        }
-                    }
+                Botao(if (estado.ocupado) "Aguardando o revisor…" else "Enviar ao revisor", enabled = controlesHabilitados) {
+                    vm.consultarRevisor(ficha, coordenador, p.proposta, FALHA_AO_LER)
                 }
             }
-            if (ocupado) Botao("Cancelar pedido") { controle?.cancelar() }
+            if (estado.ocupado) BotaoTerciario("Cancelar pedido") { estado.cancelarPedido() }
         }
     }
 
-    desfecho?.let { d ->
+    estado.desfecho?.let { d ->
         when (d) {
             is DesfechoRevisao.Recebido -> {
                 Text("Parecer de ${d.parecer.provedor}: ${d.parecer.resumo}")
                 Text("O parecer é uma opinião, separada do original. Não valida a revisão nem altera o rascunho.")
             }
-            is DesfechoRevisao.Falhou -> Text(rotuloFalha(d.motivo))
+            is DesfechoRevisao.Falhou -> AvisoDeStatus(rotuloFalha(d.motivo), erro = true)
         }
     }
-    if (erro.isNotEmpty()) Text(erro)
+    if (estado.erro.isNotEmpty()) AvisoDeStatus(estado.erro, erro = true)
 
-    val a = auditoria
+    val a = estado.auditoria
     if (a != null) {
-        key(versao) {
+        key(estado.versao) {
             TituloSecao("Divergências por gravidade")
             Text("Dois modelos concordarem não substitui a conferência matemática do app.")
             val bloqueios = a.bloqueios()
@@ -174,7 +108,9 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                 }
             )
             Text("Divergências ainda sem decisão: ${a.divergencias().size}")
-            Botao("Aceitar sugestões baixas e informativas") { aplicar { a.aceitarEmLote() } }
+            BotaoSecundario("Aceitar sugestões baixas e informativas", enabled = controlesHabilitados) {
+                aplicar { a.aceitarEmLote() }
+            }
 
             Gravidade.entries.forEach { g ->
                 val doGrupo = a.achados.filter { it.gravidade == g }
@@ -193,43 +129,39 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                             when (g) {
                                 Gravidade.CRITICO ->
                                     if (ponto.diferenca != null) {
-                                        Botao("Aplicar correção na cópia") { aplicar { a.aceitar(ponto.id) } }
+                                        Botao("Aplicar correção na cópia", enabled = controlesHabilitados) { aplicar { a.aceitar(ponto.id) } }
                                     } else {
                                         Text("Sem correção proposta. Corrija o explicador: esta crítica continua bloqueando.")
                                     }
-                                Gravidade.ALTO -> Botao("Confirmar premissa") { aplicar { a.confirmarPremissa(ponto.id) } }
+                                Gravidade.ALTO -> Botao("Confirmar premissa", enabled = controlesHabilitados) {
+                                    aplicar { a.confirmarPremissa(ponto.id) }
+                                }
                                 Gravidade.MEDIO -> {
-                                    Botao("Incluir risco na cópia") { aplicar { a.incluirRisco(ponto.id) } }
-                                    Botao("Dispensar") { aplicar { a.dispensar(ponto.id) } }
-                                }
-                                Gravidade.BAIXO -> {
-                                    if (ponto.diferenca != null) Botao("Aceitar sugestão") { aplicar { a.aceitar(ponto.id) } }
-                                    Botao("Dispensar") { aplicar { a.dispensar(ponto.id) } }
-                                }
-                                Gravidade.INFORMATIVO -> Botao("Dispensar") { aplicar { a.dispensar(ponto.id) } }
-                            }
-                        }
-                        if (proposta != null && coordenador.revisorConectado && !ocupado && !gravando) {
-                            Botao("Debater este ponto (até $MAXIMO_RODADAS_DEBATE rodadas)") {
-                                if (!ocupado && !gravando) {
-                                    val c = ControleRevisao()
-                                    controle = c
-                                    debate = null
-                                    erro = ""
-                                    ocupado = true
-                                    val autorizacao = proporDebate(proposta, ponto).autorizar()
-                                    escopo.launch {
-                                        try {
-                                            coordenador.debaterEmIo(autorizacao, c)
-                                                .onSuccess { debate = it }
-                                                .onFailure { erro = FALHA_NO_DEBATE }
-                                            versao++
-                                        } finally {
-                                            ocupado = false
-                                            controle = null
-                                        }
+                                    BotaoSecundario("Incluir risco na cópia", enabled = controlesHabilitados) {
+                                        aplicar { a.incluirRisco(ponto.id) }
+                                    }
+                                    BotaoTerciario("Dispensar", enabled = controlesHabilitados) {
+                                        aplicar { a.dispensar(ponto.id) }
                                     }
                                 }
+                                Gravidade.BAIXO -> {
+                                    if (ponto.diferenca != null) {
+                                        BotaoSecundario("Aceitar sugestão", enabled = controlesHabilitados) {
+                                            aplicar { a.aceitar(ponto.id) }
+                                        }
+                                    }
+                                    BotaoTerciario("Dispensar", enabled = controlesHabilitados) {
+                                        aplicar { a.dispensar(ponto.id) }
+                                    }
+                                }
+                                Gravidade.INFORMATIVO -> BotaoTerciario("Dispensar", enabled = controlesHabilitados) {
+                                    aplicar { a.dispensar(ponto.id) }
+                                }
+                            }
+                        }
+                        if (proposta != null && coordenador.revisorConectado) {
+                            BotaoSecundario("Debater este ponto (até $MAXIMO_RODADAS_DEBATE rodadas)", enabled = controlesHabilitados) {
+                                vm.debaterPonto(ficha, coordenador, proposta, ponto, FALHA_NO_DEBATE)
                             }
                         }
                     }
@@ -258,49 +190,27 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                 TituloSecao("Hipóteses alteradas na cópia")
                 hipoteses.forEach { Text("${it.campo}: ${it.valor} · ${it.origem.rotulo} · ${it.detalhe}") }
             }
-            val feita = gravada
+            val feita = estado.gravada
             if (feita != null) {
                 Text("Rascunho novo gravado (versão ${feita.versao}), não aprovado. O explicador atual e o aprovado não mudaram.")
             } else {
                 val recusa = coordenador.recusaDaCopia(ficha, a)
-                Text(
-                    if (recusa == null) {
-                        "Gravar cria um rascunho novo, não aprovado. O explicador atual e o aprovado não mudam."
-                    } else {
-                        "Gravar fica bloqueado: $recusa"
-                    }
-                )
-                Botao(if (gravando) "Gravando…" else "Gravar cópia como rascunho novo (não aprovado)") {
-                    if (recusa == null && !gravando && !ocupado) {
-                        gravando = true
-                        erro = ""
-                        escopo.launch {
-                            try {
-                                // A revisão é registrada na gravação: se a tela fechar no meio, o rascunho ainda tem de chegar a quem salva a ficha.
-                                withContext(NonCancellable) {
-                                    coordenador.gravarCopiaEmIo(ficha, a)
-                                        .onSuccess { r ->
-                                            if (r is Gravacao.Gravada) {
-                                                gravada = r.rascunho
-                                                runCatching { aoCriarRascunho(r.rascunho) }.onFailure { erro = FALHA_AO_ENTREGAR }
-                                            } else if (r is Gravacao.Recusada) {
-                                                erro = r.motivo
-                                            }
-                                        }
-                                        .onFailure { erro = FALHA_AO_GRAVAR }
-                                }
-                            } finally {
-                                gravando = false
-                                versao++
-                            }
-                        }
-                    }
+                if (recusa == null) {
+                    Text("Gravar cria um rascunho novo, não aprovado. O explicador atual e o aprovado não mudam.")
+                } else {
+                    AvisoDeStatus("Gravar fica bloqueado: $recusa", erro = true)
+                }
+                Botao(
+                    if (estado.gravando) "Gravando…" else "Gravar cópia como rascunho novo (não aprovado)",
+                    enabled = recusa == null && controlesHabilitados
+                ) {
+                    vm.gravarCopia(ficha, coordenador, a, FALHA_AO_GRAVAR, FALHA_AO_ENTREGAR)
                 }
             }
         }
     }
 
-    debate?.let { d ->
+    estado.debate?.let { d ->
         TituloSecao("Debate")
         d.rodadas.forEachIndexed { i, r -> Text("Rodada ${i + 1}: ${r.resumo} · ${rotuloPosicao(r.posicao)}") }
         Text(rotuloPosicao(d.posicao) + (d.falha?.let { " ${rotuloFalha(it)}" } ?: ""))
