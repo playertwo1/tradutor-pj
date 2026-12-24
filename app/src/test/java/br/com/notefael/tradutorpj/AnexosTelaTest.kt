@@ -1,15 +1,21 @@
 package br.com.notefael.tradutorpj
 
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -18,9 +24,15 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -157,5 +169,254 @@ class AnexosTelaTest {
     @Test fun faltaDeEspacoEAvisada() {
         mostrar(Fonte("nota.txt", "texto".toByteArray()), livre = 10)
         ve("Espaço insuficiente no aparelho.")
+    }
+
+    private fun anexoOcrExemplo(): Pair<Anexo, RevisaoOcrAnexo> {
+        val regiao = RegiaoOcr(0.1f, 0.2f, 0.8f, 0.35f)
+        val linha = LinhaExtraida(
+            numero = 2,
+            texto = "Total: R$ 95.300,00",
+            origem = "Foto · Região 2",
+            confianca = 0.78,
+            regiao = regiao
+        )
+        val anexo = Anexo(
+            id = "anexo-ocr-1",
+            atendimentoId = "atendimento-ficticio",
+            nome = "nota-ficticia.jpg",
+            mime = "image/jpeg",
+            tipo = TipoAnexo.IMAGEM,
+            origem = OrigemAnexo.ARQUIVOS,
+            tamanho = 2048L,
+            estado = EstadoAnexo.PreviaPronta(linha.texto),
+            caminho = "anexo-ocr-1.jpg",
+            hash = "hash-ficticio"
+        )
+        val revisao = RevisaoOcrAnexo(
+            linhas = listOf(linha),
+            paginas = 1,
+            usouOcr = true
+        )
+        return anexo to revisao
+    }
+
+    @Test fun recorteMostraCarregandoEnquantoSuspendeExibeImagemEReciclaAoFechar() {
+        val (anexo, revisao) = anexoOcrExemplo()
+        val pendente = CompletableDeferred<Bitmap?>()
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AnexosTela(
+                        itens = listOf(anexo),
+                        linhasEscolhidas = emptyMap(),
+                        aoEscolher = {},
+                        aoLer = {},
+                        aoCancelar = {},
+                        aoRepetir = {},
+                        aoRemover = {},
+                        aoAlternarLinha = { _, _ -> },
+                        aoGuardar = {},
+                        revisoesOcr = mapOf(anexo.id to revisao),
+                        carregarRecorte = { _, _ -> pendente.await() }
+                    )
+                }
+            }
+        }
+
+        tela.onNodeWithText("Ver recorte").performScrollTo().performClick()
+        tela.onNodeWithText("Recorte · Foto · Região 2").assertIsDisplayed()
+        tela.onNodeWithText("Carregando recorte…").assertIsDisplayed()
+
+        pendente.complete(bitmap)
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Carregando recorte…").assertDoesNotExist()
+        tela.onNodeWithContentDescription("Recorte original de Foto · Região 2").assertIsDisplayed()
+        assertFalse(bitmap.isRecycled)
+
+        tela.onNodeWithText("Fechar").performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Recorte · Foto · Região 2").assertDoesNotExist()
+        assertTrue(bitmap.isRecycled)
+    }
+
+    @Test fun recorteMostraErroEmPortuguesERecuperaAoTentarDeNovo() {
+        val (anexo, revisao) = anexoOcrExemplo()
+        val tentativas = AtomicInteger(0)
+        val bitmapRecuperado = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AnexosTela(
+                        itens = listOf(anexo),
+                        linhasEscolhidas = emptyMap(),
+                        aoEscolher = {},
+                        aoLer = {},
+                        aoCancelar = {},
+                        aoRepetir = {},
+                        aoRemover = {},
+                        aoAlternarLinha = { _, _ -> },
+                        aoGuardar = {},
+                        revisoesOcr = mapOf(anexo.id to revisao),
+                        carregarRecorte = { _, _ ->
+                            if (tentativas.incrementAndGet() == 1) null else bitmapRecuperado
+                        }
+                    )
+                }
+            }
+        }
+
+        tela.onNodeWithText("Ver recorte").performScrollTo().performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText(
+            "Não foi possível carregar o recorte deste trecho. Confira o arquivo original ou tente novamente."
+        ).assertIsDisplayed()
+        tela.onNodeWithText("Tentar de novo").assertIsDisplayed()
+        tela.onNodeWithText("Fechar").assertIsDisplayed()
+
+        tela.onNodeWithText("Tentar de novo").performClick()
+        tela.waitForIdle()
+
+        assertEquals(2, tentativas.get())
+        tela.onNodeWithContentDescription("Recorte original de Foto · Região 2").assertIsDisplayed()
+        assertFalse(bitmapRecuperado.isRecycled)
+
+        tela.onNodeWithText("Fechar").performClick()
+        tela.waitForIdle()
+        assertTrue(bitmapRecuperado.isRecycled)
+    }
+
+    @Test fun recorteFechadoAntesDoRetornoReciclaBitmapTardioSemReabrirDialogo() {
+        val (anexo, revisao) = anexoOcrExemplo()
+        val pendente = CompletableDeferred<Bitmap?>()
+        val bitmapTardio = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AnexosTela(
+                        itens = listOf(anexo),
+                        linhasEscolhidas = emptyMap(),
+                        aoEscolher = {},
+                        aoLer = {},
+                        aoCancelar = {},
+                        aoRepetir = {},
+                        aoRemover = {},
+                        aoAlternarLinha = { _, _ -> },
+                        aoGuardar = {},
+                        revisoesOcr = mapOf(anexo.id to revisao),
+                        carregarRecorte = { _, _ ->
+                            withContext(NonCancellable) { pendente.await() }
+                        }
+                    )
+                }
+            }
+        }
+
+        tela.onNodeWithText("Ver recorte").performScrollTo().performClick()
+        tela.onNodeWithText("Carregando recorte…").assertIsDisplayed()
+
+        tela.onNodeWithText("Fechar").performClick()
+        tela.waitForIdle()
+        tela.onNodeWithText("Recorte · Foto · Região 2").assertDoesNotExist()
+
+        pendente.complete(bitmapTardio)
+        tela.waitForIdle()
+
+        assertTrue(bitmapTardio.isRecycled)
+        tela.onNodeWithText("Recorte · Foto · Região 2").assertDoesNotExist()
+    }
+
+    @Test fun recorteReciclaBitmapAoSairDaComposicao() {
+        val (anexo, revisao) = anexoOcrExemplo()
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        var exibir by mutableStateOf(true)
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                if (exibir) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        AnexosTela(
+                            itens = listOf(anexo),
+                            linhasEscolhidas = emptyMap(),
+                            aoEscolher = {},
+                            aoLer = {},
+                            aoCancelar = {},
+                            aoRepetir = {},
+                            aoRemover = {},
+                            aoAlternarLinha = { _, _ -> },
+                            aoGuardar = {},
+                            revisoesOcr = mapOf(anexo.id to revisao),
+                            carregarRecorte = { _, _ -> bitmap }
+                        )
+                    }
+                }
+            }
+        }
+
+        tela.onNodeWithText("Ver recorte").performScrollTo().performClick()
+        tela.waitForIdle()
+        tela.onNodeWithContentDescription("Recorte original de Foto · Região 2").assertIsDisplayed()
+        assertFalse(bitmap.isRecycled)
+
+        exibir = false
+        tela.waitForIdle()
+
+        assertTrue(bitmap.isRecycled)
+    }
+
+    @Test fun recorteComExcecaoMostraErroMantemTextoDaLinhaERecupera() {
+        val (anexo, revisao) = anexoOcrExemplo()
+        val tentativas = AtomicInteger(0)
+        val bitmapRecuperado = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AnexosTela(
+                        itens = listOf(anexo),
+                        linhasEscolhidas = emptyMap(),
+                        aoEscolher = {},
+                        aoLer = {},
+                        aoCancelar = {},
+                        aoRepetir = {},
+                        aoRemover = {},
+                        aoAlternarLinha = { _, _ -> },
+                        aoGuardar = {},
+                        revisoesOcr = mapOf(anexo.id to revisao),
+                        carregarRecorte = { _, _ ->
+                            if (tentativas.incrementAndGet() == 1) {
+                                throw OutOfMemoryError("memoria insuficiente ficticia")
+                            }
+                            bitmapRecuperado
+                        }
+                    )
+                }
+            }
+        }
+
+        tela.onNodeWithText("Ver recorte").performScrollTo().performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText(
+            "Não foi possível carregar o recorte deste trecho. Confira o arquivo original ou tente novamente."
+        ).assertIsDisplayed()
+        assertTrue(
+            tela.onAllNodes(hasText("Total: R$ 95.300,00", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().size >= 2
+        )
+
+        tela.onNodeWithText("Tentar de novo").performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithContentDescription("Recorte original de Foto · Região 2").assertIsDisplayed()
+        tela.onNodeWithText("Fechar").performClick()
+        tela.waitForIdle()
+        assertTrue(bitmapRecuperado.isRecycled)
     }
 }

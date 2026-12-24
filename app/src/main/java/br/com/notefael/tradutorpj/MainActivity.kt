@@ -257,6 +257,9 @@ fun MainActivity.Aplicativo() {
     var sessaoFicha by rememberSaveable { mutableStateOf("") }
     var sessaoControles by rememberSaveable { mutableStateOf("") }
     var sessaoBase by rememberSaveable { mutableStateOf("") }
+    val posicaoCapitulos = rememberSaveable(fichaId) { mutableStateOf<String?>(null) }
+    val edicoesCapitulos = rememberSaveable(fichaId) { mutableStateOf("{}") }
+    var abrirCompartilharCapitulos by rememberSaveable(fichaId) { mutableStateOf(false) }
     var revisaoId by rememberSaveable { mutableStateOf("") }
     var origem by rememberSaveable { mutableStateOf(TELA_BIBLIOTECA) }
     var jaRestaurou by rememberSaveable { mutableStateOf(false) }
@@ -604,7 +607,13 @@ fun MainActivity.Aplicativo() {
         }
     }
     var previaPortavel by remember { mutableStateOf<PreviaRestauracao?>(null) }
-    var mensagemPortavel by remember { mutableStateOf<String?>(null) }
+    var mensagemPortavelTexto by rememberSaveable { mutableStateOf<String?>(null) }
+    var mensagemPortavelErro by rememberSaveable { mutableStateOf(false) }
+    fun definirMensagemPortavel(texto: String?, erro: Boolean = false) {
+        mensagemPortavelTexto = texto
+        mensagemPortavelErro = texto != null && erro
+    }
+    val mensagemPortavel = mensagemPortavelTexto?.let { MensagemPortabilidade(it, mensagemPortavelErro) }
     var fasePortavel by remember { mutableStateOf(FasePortabilidade.OCIOSA) }
     val controlePortavel = remember { ControlePortabilidade(aoMudarFase = { fasePortavel = it }) }
     val exportar = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
@@ -612,7 +621,8 @@ fun MainActivity.Aplicativo() {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 controlePortavel.executar(FasePortabilidade.EXPORTANDO) {
                     val r = withContext(Dispatchers.IO) { runCatching { exportarBibliotecaPara(ctx, bib, uri) } }
-                    mensagemPortavel = r.getOrElse { ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.") }.let(::mensagemExportacao)
+                    val resultado = r.getOrElse { ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.") }
+                    definirMensagemPortavel(mensagemExportacao(resultado), erro = resultado is ResultadoExportacao.Falhou)
                 }
             }
         }
@@ -627,10 +637,10 @@ fun MainActivity.Aplicativo() {
                 val r = withContext(Dispatchers.IO) { runCatching { lerPreviaDoArquivo(ctx, bib, uri) } }
                 r.onSuccess {
                     previaPortavel = it
-                    mensagemPortavel = null
+                    definirMensagemPortavel(null)
                 }.onFailure {
                     previaPortavel = null
-                    mensagemPortavel = mensagemFalhaLeitura(it)
+                    definirMensagemPortavel(mensagemFalhaLeitura(it), erro = true)
                 }
             }
         }
@@ -642,7 +652,7 @@ fun MainActivity.Aplicativo() {
                 val r = withContext(Dispatchers.IO) { runCatching { restaurarNaBiblioteca(bib, p, true, substituir) } }
                     .getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
                 previaPortavel = null
-                mensagemPortavel = mensagemResultado(r)
+                definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
                 if (r is ResultadoRestauracao.Restaurada) {
                     val acervo = withContext(Dispatchers.IO) { bib.acervoLocal() }
@@ -664,10 +674,10 @@ fun MainActivity.Aplicativo() {
                 }
                 when (preparo) {
                     is PreparoExportacao.Pronto -> if (telaAtual.value == "Configurações") {
-                        mensagemPortavel = null
+                        definirMensagemPortavel(null)
                         abrirSeletor = true
                     }
-                    is PreparoExportacao.Bloqueado -> mensagemPortavel = preparo.motivo
+                    is PreparoExportacao.Bloqueado -> definirMensagemPortavel(preparo.motivo, erro = true)
                 }
             }
             if (abrirSeletor)exportar.launch("Tradutor-PJ.json")
@@ -1056,13 +1066,59 @@ fun MainActivity.Aplicativo() {
                             var dadosEstaveis by remember(f.id) { mutableStateOf(f.dados) }
                             var falhaLeitor by remember(f.id) { mutableStateOf("") }
                             var reabertura by remember(f.id) { mutableIntStateOf(0) }
+                            var editandoTexto by rememberSaveable(f.id) { mutableStateOf(false) }
+                            var explicacaoEditada by rememberSaveable(f.id) { mutableStateOf("") }
+                            var riscoEditado by rememberSaveable(f.id) { mutableStateOf("") }
+                            var fonteEditada by rememberSaveable(f.id) { mutableStateOf("") }
+                            var erroExplicacao by rememberSaveable(f.id) { mutableStateOf<String?>(null) }
+                            var erroRisco by rememberSaveable(f.id) { mutableStateOf<String?>(null) }
+                            var erroFonte by rememberSaveable(f.id) { mutableStateOf<String?>(null) }
                             val laudoRevisao = if (chrome.laudo)laudoParaRevisao(f.produto, f.dados) else null
                             val avisoCorrecao = correcao?.takeIf { it.first == f.id && !f.aprovada }
-                            val apontamentos = remember(f.dados, f.aprovada) {
-                                if (f.aprovada) {
-                                    emptyList()
-                                } else {
-                                    runCatching { registroPlano(f.dados).let { revisarEscrita(it.optString("explicacao"), it.optString("risco")) } }.getOrDefault(emptyList())
+                            val apontamentos = remember(f.dados, f.aprovada, editandoTexto, explicacaoEditada, riscoEditado) {
+                                when {
+                                    editandoTexto -> revisarEscrita(explicacaoEditada, riscoEditado)
+                                    f.aprovada -> emptyList()
+                                    else -> runCatching {
+                                        registroPlano(f.dados).let { revisarEscrita(it.optString("explicacao"), it.optString("risco")) }
+                                    }.getOrDefault(emptyList())
+                                }
+                            }
+                            fun iniciarEdicaoTexto() {
+                                val plano = runCatching { registroPlano(f.dados) }.getOrNull() ?: return
+                                explicacaoEditada = plano.optString("explicacao")
+                                riscoEditado = plano.optString("risco")
+                                fonteEditada = plano.optString("fonte")
+                                erroExplicacao = null
+                                erroRisco = null
+                                erroFonte = null
+                                editandoTexto = true
+                            }
+                            fun salvarEdicaoTexto() {
+                                when (val res = aplicarEdicaoDeTexto(f, explicacaoEditada, riscoEditado, fonteEditada)) {
+                                    is ResultadoEdicaoTexto.Invalido -> {
+                                        erroExplicacao = res.erroExplicacao
+                                        erroRisco = res.erroRisco
+                                        erroFonte = res.erroFonte
+                                    }
+                                    is ResultadoEdicaoTexto.Sucesso -> {
+                                        val salvo = res.ficha
+                                        editandoTexto = false
+                                        erroExplicacao = null
+                                        erroRisco = null
+                                        erroFonte = null
+                                        if (salvo != f) {
+                                            dadosEstaveis = salvo.dados
+                                            ficha = salvo
+                                            fichaId = salvo.id
+                                            guardarLocal(salvo)
+                                            scope.launch(Dispatchers.IO) {
+                                                runCatching { registrarRevisao(bib.revisoes, salvo.grupo, salvo.id, salvo.dados) }
+                                            }
+                                            web = null
+                                            reabertura++
+                                        }
+                                    }
                                 }
                             }
                             val indicadorRevisao = indicadorAbaRevisao(laudoRevisao, avisoCorrecao != null || apontamentos.isNotEmpty())
@@ -1280,7 +1336,7 @@ fun MainActivity.Aplicativo() {
                                     AvisoDeEscrita(
                                         apontamentos,
                                         corRascunho,
-                                        if (chrome.edicao && fila.isEmpty()) {
+                                        if (chrome.edicao && fila.isEmpty() && !editandoTexto) {
                                             {
                                                 reescrita = pedidoDeReescrita(apontamentos)
                                                 ajuste = reescrita
@@ -1288,8 +1344,42 @@ fun MainActivity.Aplicativo() {
                                             }
                                         } else {
                                             null
+                                        },
+                                        aoEditarTexto = if (chrome.edicao && fila.isEmpty() && !editandoTexto) {
+                                            { iniciarEdicaoTexto() }
+                                        } else {
+                                            null
                                         }
                                     )
+                                    if (editandoTexto) {
+                                        EditorTextoRevisao(
+                                            explicacao = explicacaoEditada,
+                                            risco = riscoEditado,
+                                            fonte = fonteEditada,
+                                            erroExplicacao = erroExplicacao,
+                                            erroRisco = erroRisco,
+                                            erroFonte = erroFonte,
+                                            onExplicacao = {
+                                                explicacaoEditada = it
+                                                erroExplicacao = null
+                                            },
+                                            onRisco = {
+                                                riscoEditado = it
+                                                erroRisco = null
+                                            },
+                                            onFonte = {
+                                                fonteEditada = it
+                                                erroFonte = null
+                                            },
+                                            onSalvar = { salvarEdicaoTexto() },
+                                            onCancelar = {
+                                                editandoTexto = false
+                                                erroExplicacao = null
+                                                erroRisco = null
+                                                erroFonte = null
+                                            }
+                                        )
+                                    }
                                     if (chrome.notas) {
                                         val p = painelRevisao
                                         if (p == null) {
@@ -1301,10 +1391,12 @@ fun MainActivity.Aplicativo() {
                                             Text(p.comparacao)
                                             Text("Memória", fontWeight = FontWeight.Bold)
                                             Text(p.memoria)
-                                            Text("Fontes", fontWeight = FontWeight.Bold)
-                                            Text(p.fontes)
-                                            Text("Riscos", fontWeight = FontWeight.Bold)
-                                            Text(p.riscos)
+                                            if (!editandoTexto) {
+                                                Text("Fontes", fontWeight = FontWeight.Bold)
+                                                Text(p.fontes)
+                                                Text("Riscos", fontWeight = FontWeight.Bold)
+                                                Text(p.riscos)
+                                            }
                                         }
                                         AcessoPesquisaAuditoria(f, bib.revisoes, cofre) { guardarLocal(it) }
                                     }
@@ -1313,6 +1405,9 @@ fun MainActivity.Aplicativo() {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        if (chrome.edicao && fila.isEmpty() && !editandoTexto) {
+                                            TextButton(onClick = { iniciarEdicaoTexto() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Editar texto") }
+                                        }
                                         if (!f.aprovada) {
                                             if (chrome.edicao && fila.isEmpty()) {
                                                 TextButton(onClick = { tela = "Ajustar pedido" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ajustar pedido") }
@@ -1957,32 +2052,35 @@ fun MainActivity.Aplicativo() {
                                         }
                                     }
                                     "Configurações" -> {
-                                        Text("Conta de IA · $prov " + if (conectado)"conectado" else "desconectado")
-                                        Escolha(listOf(GPT, GEM), prov) {
-                                            if (!desligado(it)) {
-                                                prov = it
-                                                preferir("ia", it)
-                                                conectado = cofre.ativo(it)
+                                        AjustesContaEAparencia(
+                                            prov,
+                                            conectado,
+                                            aoEscolherProvedor = {
+                                                if (!desligado(it)) {
+                                                    prov = it
+                                                    preferir("ia", it)
+                                                    conectado = cofre.ativo(it)
+                                                }
+                                            },
+                                            aoEntrarOuSair = {
+                                                if (conectado) {
+                                                    cofre.sessoes.desconectar(servico(prov))
+                                                    conectado = false
+                                                } else {
+                                                    login(prov)
+                                                }
+                                            },
+                                            tema,
+                                            aoEscolherTema = {
+                                                tema = it
+                                                preferir("tema", it)
+                                            },
+                                            formato,
+                                            aoEscolherFormato = {
+                                                formato = it
+                                                preferir("formato", it)
                                             }
-                                        }
-                                        Botao(if (conectado)"Desconectar" else "Entrar com $prov") {
-                                            if (conectado) {
-                                                cofre.sessoes.desconectar(servico(prov))
-                                                conectado = false
-                                            } else {
-                                                login(prov)
-                                            }
-                                        }
-                                        Text("Aparência")
-                                        Escolha(listOf("Claro", "Escuro", "Sistema"), tema) {
-                                            tema = it
-                                            preferir("tema", it)
-                                        }
-                                        Text("Formato padrão")
-                                        Escolha(listOf("PDF", "HTML"), formato) {
-                                            formato = it
-                                            preferir("formato", it)
-                                        }
+                                        )
                                         MeuJeitoDeEscrever(ctx.noBackupFilesDir)
                                         MinhasRegras(regras)
                                         Text("Organização")
@@ -1998,7 +2096,7 @@ fun MainActivity.Aplicativo() {
                                             {
                                                 controlePortavel.executarCancelamento {
                                                     previaPortavel = null
-                                                    mensagemPortavel = mensagemResultado(ResultadoRestauracao.NaoConfirmada)
+                                                    definirMensagemPortavel(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
                                                 }
                                             }
                                         )
@@ -2084,7 +2182,10 @@ fun MainActivity.Aplicativo() {
                                     var falhaLeitor by remember(f.id) { mutableStateOf("") }
                                     var reabertura by remember(f.id) { mutableIntStateOf(0) }
                                     val temExploracao = sessaoFicha == f.id && sessaoControles.isNotBlank() && !webViewJsonEquivalente(sessaoControles, f.dadosDoLeitor())
-                                    var modoExportacao by remember(f.id, tela) { mutableStateOf(if (temExploracao)ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO) }
+                                    val temEdicaoCapitulos = remember(edicoesCapitulos.value) { lerEdicoes(edicoesCapitulos.value).isNotEmpty() }
+                                    var modoExportacao by remember(f.id, tela) {
+                                        mutableStateOf(if (temExploracao || temEdicaoCapitulos) ModoExportacao.EXPLORACAO else ModoExportacao.APROVADO)
+                                    }
                                     var erroCompartilhar by remember(f.id, tela) { mutableStateOf("") }
                                     DisposableEffect(f.id, tela) {
                                         onDispose {
@@ -2094,15 +2195,27 @@ fun MainActivity.Aplicativo() {
                                             }
                                         }
                                     }
-                                    val posicaoCapitulos = rememberSaveable(f.id) { mutableStateOf<String?>(null) }
                                     var capitulosAbertos by rememberSaveable(f.id) { mutableStateOf(false) }
                                     val comCapitulos = apresentar && remember(f.id, f.dados) { temCapitulos(f) }
                                     if (capitulosAbertos && comCapitulos) {
-                                        CapitulosDialogo(f, if (temExploracao)sessaoControles else f.dadosDoLeitor(), escuro, posicaoCapitulos, aoMudar = { novos ->
-                                            sessaoFicha = f.id
-                                            sessaoControles = conservarControles(novos, PassoApresentacao.APRESENTAR)
-                                            web?.aplicarEstado(novos)
-                                        }, aoFechar = { capitulosAbertos = false })
+                                        CapitulosDialogo(
+                                            f = f,
+                                            dados = if (temExploracao) sessaoControles else f.dadosDoLeitor(),
+                                            escuro = escuro,
+                                            posicao = posicaoCapitulos,
+                                            aoMudar = { novos ->
+                                                sessaoFicha = f.id
+                                                sessaoControles = conservarControles(novos, PassoApresentacao.APRESENTAR)
+                                                web?.aplicarEstado(novos)
+                                            },
+                                            aoFechar = { capitulosAbertos = false },
+                                            edicoesSalvas = edicoesCapitulos,
+                                            aoCompartilhar = {
+                                                capitulosAbertos = false
+                                                abrirCompartilharCapitulos = true
+                                                tela = "Compartilhar com o cliente"
+                                            }
+                                        )
                                     }
                                     val previaModifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
                                     key(f.id, f.aprovada) {
@@ -2191,6 +2304,7 @@ fun MainActivity.Aplicativo() {
                                                                                         if (sessaoFicha != f.id || !webViewJsonEquivalente(novo, sessaoControles)) {
                                                                                             sessaoFicha = f.id
                                                                                             sessaoControles = novo
+                                                                                            edicoesCapitulos.value = "{}"
                                                                                         }
                                                                                         if (modoExportacao != transicao.modoExportacao) {
                                                                                             modoExportacao = transicao.modoExportacao
@@ -2238,6 +2352,8 @@ fun MainActivity.Aplicativo() {
                                         val original = restaurarValores(f.dadosDoLeitor())
                                         sessaoFicha = f.id
                                         sessaoControles = conservarControles(original, if (apresentar)PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA)
+                                        edicoesCapitulos.value = "{}"
+                                        abrirCompartilharCapitulos = false
                                         modoExportacao = ModoExportacao.APROVADO
                                         erroCompartilhar = ""
                                         web?.aplicarEstado(original)
@@ -2364,6 +2480,11 @@ fun MainActivity.Aplicativo() {
                                             f,
                                             formato,
                                             explorando = modoExportacao == ModoExportacao.EXPLORACAO,
+                                            dadosCapitulos = if (temExploracao && modoExportacao == ModoExportacao.EXPLORACAO) sessaoControles else f.dadosDoLeitor(),
+                                            posicaoCapitulos = posicaoCapitulos.value,
+                                            edicoesCapitulos = if (modoExportacao == ModoExportacao.EXPLORACAO) lerEdicoes(edicoesCapitulos.value) else emptyMap(),
+                                            iniciarEmCapitulos = abrirCompartilharCapitulos,
+                                            escuro = escuro,
                                             aoPdf = { i, aoAbrir ->
                                                 erroCompartilhar = ""
                                                 web?.let { compartilhar(ctx, f, it, true, i, modoExportacao, aoAbrir) { motivo -> erroCompartilhar = motivo } }
@@ -2449,6 +2570,27 @@ fun MainActivity.Aplicativo() {
             }
         }
     }
+}
+
+// Fica fora de Aplicativo: dentro dela o D8 gerava bytecode que o ART recusa (VerifyError ao abrir).
+@Composable
+private fun AjustesContaEAparencia(
+    prov: String,
+    conectado: Boolean,
+    aoEscolherProvedor: (String) -> Unit,
+    aoEntrarOuSair: () -> Unit,
+    tema: String,
+    aoEscolherTema: (String) -> Unit,
+    formato: String,
+    aoEscolherFormato: (String) -> Unit
+) {
+    Text("Conta de IA · $prov " + if (conectado)"conectado" else "desconectado")
+    Escolha(listOf(GPT, GEM), prov, aoEscolherProvedor)
+    Botao(if (conectado)"Desconectar" else "Entrar com $prov", acao = aoEntrarOuSair)
+    Text("Aparência")
+    Escolha(listOf("Claro", "Escuro", "Sistema"), tema, aoEscolherTema)
+    Text("Formato padrão")
+    Escolha(listOf("PDF", "HTML"), formato, aoEscolherFormato)
 }
 
 /** Chaves que fazem o painel "Revisão ativa" recarregar. */

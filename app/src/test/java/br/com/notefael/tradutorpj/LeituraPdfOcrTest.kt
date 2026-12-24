@@ -251,4 +251,158 @@ class LeituraPdfOcrTest {
         assertFalse(lido.ilegivel)
         assertEquals(listOf(2), lido.paginasNaoLidas)
     }
+
+    @Test
+    fun pdfDigitalizadoDeDezPaginasAbreEFechaSessaoOcrUmaUnicaVez() {
+        var aberturas = 0
+        var fechamentos = 0
+        var chamadasPagina = 0
+        val leitor = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = (1..10).map { PaginaPdf(it, "") }
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Deve usar abrirSessaoPdf")
+
+                override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf {
+                    aberturas++
+                    return object : SessaoOcrPdf {
+                        override fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia {
+                            chamadasPagina++
+                            return ResultadoLeituraMidia(
+                                linhas = listOf(LinhaExtraida(1, "Linha da página ${paginaIndex + 1}", "OCR", confianca = 0.95)),
+                                paginas = 1,
+                                usouOcr = true
+                            )
+                        }
+
+                        override fun close() {
+                            fechamentos++
+                        }
+                    }
+                }
+            }
+        )
+
+        val res = leitor.lerPdf(byteArrayOf(1, 2, 3), LimitesAnexo().textoMaximo, Cancelamento())
+        assertFalse(res.ilegivel)
+        assertEquals(10, res.linhas.size)
+        assertEquals(1, aberturas)
+        assertEquals(1, fechamentos)
+        assertEquals(10, chamadasPagina)
+    }
+
+    @Test
+    fun pdfNativoNaoAbreSessaoOcr() {
+        var aberturas = 0
+        val leitor = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = listOf(PaginaPdf(1, "Contrato de capital de giro com valor e prazo definidos."))
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf {
+                    aberturas++
+                    error("Não deve abrir sessão OCR")
+                }
+            }
+        )
+
+        val res = leitor.lerPdf(byteArrayOf(1), LimitesAnexo().textoMaximo, Cancelamento())
+        assertFalse(res.ilegivel)
+        assertFalse(res.usouOcr)
+        assertEquals(0, aberturas)
+    }
+
+    @Test
+    fun sessaoOcrFechaEmCancelamentoEIsolaFalhaDePaginaUnica() {
+        var fechamentosCancel = 0
+        val cancelamento = Cancelamento()
+        val leitorCancel = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = listOf(PaginaPdf(1, ""), PaginaPdf(2, ""))
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf = object : SessaoOcrPdf {
+                    override fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia {
+                        cancelamento.cancelar()
+                        cancelamento.verificar()
+                        return ResultadoLeituraMidia()
+                    }
+
+                    override fun close() {
+                        fechamentosCancel++
+                    }
+                }
+            }
+        )
+        assertThrows(LeituraCancelada::class.java) {
+            leitorCancel.lerPdf(byteArrayOf(1), LimitesAnexo().textoMaximo, cancelamento)
+        }
+        assertEquals(1, fechamentosCancel)
+
+        var aberturasFalha = 0
+        val leitorFalhaPagina = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = listOf(PaginaPdf(1, ""), PaginaPdf(2, ""))
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf {
+                    aberturasFalha++
+                    return object : SessaoOcrPdf {
+                        override fun reconhecerPagina(paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia {
+                            if (paginaIndex == 0) error("Timeout na página 1")
+                            return ResultadoLeituraMidia(
+                                linhas = listOf(LinhaExtraida(1, "Página 2 legível", "OCR", confianca = 0.92)),
+                                paginas = 1,
+                                usouOcr = true
+                            )
+                        }
+
+                        override fun close() = Unit
+                    }
+                }
+            }
+        )
+        val resIsolado = leitorFalhaPagina.lerPdf(byteArrayOf(1), LimitesAnexo().textoMaximo, Cancelamento())
+        assertEquals(1, aberturasFalha)
+        assertFalse(resIsolado.ilegivel)
+        assertEquals(listOf(1), resIsolado.paginasNaoLidas)
+        assertEquals("Página 2 legível", resIsolado.linhas.single().texto)
+    }
+
+    @Test
+    fun falhaAoAbrirSessaoNaoRepeteAberturaEPreservaPaginasNativas() {
+        var aberturas = 0
+        val leitor = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = listOf(
+                    PaginaPdf(1, "Página nativa com texto suficiente para leitura direta."),
+                    PaginaPdf(2, ""),
+                    PaginaPdf(3, "")
+                )
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = error("Não esperado")
+                override fun abrirSessaoPdf(bytesPdf: ByteArray, cancelamento: Cancelamento): SessaoOcrPdf {
+                    aberturas++
+                    error("Falha ao abrir PdfRenderer")
+                }
+            }
+        )
+
+        val res = leitor.lerPdf(byteArrayOf(1), LimitesAnexo().textoMaximo, Cancelamento())
+        assertEquals(1, aberturas)
+        assertFalse(res.ilegivel)
+        assertEquals(listOf(2, 3), res.paginasNaoLidas)
+        assertEquals(1, res.linhas.size)
+        assertEquals("Pág. 1", res.linhas.single().origem)
+    }
 }

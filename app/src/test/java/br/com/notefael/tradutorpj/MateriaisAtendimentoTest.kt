@@ -553,4 +553,51 @@ class MateriaisAtendimentoTest {
             </worksheet>
         """
     )
+
+    @Test
+    fun processarEmSegundoPlanoNaoMutaRevisoesOcrEDespachaFalhaGravacaoNaThreadPrincipal() {
+        val leitor = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = emptyList()
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = ResultadoLeituraMidia(
+                    linhas = listOf(LinhaExtraida(1, "Valor: R$ 50.000,00", "Foto · Região 1", confianca = 0.7)),
+                    paginas = 1,
+                    usouOcr = true
+                )
+
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = ResultadoLeituraMidia(ilegivel = true)
+            }
+        )
+        val despachos = java.util.concurrent.atomic.AtomicInteger(0)
+        val concluido = java.util.concurrent.CountDownLatch(1)
+        val repo = repositorio()
+        val estado = MateriaisAtendimentoEstado(
+            repositorio = repo,
+            atendimentoId = "at-thread",
+            leitorMidia = leitor,
+            naThreadPrincipal = { acao ->
+                despachos.incrementAndGet()
+                acao()
+                concluido.countDown()
+            }
+        )
+        estado.aplicar(estado.carregarDoDisco())
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        val id = estado.receber(listOf(FonteFalsa("foto.jpg", "image/jpeg", jpeg))).single()
+
+        val revisao = estado.processarEmSegundoPlano(id)
+        assertNotNull(revisao)
+        assertTrue(estado.revisoesOcr.isEmpty())
+
+        // Se o anexo for removido antes de aplicar na main thread, não grava revisão órfã
+        estado.remover(id)
+        estado.aplicarRevisaoOcr(id, revisao)
+        assertTrue(estado.revisoesOcr.isEmpty())
+
+        estado.salvar()
+        assertTrue(concluido.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(despachos.get() >= 1)
+    }
 }

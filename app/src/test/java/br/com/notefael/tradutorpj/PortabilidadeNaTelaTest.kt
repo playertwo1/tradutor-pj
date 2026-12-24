@@ -12,9 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -61,7 +66,7 @@ class PortabilidadeNaTelaTest {
     private val bib by lazy { Biblioteca(app) }
 
     private var previa by mutableStateOf<PreviaRestauracao?>(null)
-    private var mensagem by mutableStateOf<String?>(null)
+    private var mensagem by mutableStateOf<MensagemPortabilidade?>(null)
     private var fase by mutableStateOf(FasePortabilidade.OCIOSA)
 
     @After fun fechar() {
@@ -79,16 +84,20 @@ class PortabilidadeNaTelaTest {
     )
 
     /** Mesma ligação dos Ajustes, sem o seletor de arquivos do Android. */
-    private fun abrir(contexto: Context = app) = tela.setContent {
+    private fun abrir(
+        contexto: Context = app,
+        medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp
+    ) = tela.setContent {
         MaterialTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 PortabilidadeTela(contexto, bib, previa, mensagem, fase, {}, {}, { substituir ->
-                    mensagem = mensagemResultado(noFundo { restaurarNaBiblioteca(bib, previa!!, true, substituir) })
+                    val r = noFundo { restaurarNaBiblioteca(bib, previa!!, true, substituir) }
+                    mensagem = MensagemPortabilidade(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                     previa = null
                 }, {
                     previa = null
-                    mensagem = mensagemResultado(ResultadoRestauracao.NaoConfirmada)
-                })
+                    mensagem = MensagemPortabilidade(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
+                }, medirEspaco = medirEspaco)
             }
         }
     }
@@ -170,5 +179,41 @@ class PortabilidadeNaTelaTest {
         abrir()
         esperarMedicao()
         tela.onNodeWithText("Materiais e memórias · 2 arquivo(s) · 3,0 KB · não recriável").assertExists()
+    }
+
+    @Test fun falhaNaMedicaoMostraErroERepeteAoTocar() {
+        var tentativas = 0
+        abrir(medirEspaco = { c, b ->
+            tentativas++
+            if (tentativas == 1) error("disco ocupado")
+            medirAreaDoApp(c, b)
+        })
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("Não foi possível medir o espaço agora.").fetchSemanticsNodes().isNotEmpty()
+        }
+        tela.onNodeWithText("Não foi possível medir o espaço agora.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tocar("Tentar medir novamente")
+        esperarMedicao()
+        assertEquals(2, tentativas)
+    }
+
+    @Test fun substituirSobreviveARestauracaoEErroUsaLiveRegion() {
+        conflito()
+        mensagem = MensagemPortabilidade("Falha ao importar.", erro = true)
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, {}, {})
+                }
+            }
+        }
+        tela.onNodeWithText("Falha ao importar.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tocar("Substituir os 1 registro(s) locais em conflito")
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").assertIsOn()
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").performScrollTo().assertIsOn()
     }
 }

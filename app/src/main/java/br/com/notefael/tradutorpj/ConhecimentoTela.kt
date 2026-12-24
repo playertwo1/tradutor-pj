@@ -10,14 +10,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Base de conhecimento do atendimento (M35): pesquisa e navegação em primeiro plano, cadastro manual e
@@ -33,7 +39,9 @@ fun ConhecimentoTela(
     aoAlterarBase: (BaseConhecimento) -> Unit,
     aoAlternarTrecho: (TrechoCitavel) -> Unit,
     aoAlterarSessao: (SessaoConhecimento) -> Unit,
-    aoRemoverFonte: (String) -> Unit
+    aoRemoverFonte: (String) -> Unit,
+    dispatcherPesquisa: CoroutineDispatcher = Dispatchers.Default,
+    atrasoPesquisaMs: Long = 150L
 ) {
     var titulo by remember { mutableStateOf("") }
     var colecao by remember { mutableStateOf("") }
@@ -72,12 +80,28 @@ fun ConhecimentoTela(
 
     Text("Pesquisar", style = MaterialTheme.typography.titleSmall)
     Campo("Assunto", assunto) { assunto = it }
-    if (assunto.isNotBlank()) {
-        val consulta = remember(assunto, base, sessao) { base.consultar(sessao, assunto) }
-        if (consulta.trechos.isEmpty()) {
+    var assuntoConsulta by remember { mutableStateOf("") }
+    LaunchedEffect(assunto, atrasoPesquisaMs) {
+        if (assunto.isBlank()) {
+            assuntoConsulta = ""
+        } else {
+            if (atrasoPesquisaMs > 0L) delay(atrasoPesquisaMs)
+            assuntoConsulta = assunto
+        }
+    }
+    val consulta by produceState<ConsultaConhecimento?>(null, assuntoConsulta, base, sessao, dispatcherPesquisa) {
+        value = if (assuntoConsulta.isBlank()) {
+            null
+        } else {
+            withContext(dispatcherPesquisa) { base.consultar(sessao, assuntoConsulta) }
+        }
+    }
+    val resultadoConsulta = consulta
+    if (assunto.isNotBlank() && resultadoConsulta != null) {
+        if (resultadoConsulta.trechos.isEmpty()) {
             Text("Nada encontrado neste atendimento nem na base geral.", style = MaterialTheme.typography.bodyMedium)
         }
-        consulta.trechos.forEach { t ->
+        resultadoConsulta.trechos.forEach { t ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(rotuloTrecho(t), style = MaterialTheme.typography.bodySmall)
@@ -90,9 +114,9 @@ fun ConhecimentoTela(
                 }
             }
         }
-        if (consulta.memoriasUsadas.isNotEmpty()) {
+        if (resultadoConsulta.memoriasUsadas.isNotEmpty()) {
             Text("Memórias usadas nesta pesquisa:", style = MaterialTheme.typography.bodySmall)
-            consulta.memoriasUsadas.forEach { Text("• ${it.texto}", style = MaterialTheme.typography.bodySmall) }
+            resultadoConsulta.memoriasUsadas.forEach { Text("• ${it.texto}", style = MaterialTheme.typography.bodySmall) }
         }
     }
 
