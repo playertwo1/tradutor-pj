@@ -532,7 +532,7 @@ class ConsultaDeLink(
         ultimoProcurar = procurar
         val desta = novoLeitor()
         leitor = desta
-        trabalho = escopo.launch {
+        val novoTrabalho = escopo.launch {
             try {
                 val preparada = withContext(emSegundoPlano) {
                     val resultado = consultarLink(limpo, emptyList(), hoje, desta)
@@ -587,6 +587,7 @@ class ConsultaDeLink(
                 }
             }
         }
+        if (requisicaoAtual == token && novoTrabalho.isActive) trabalho = novoTrabalho
     }
 
     /** Recomputa o trecho localmente no texto já baixado do mesmo endereço, sem nova chamada HTTP. */
@@ -788,7 +789,7 @@ class MateriaisAtendimentoEstado(
         )
     }
 
-    /** Grava em segundo plano, na ordem das mudanças. Sem efeito antes de [aplicar]. */
+    /** Grava em segundo plano, na ordem das mudanças. Chame na thread principal. Sem efeito antes de [aplicar]. */
     fun salvar() {
         if (!carregado) return
         repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou ->
@@ -1066,7 +1067,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     }
     val leitorMidia = remember(contexto) { leitorPdfOcrAndroid(contexto) }
     val principal = remember { Handler(Looper.getMainLooper()) }
-    val estado = remember(atendimentoId, leitorMidia) {
+    val estado = remember(atendimentoId, leitorMidia, principal) {
         atendimentoId?.let {
             MateriaisAtendimentoEstado(
                 repositorio = repositorio,
