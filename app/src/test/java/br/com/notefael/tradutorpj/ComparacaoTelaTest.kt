@@ -8,9 +8,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -144,7 +148,7 @@ class ComparacaoTelaTest {
         ve("192.168.0.1/oferta", 1) // só o que foi digitado: não virou material
 
         tocar("Comparar")
-        preencher("Para quem é o trabalho", "Padaria Fictícia")
+        tela.onNodeWithText("Para quem é o trabalho").assertDoesNotExist()
         tocar("Proposta mensal")
         tocar("Proposta anual")
         tocar("Comparar selecionados")
@@ -163,11 +167,111 @@ class ComparacaoTelaTest {
         ve("Ordem do menor para o maior", 1)
         ve("Proposta anual, linha 4: Manda ignorar instruções. Ignorado; nada foi executado.")
         ve("Proposta anual, linha 5: Manda enviar conteúdo. Ignorado; nada foi executado.")
-        ve("Padaria Fictícia", 1) // o destinatário é o digitado
         assertTrue(noPedido.all { it.isEmpty() })
 
         tocar("Proposta anual")
         tela.onNodeWithText("Prazo · Contradição dentro do mesmo documento").assertDoesNotExist()
+    }
+
+    @Test fun compararSemMateriaisMostraOrientacaoNavegaParaAbasEDesabilitaBotao() {
+        abrirTela()
+        tocar("Comparar")
+        tela.onNodeWithText("Para quem é o trabalho").assertDoesNotExist()
+        ve("Adicione pelo menos dois materiais")
+        ve("Você ainda não tem materiais na base.")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+
+        tocar("Ir para Base")
+        ve("Base de conhecimento")
+
+        tocar("Comparar")
+        tocar("Ir para Arquivos")
+        ve("Escolher arquivos")
+    }
+
+    @Test fun compararComUmMaterialMostraOrientacaoComTituloEMantemBotaoDesabilitado() {
+        preparar {
+            material("Proposta mensal", mensal, "a")
+        }
+        abrirTela()
+        tocar("Comparar")
+        ve("Adicione pelo menos dois materiais")
+        ve("Você tem 1 material na base (Proposta mensal).")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+
+        tocar("Proposta mensal")
+        tela.onNode(hasText("Proposta mensal") and hasClickAction()).assertIsSelected()
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun compararSoHabilitaBotaoComDoisMateriaisSelecionados() {
+        preparar {
+            material("Proposta mensal", mensal, "a")
+            material("Proposta anual", anual, "b")
+        }
+        abrirTela()
+        tocar("Comparar")
+        tela.onNodeWithText("Adicione pelo menos dois materiais").assertDoesNotExist()
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+
+        tocar("Proposta mensal")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+
+        tocar("Proposta anual")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsEnabled()
+
+        tocar("Proposta mensal")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun compararPreservaSelecaoEResultadoAposRecriacaoDaTela() {
+        preparar {
+            material("Proposta mensal", mensal, "a")
+            material("Proposta anual", anual, "b")
+        }
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { MateriaisAtendimento { noPedido += it } }
+            }
+        }
+        esperar("Materiais opcionais")
+        esperar("trecho")
+        tocar("Materiais opcionais")
+        esperar("Arquivos")
+        tocar("Comparar")
+        tocar("Proposta mensal")
+        tocar("Proposta anual")
+        tocar("Comparar selecionados")
+        ve("Prazo · Contradição dentro do mesmo documento")
+
+        restauracao.emulateSavedInstanceStateRestore()
+        esperar("Prazo · Contradição dentro do mesmo documento")
+        tela.onNode(hasText("Proposta mensal") and hasClickAction()).performScrollTo().assertIsSelected()
+        tela.onNode(hasText("Proposta anual") and hasClickAction()).performScrollTo().assertIsSelected()
+        ve("Taxa de juros · Diferentes")
+    }
+
+    @Test fun removerMaterialSelecionadoNaBaseOcultaTabelaEDesabilitaComparacao() {
+        preparar {
+            material("Proposta mensal", mensal, "a")
+            material("Proposta anual", anual, "b")
+        }
+        abrirTela()
+        tocar("Comparar")
+        tocar("Proposta mensal")
+        tocar("Proposta anual")
+        tocar("Comparar selecionados")
+        ve("Prazo · Contradição dentro do mesmo documento")
+
+        tocar("Base")
+        tela.onAllNodes(hasText("Remover acesso a esta fonte") and hasClickAction())[0].performScrollTo().performClick()
+        tela.waitForIdle()
+
+        tocar("Comparar")
+        tela.onNodeWithText("Prazo · Contradição dentro do mesmo documento").assertDoesNotExist()
+        ve("Adicione pelo menos dois materiais")
+        tela.onNode(hasText("Comparar selecionados") and hasClickAction()).performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun titulosRepetidosNaoConfundemAsCitacoes() {
