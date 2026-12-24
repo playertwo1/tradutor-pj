@@ -78,6 +78,33 @@ class AjusteNumerosTest {
         assertTrue(ler("mude a taxa para 2% ao mês", "Consórcio") is LeituraDoAjuste.Falta)
     }
 
+    @Test fun lanceComMilharMalformadoOuDecimalEhTratadoComSeguranca() {
+        pede("lance de 12,5%", "lance" to 12.5, produto = "Consórcio")
+        pede("lance de 12.5%", "lance" to 12.5, produto = "Consórcio")
+
+        for (texto in listOf("lance de 1.200,50", "lance de 10.000,00", "lance de 1.000.000", "lance de 1.200")) {
+            val lido = ler(texto, "Consórcio")
+            assertTrue("$texto -> $lido", lido is LeituraDoAjuste.Falta)
+            assertEquals("Número fora do limite para lance.", (lido as LeituraDoAjuste.Falta).pergunta)
+        }
+
+        for (texto in listOf("lance de 1.2.3", "lance de 1,2,3")) {
+            val lido = ler(texto, "Consórcio")
+            assertTrue("$texto -> $lido", lido is LeituraDoAjuste.Falta)
+            assertEquals("Informe o novo lance. Ex.: lance de 30%.", (lido as LeituraDoAjuste.Falta).pergunta)
+        }
+
+        for (texto in listOf("lance de 1.200,50", "lance de 1.200", "lance de 30%")) {
+            val lido = ler(texto, "Capital de giro")
+            assertTrue("$texto -> $lido", lido is LeituraDoAjuste.Falta)
+            assertEquals("Fundo de reserva e lance só existem no consórcio.", (lido as LeituraDoAjuste.Falta).pergunta)
+        }
+
+        val malformadoForaDoConsorcio = ler("lance de 1.2.3", "Capital de giro")
+        assertTrue("$malformadoForaDoConsorcio", malformadoForaDoConsorcio is LeituraDoAjuste.Falta)
+        assertEquals("Informe o novo lance. Ex.: lance de 30%.", (malformadoForaDoConsorcio as LeituraDoAjuste.Falta).pergunta)
+    }
+
     private val origemDados = """{"valor":80000,"prazo":18,"taxa":2.1,"reserva":0,"lance":0,"explicacao":"Exemplo","risco":"Risco","fonte":"Fictícia","formula":"pmt","calculo":"c","resultado":5383.2}"""
 
     private fun resposta(valor: Double = 80000.0, prazo: Int = 18, taxa: Double = 2.1, lance: Int = 0): String {

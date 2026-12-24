@@ -80,6 +80,13 @@ private val escalas = mapOf(
 )
 private val unidadesDeMedida = setOf("mês", "mes", "meses", "ano", "anos", "parcelas", "vezes", "reais")
 private val antesDeNumero = Regex("""(?i)(?:\b(?:taxa|prazo|reserva|valor|cr[eé]dito|carta)(?:\s+(?:de|é|em))?\s*:?|r\$)\s*$""")
+private val milharesPtBr = Regex("""\d{1,3}(\.\d{3})+(,\d+)?""")
+
+/** "1.200", "200.000,50", "1,45" e "1.5". */
+internal fun numeroBrasileiroOuNulo(s: String): BigDecimal? = when {
+    milharesPtBr.matches(s) -> s.replace(".", "").replace(',', '.')
+    else -> s.replace(',', '.')
+}.toBigDecimalOrNull()
 
 private class Token(val texto: String, val inicio: Int, val fim: Int) {
     val min = texto.lowercase()
@@ -130,11 +137,7 @@ private class Leitor(val t: List<Token>) {
         return Lido(soma.toBigDecimal(), j)
     }
 
-    /** "1.200", "200.000,50", "1,45" e "1.5". */
-    private fun digitos(s: String): BigDecimal? = when {
-        Regex("""\d{1,3}(\.\d{3})+(,\d+)?""").matches(s) -> s.replace(".", "").replace(',', '.')
-        else -> s.replace(',', '.')
-    }.toBigDecimalOrNull()
+    private fun digitos(s: String): BigDecimal? = numeroBrasileiroOuNulo(s)
 
     private fun decimal(i: Int): Lido? {
         val inteiro = grupo(i) ?: return null
