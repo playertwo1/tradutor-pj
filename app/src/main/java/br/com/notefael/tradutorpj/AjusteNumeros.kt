@@ -216,8 +216,8 @@ fun numerosDoAjuste(texto: String, produto: String, atuais: Map<String, Double>)
         }
 
         d.reserva?.let { achar("reserva", it) }
-        lanceDito.find(s)?.let {
-            val valor = numeroBrasileiroOuNulo(it.groupValues[1])
+        lanceDito.find(s)?.let { m ->
+            val valor = lerNumeroBr(m.groupValues[1])
             if (valor != null) achar("lance", valor) else perguntar(PEDIR.getValue("lance"))
         }
         if (achados.values.sumOf { it.size } == antes && semCampo.containsMatchIn(frase)) {

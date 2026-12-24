@@ -1,6 +1,5 @@
 package br.com.notefael.tradutorpj
 
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -197,8 +196,6 @@ s.querySelectorAll('[data-campo]').forEach(function(e){e.textContent=c.previa[e.
 })();
 """
 
-private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-
 private fun secao(nome: String, d: JSONObject): String = when (nome) {
     "explicacao" -> "<p>${html(d.optString("explicacao"))}</p>"
     "risco" -> "<p><b>Risco:</b> ${html(d.optString("risco"))}</p>"
@@ -271,7 +268,7 @@ fun prepararHtml(
 
     return MaterialPreparado(
         aprovada.id, aprovada.versao, aprovada.produto, aprovada.cliente, versao, alcance, liberados,
-        escolhidos, documento, sha(documento)
+        escolhidos, documento, sha256Hex(documento)
     )
 }
 
@@ -324,7 +321,7 @@ fun impedimentosDoMaterial(
     val saida = mutableListOf<String>()
     if (!atual.aprovada) saida += "Aprove o explicador antes de enviar."
     if (atual.id != material.fichaId || atual.versao != material.versao) saida += "O aprovado mudou. Prepare de novo."
-    if (sha(documento) != material.sha256) saida += "O arquivo foi alterado depois da prévia."
+    if (sha256Hex(documento) != material.sha256) saida += "O arquivo foi alterado depois da prévia."
     saida += diferencasDaPrevia(material.cenarios, documento)
     return saida
 }

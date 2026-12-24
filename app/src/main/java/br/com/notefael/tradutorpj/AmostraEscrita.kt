@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import java.io.File
+import java.io.IOException
 import java.math.BigDecimal
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,10 +25,12 @@ fun lerMeuJeito(pasta: File): MeuJeito = runCatching {
 }.getOrDefault(MeuJeito())
 
 /** Sem amostra, o arquivo é apagado. */
-fun gravarMeuJeito(pasta: File, jeito: MeuJeito) {
+fun gravarMeuJeito(pasta: File, jeito: MeuJeito): Result<Unit> = runCatching {
     val arquivo = File(pasta, ARQUIVO_MEU_JEITO)
     if (jeito.amostra.isEmpty()) {
-        arquivo.delete()
+        if (arquivo.exists() && !arquivo.delete()) {
+            throw IOException("Não foi possível apagar a amostra.")
+        }
     } else {
         arquivo.writeText(JSONObject().put("amostra", jeito.amostra).put("ligado", jeito.ligado).toString())
     }

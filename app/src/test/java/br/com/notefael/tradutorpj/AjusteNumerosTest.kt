@@ -221,4 +221,24 @@ class AjusteNumerosTest {
         assertEquals(24.0, valor("prazo"), 0.0)
         assertEquals(80000.0, valor("valor"), 0.0)
     }
+
+    @Test fun lanceComFormatoBrasileiroOuInvalidoNaoLancaExcecao() {
+        pede("lance de 12,5%", "lance" to 12.5, produto = "Consórcio")
+        pede("lance de 12.5%", "lance" to 12.5, produto = "Consórcio")
+
+        for (texto in listOf(
+            "lance de 1.200,50",
+            "lance de 10.000,00",
+            "lance de 1.000.000",
+            "lance de 1.200",
+            "lance de 1.2.3",
+            "lance de 1,2,3"
+        )) {
+            val lido = ler(texto, "Consórcio")
+            assertTrue("$texto -> $lido", lido is LeituraDoAjuste.Falta)
+        }
+
+        val foraConsorcio = ler("lance de 1.200,50", "Capital de giro")
+        assertTrue("fora do consórcio -> $foraConsorcio", foraConsorcio is LeituraDoAjuste.Falta)
+    }
 }

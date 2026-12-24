@@ -1,12 +1,14 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,9 +29,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.text.SimpleDateFormat
@@ -156,7 +162,13 @@ fun CentralCompartilhamento(
     prepararArquivos: suspend (Context, Ficha, FormatoCentral, List<String>, MaterialPreparado) -> List<File> = ::gerarArquivosCentral,
     gravarHistorico: (Context, RegistroPreparacao) -> Unit = ::acrescentarPreparacao,
     reler: suspend (String) -> Ficha? = { relerDoAcervo(ctx, it) },
-    explorando: Boolean = false
+    explorando: Boolean = false,
+    dadosCapitulos: String = f.dadosDoLeitor(),
+    posicaoCapitulos: String? = null,
+    edicoesCapitulos: EdicoesDeCenario = emptyMap(),
+    iniciarEmCapitulos: Boolean = false,
+    escuro: Boolean = false,
+    abrirFolhaArquivo: (Context, File, String) -> Unit = ::abrirFolhaCompartilhamento
 ) {
     val scope = rememberCoroutineScope()
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
@@ -233,8 +245,58 @@ fun CentralCompartilhamento(
         }
     }
 
+    val estadoCapitulos = remember(f.id, dadosCapitulos) { if (temCapitulos(f)) estadoDosCapitulos(f, dadosCapitulos) else null }
+    var formatoCapitulos by rememberSaveable(f.id, posicaoCapitulos) {
+        mutableStateOf(estadoCapitulos?.let { formatoAtivoDosCapitulos(it, posicaoCapitulos) } ?: FormatoNarrativa.INFOGRAFICO)
+    }
+    var preparandoCapitulos by remember(f.id) { mutableStateOf(false) }
+
     fun guardarExplicador(formato: FormatoCentral, cenario: Int?, exploracao: String?) = guardar {
         registroDoExplicador(UUID.randomUUID().toString(), System.currentTimeMillis(), f, formato, cenario, exploracao)
+    }
+
+    fun compartilharCapitulos(pdf: Boolean) {
+        val estadoAtual = estadoCapitulos ?: return
+        if (preparandoCapitulos) return
+        depoisDeConferir {
+            preparandoCapitulos = true
+            val formatoSelecionado = formatoCapitulos
+            val formatoCentral = if (pdf) FormatoCentral.PDF else FormatoCentral.HTML
+            val temEdicao = explorando || edicoesCapitulos.isNotEmpty() || estadoAtual.modelo.controles.any { estadoAtual.alterado(it.id) }
+            scope.launch {
+                try {
+                    val arq = if (pdf) {
+                        gravarPdfCapitulos(ctx, f, dadosCapitulos, formatoSelecionado, edicoesCapitulos, temEdicao)
+                    } else {
+                        gravarHtmlCapitulos(ctx, f, dadosCapitulos, posicaoCapitulos, formatoSelecionado, edicoesCapitulos, escuro)
+                    }
+                    abrirFolhaArquivo(ctx, arq, tipoMime(pdf))
+                    val opcoes = buildMap {
+                        put("origem", "capitulos")
+                        put("formatoCapitulos", formatoSelecionado.name)
+                        if (edicoesCapitulos.isNotEmpty()) {
+                            put("prazosEditados", edicoesCapitulos.keys.sorted().joinToString(","))
+                        }
+                    }
+                    guardar {
+                        registroDoExplicador(
+                            UUID.randomUUID().toString(),
+                            System.currentTimeMillis(),
+                            f,
+                            formatoCentral,
+                            cenario = null,
+                            exploracao = dadosCapitulos.takeIf { temEdicao }
+                        ).copy(opcoes = opcoes)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    erro = e.message ?: "Não foi possível preparar o arquivo dos capítulos."
+                } finally {
+                    preparandoCapitulos = false
+                }
+            }
+        }
     }
 
     fun comMensagemConferida(acao: (PedidoDeEnvio, RegistroPreparacao) -> Unit) {
@@ -263,6 +325,66 @@ fun CentralCompartilhamento(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Central de compartilhamento", style = MaterialTheme.typography.headlineSmall)
         Text("Só o aprovado é enviado. A folha do Android abre apenas quando você toca; não há confirmação de recebimento.", style = MaterialTheme.typography.bodyMedium)
+
+        if (estadoCapitulos != null) {
+            val comparadorCap = remember(estadoCapitulos, edicoesCapitulos) { cenariosDaComparacao(estadoCapitulos, edicoesCapitulos) }
+            val emExploracaoCap = explorando || edicoesCapitulos.isNotEmpty() || estadoCapitulos.modelo.controles.any { estadoCapitulos.alterado(it.id) }
+            val corDestaque = corDeRascunho(escuro)
+            val fundoDestaque = if (escuro) Color(0xff3b2408) else Color(0xfffff3e0)
+            val resumoPrazos = comparadorCap.cenarios.joinToString(", ") { c ->
+                val prazo = c.estado.leitura.valores.getValue("prazo").texto
+                if (c.editado) "$prazo (editado)" else prazo
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = if (emExploracaoCap) fundoDestaque else MaterialTheme.colorScheme.surfaceVariant,
+                border = if (emExploracaoCap) BorderStroke(1.dp, corDestaque) else null
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (emExploracaoCap) "Cenário: exploração · salvo dos capítulos" else "Cenário: valores aprovados · capítulos",
+                        color = if (emExploracaoCap) corDestaque else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Formato ativo: ${formatoCapitulos.rotulo}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(
+                            onClick = {
+                                val todos = FormatoNarrativa.entries
+                                formatoCapitulos = todos[(todos.indexOf(formatoCapitulos) + 1) % todos.size]
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text("Alternar") }
+                    }
+                    Text("Prazos comparados: $resumoPrazos", style = MaterialTheme.typography.bodyMedium)
+                    Botao(
+                        if (preparandoCapitulos) "Preparando capítulos…" else "Compartilhar PDF dos capítulos",
+                        enabled = !preparandoCapitulos
+                    ) { compartilharCapitulos(pdf = true) }
+                    BotaoSecundario(
+                        "Compartilhar HTML dos capítulos",
+                        enabled = !preparandoCapitulos
+                    ) { compartilharCapitulos(pdf = false) }
+                    if (iniciarEmCapitulos) {
+                        Text(
+                            "Aberto direto dos capítulos com o formato e os prazos comparados preservados.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
 
         Secao("1. Cenários e prévia") {
             listaDeCenarios.exceptionOrNull()?.let { Text("Bloqueado: ${it.message ?: "não foi possível listar"}", color = MaterialTheme.colorScheme.error) }
