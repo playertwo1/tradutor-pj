@@ -226,8 +226,8 @@ sealed class MaterialComparado {
     data class NaoLido(override val id: String, override val nome: String, val motivo: String) : MaterialComparado()
 }
 
-/** Definido só pelo gerente: quais materiais entram e para quem é o trabalho. */
-data class PedidoComparacao(val destinatario: String, val selecionados: List<String>)
+/** Definido só pelo gerente: quais materiais entram e, opcionalmente, para quem é o trabalho. */
+data class PedidoComparacao(val destinatario: String = "", val selecionados: List<String>)
 
 enum class Criterio(val rotulo: String, internal val sempre: Boolean = false, internal val textual: Boolean = false) {
     PRAZO("Prazo", sempre = true),
