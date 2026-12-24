@@ -1951,32 +1951,35 @@ fun MainActivity.Aplicativo() {
                                         }
                                     }
                                     "Configurações" -> {
-                                        Text("Conta de IA · $prov " + if (conectado)"conectado" else "desconectado")
-                                        Escolha(listOf(GPT, GEM), prov) {
-                                            if (!desligado(it)) {
-                                                prov = it
-                                                preferir("ia", it)
-                                                conectado = cofre.ativo(it)
+                                        AjustesContaEAparencia(
+                                            prov,
+                                            conectado,
+                                            aoEscolherProvedor = {
+                                                if (!desligado(it)) {
+                                                    prov = it
+                                                    preferir("ia", it)
+                                                    conectado = cofre.ativo(it)
+                                                }
+                                            },
+                                            aoEntrarOuSair = {
+                                                if (conectado) {
+                                                    cofre.sessoes.desconectar(servico(prov))
+                                                    conectado = false
+                                                } else {
+                                                    login(prov)
+                                                }
+                                            },
+                                            tema,
+                                            aoEscolherTema = {
+                                                tema = it
+                                                preferir("tema", it)
+                                            },
+                                            formato,
+                                            aoEscolherFormato = {
+                                                formato = it
+                                                preferir("formato", it)
                                             }
-                                        }
-                                        Botao(if (conectado)"Desconectar" else "Entrar com $prov") {
-                                            if (conectado) {
-                                                cofre.sessoes.desconectar(servico(prov))
-                                                conectado = false
-                                            } else {
-                                                login(prov)
-                                            }
-                                        }
-                                        Text("Aparência")
-                                        Escolha(listOf("Claro", "Escuro", "Sistema"), tema) {
-                                            tema = it
-                                            preferir("tema", it)
-                                        }
-                                        Text("Formato padrão")
-                                        Escolha(listOf("PDF", "HTML"), formato) {
-                                            formato = it
-                                            preferir("formato", it)
-                                        }
+                                        )
                                         MeuJeitoDeEscrever(ctx.noBackupFilesDir)
                                         MinhasRegras(regras)
                                         Text("Organização")
@@ -2443,6 +2446,27 @@ fun MainActivity.Aplicativo() {
             }
         }
     }
+}
+
+// Fica fora de Aplicativo: dentro dela o D8 gerava bytecode que o ART recusa (VerifyError ao abrir).
+@Composable
+private fun AjustesContaEAparencia(
+    prov: String,
+    conectado: Boolean,
+    aoEscolherProvedor: (String) -> Unit,
+    aoEntrarOuSair: () -> Unit,
+    tema: String,
+    aoEscolherTema: (String) -> Unit,
+    formato: String,
+    aoEscolherFormato: (String) -> Unit
+) {
+    Text("Conta de IA · $prov " + if (conectado)"conectado" else "desconectado")
+    Escolha(listOf(GPT, GEM), prov, aoEscolherProvedor)
+    Botao(if (conectado)"Desconectar" else "Entrar com $prov", acao = aoEntrarOuSair)
+    Text("Aparência")
+    Escolha(listOf("Claro", "Escuro", "Sistema"), tema, aoEscolherTema)
+    Text("Formato padrão")
+    Escolha(listOf("PDF", "HTML"), formato, aoEscolherFormato)
 }
 
 /** Chaves que fazem o painel "Revisão ativa" recarregar. */
