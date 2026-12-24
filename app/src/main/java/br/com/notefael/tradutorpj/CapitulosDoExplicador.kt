@@ -243,6 +243,12 @@ fun htmlDosCapitulos(f: Ficha, estado: EstadoCapitulos, posicao: String?, escuro
     )
 }
 
+/** Formato narrativo ativo na posição salva dos capítulos (padrão: Infográfico). */
+internal fun formatoAtivoDosCapitulos(estado: EstadoCapitulos, posicao: String?): FormatoNarrativa {
+    val nome = PosicaoLeitor.reabrir(posicao, estado.modelo).formato.uppercase()
+    return FormatoNarrativa.entries.firstOrNull { it.name == nome } ?: FormatoNarrativa.INFOGRAFICO
+}
+
 /** Posição de leitura dentro do que a página devolve. Null quando não é um documento de capítulos. */
 fun posicaoDosCapitulos(capturado: String?): String? = runCatching {
     val o = JSONObject(org.json.JSONArray("[$capturado]").getString(0))

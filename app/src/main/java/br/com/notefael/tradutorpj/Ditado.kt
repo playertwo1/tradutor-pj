@@ -8,12 +8,45 @@ import java.text.Normalizer
  * Nada daqui sai do aparelho.
  */
 
+private val regexInvisiveis = Regex("""\p{Cf}""")
+private val regexQuebras = Regex("""[\u2028\u2029]|\r\n?""")
+private val regexEspacos = Regex("""(?:[^\S\n]|\p{Zs})+""")
+private val regexMilharBr = Regex("""\d{1,3}(\.\d{3})+(,\d+)?""")
+
+private fun jaNormalizado(s: String): Boolean {
+    if (s.isEmpty()) return true
+    if (s[0] <= ' ' || s[s.lastIndex] <= ' ') return false
+    var anteriorEspaco = false
+    for (i in s.indices) {
+        val c = s[i]
+        val ok = (c == '\n') || (c in ' '..'~') || (c in '\u00C0'..'\u00FF')
+        if (!ok) return false
+        if (c == ' ') {
+            if (anteriorEspaco) return false
+            anteriorEspaco = true
+        } else {
+            anteriorEspaco = false
+        }
+    }
+    return true
+}
+
 /** Remove invisíveis, converte largura e espaços especiais. Preserva quebras de linha, que delimitam o alcance das palavras-chave. */
-fun normalizar(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFKC)
-    .replace(Regex("""\p{Cf}"""), "")
-    .replace(Regex("""[  ]|\r\n?"""), "\n")
-    .replace(Regex("""(?:[^\S\n]|\p{Zs})+"""), " ")
-    .trim()
+fun normalizar(s: String): String = if (jaNormalizado(s)) {
+    s
+} else {
+    Normalizer.normalize(s, Normalizer.Form.NFKC)
+        .replace(regexInvisiveis, "")
+        .replace(regexQuebras, "\n")
+        .replace(regexEspacos, " ")
+        .trim()
+}
+
+/** Interpreta número digitado em formato brasileiro ("1.200", "200.000,50", "1,45", "1.5") sem lançar exceção. */
+internal fun lerNumeroBr(s: String): BigDecimal? = when {
+    regexMilharBr.matches(s) -> s.replace(".", "").replace(',', '.')
+    else -> s.replace(',', '.')
+}.toBigDecimalOrNull()
 
 data class CorrecaoDitado(val original: String, val normalizado: String)
 
@@ -131,10 +164,7 @@ private class Leitor(val t: List<Token>) {
     }
 
     /** "1.200", "200.000,50", "1,45" e "1.5". */
-    private fun digitos(s: String): BigDecimal? = when {
-        Regex("""\d{1,3}(\.\d{3})+(,\d+)?""").matches(s) -> s.replace(".", "").replace(',', '.')
-        else -> s.replace(',', '.')
-    }.toBigDecimalOrNull()
+    private fun digitos(s: String): BigDecimal? = lerNumeroBr(s)
 
     private fun decimal(i: Int): Lido? {
         val inteiro = grupo(i) ?: return null

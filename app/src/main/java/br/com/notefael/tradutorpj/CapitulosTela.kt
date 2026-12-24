@@ -18,29 +18,47 @@ import org.json.JSONObject
 
 /** Tela cheia dos capítulos sobre a apresentação. Fechar devolve a apresentação como estava. */
 @Composable
-internal fun CapitulosDialogo(f: Ficha, dados: String, escuro: Boolean, posicao: MutableState<String?>, aoMudar: (String) -> Unit, aoFechar: () -> Unit) {
+internal fun CapitulosDialogo(
+    f: Ficha,
+    dados: String,
+    escuro: Boolean,
+    posicao: MutableState<String?>,
+    aoMudar: (String) -> Unit,
+    aoFechar: () -> Unit,
+    edicoesSalvas: MutableState<String> = rememberSaveable(f.id) { mutableStateOf("{}") },
+    aoCompartilhar: (() -> Unit)? = null
+) {
     Dialog(onDismissRequest = aoFechar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { CapitulosTela(f, dados, escuro, posicao, aoMudar, aoFechar) }
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                CapitulosTela(f, dados, escuro, posicao, aoMudar, aoFechar, edicoesSalvas, aoCompartilhar)
+            }
         }
     }
 }
 
 /**
  * M37–M39 · Capítulos do aprovado com os valores que estão na tela ([dados]). Editar não grava nada:
- * [posicaoLida] fica com quem chama para reabrir no mesmo capítulo;
+ * [posicaoLida] e [edicoesSalvasEstado] ficam com quem chama para reabrir no mesmo capítulo sem perder edições;
  * [aoMudar] recebe a exploração e quem chama a devolve em [dados], para apresentação e capítulos nunca divergirem.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ColumnScope.CapitulosTela(f: Ficha, dados: String, escuro: Boolean, posicaoLida: MutableState<String?>, aoMudar: (String) -> Unit, aoFechar: () -> Unit) {
+internal fun ColumnScope.CapitulosTela(
+    f: Ficha,
+    dados: String,
+    escuro: Boolean,
+    posicaoLida: MutableState<String?>,
+    aoMudar: (String) -> Unit,
+    aoFechar: () -> Unit,
+    edicoesSalvasEstado: MutableState<String> = rememberSaveable(f.id) { mutableStateOf("{}") },
+    aoCompartilhar: (() -> Unit)? = null
+) {
     val estado = remember(f.id, dados) { estadoDosCapitulos(f, dados) }
     var posicao by posicaoLida
     var painel by rememberSaveable(f.id) { mutableStateOf(PainelDosCapitulos.PAGINA) }
     var cenarioEmEdicao by rememberSaveable(f.id) { mutableStateOf("") }
-    // Mudou um valor principal: os prazos comparados mudam junto, então as edições deles são descartadas.
-    val principais = estado?.valores?.entries?.joinToString { "${it.key}=${it.value.stripTrailingZeros().toPlainString()}" }
-    var edicoesSalvas by rememberSaveable(f.id, principais) { mutableStateOf("{}") }
+    var edicoesSalvas by edicoesSalvasEstado
     val edicoes = remember(edicoesSalvas) { lerEdicoes(edicoesSalvas) }
     // Último pedido de formato ("ANTERIOR>NOVO") enquanto a lista do condensado está na tela.
     var conversao by rememberSaveable(f.id) { mutableStateOf("") }
@@ -52,7 +70,8 @@ internal fun ColumnScope.CapitulosTela(f: Ficha, dados: String, escuro: Boolean,
     // A posição mais recente entra na página nova; sem leitor pronto, vale a última lida.
     fun mudar(novos: String) {
         fun aplicar(lida: String?) {
-            // O cenário marcado volta a ser o prazo atual, que pode ter mudado.
+            // O cenário marcado volta a ser o prazo atual, que pode ter mudado; edições de prazos são resetadas.
+            edicoesSalvas = "{}"
             lida?.let { posicao = JSONObject(it).put("cenario", "").toString() }
             aoMudar(novos)
         }
@@ -95,8 +114,11 @@ internal fun ColumnScope.CapitulosTela(f: Ficha, dados: String, escuro: Boolean,
         if (estado != null) {
             TextButton({ alternar(PainelDosCapitulos.VALORES) }, Modifier.heightIn(min = 48.dp)) { Text(if (painel == PainelDosCapitulos.VALORES) "Voltar" else "Mudar valores") }
             TextButton({ alternar(PainelDosCapitulos.MAIS) }, Modifier.heightIn(min = 48.dp)) { Text(if (painel == PainelDosCapitulos.MAIS) "Voltar" else "Mais") }
+            if (aoCompartilhar != null) {
+                TextButton({ comPosicaoAtual(aoCompartilhar) }, Modifier.heightIn(min = 48.dp)) { Text("Compartilhar") }
+            }
         }
-        TextButton(aoFechar, Modifier.heightIn(min = 48.dp)) { Text("Fechar") }
+        TextButton({ comPosicaoAtual(aoFechar) }, Modifier.heightIn(min = 48.dp)) { Text("Fechar") }
     }
     if (estado == null) {
         Text("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", Modifier.padding(18.dp))
@@ -187,7 +209,7 @@ internal fun ColumnScope.CapitulosTela(f: Ficha, dados: String, escuro: Boolean,
         }
         return
     }
-    val html = remember(f.id, dados, escuro, recargas) { runCatching { htmlDosCapitulos(f, estado, posicao, escuro, edicoes) }.getOrNull() }
+    val html = remember(f.id, dados, escuro, recargas, edicoesSalvas) { runCatching { htmlDosCapitulos(f, estado, posicao, escuro, edicoes) }.getOrNull() }
     if (html == null) {
         Text("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", Modifier.padding(18.dp))
         return
@@ -207,11 +229,13 @@ internal fun ColumnScope.CapitulosTela(f: Ficha, dados: String, escuro: Boolean,
 
 private enum class PainelDosCapitulos { PAGINA, VALORES, MAIS }
 
-private fun lerEdicoes(json: String): EdicoesDeCenario = JSONObject(json).let { o ->
-    o.keys().asSequence().associateWith { id -> o.getJSONObject(id).let { c -> c.keys().asSequence().associateWith(c::getString) } }
-}
+internal fun lerEdicoes(json: String): EdicoesDeCenario = runCatching {
+    JSONObject(json).let { o ->
+        o.keys().asSequence().associateWith { id -> o.getJSONObject(id).let { c -> c.keys().asSequence().associateWith(c::getString) } }
+    }
+}.getOrDefault(emptyMap())
 
-private fun gravarEdicoes(edicoes: EdicoesDeCenario) = JSONObject(edicoes.mapValues { JSONObject(it.value) }).toString()
+internal fun gravarEdicoes(edicoes: EdicoesDeCenario) = JSONObject(edicoes.mapValues { JSONObject(it.value) }).toString()
 
 private fun textoEditavel(valor: BigDecimal) = valor.stripTrailingZeros().toPlainString().replace('.', ',')
 
