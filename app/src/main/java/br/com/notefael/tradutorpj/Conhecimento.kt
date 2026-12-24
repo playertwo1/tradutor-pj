@@ -145,16 +145,52 @@ private val palavrasVazias = setOf(
     "que", "com", "para", "por", "uma", "umas", "uns", "das", "dos", "nos", "nas", "como", "qual", "quais", "sobre", "sem", "mais"
 )
 
-private val regexPalavrasBusca = Regex("""[\p{L}\p{N}]+""")
 private val regexAcentos = Regex("""\p{M}""")
 private val regexFimFrase = Regex("""(?<=[.!?])\s+""")
-private val regexToken = Regex("""\S+""")
 
-private fun termosDeBusca(s: String): Set<String> = regexPalavrasBusca
-    .findAll(Normalizer.normalize(normalizar(s), Normalizer.Form.NFD).replace(regexAcentos, "").lowercase())
-    .map { it.value }
-    .filter { it.length >= 3 && it !in palavrasVazias }
-    .toSet()
+private fun ehLetraOuNumero(cp: Int): Boolean = when (Character.getType(cp).toByte()) {
+    Character.UPPERCASE_LETTER,
+    Character.LOWERCASE_LETTER,
+    Character.TITLECASE_LETTER,
+    Character.MODIFIER_LETTER,
+    Character.OTHER_LETTER,
+    Character.DECIMAL_DIGIT_NUMBER,
+    Character.LETTER_NUMBER,
+    Character.OTHER_NUMBER -> true
+    else -> false
+}
+
+private fun termosDeBusca(s: String): Set<String> {
+    val base = normalizar(s)
+    val semAcentos = if (base.all { it.code <= 0x7F }) {
+        base
+    } else {
+        Normalizer.normalize(base, Normalizer.Form.NFD).replace(regexAcentos, "")
+    }
+    val texto = semAcentos.lowercase()
+    val termos = HashSet<String>()
+    var i = 0
+    val n = texto.length
+    while (i < n) {
+        val cp = texto.codePointAt(i)
+        if (!ehLetraOuNumero(cp)) {
+            i += Character.charCount(cp)
+            continue
+        }
+        val inicio = i
+        i += Character.charCount(cp)
+        while (i < n) {
+            val prox = texto.codePointAt(i)
+            if (!ehLetraOuNumero(prox)) break
+            i += Character.charCount(prox)
+        }
+        if (i - inicio >= 3) {
+            val palavra = texto.substring(inicio, i)
+            if (palavra !in palavrasVazias) termos.add(palavra)
+        }
+    }
+    return termos
+}
 
 /** Quantos termos do assunto aparecem no conjunto de palavras indexadas, aceitando o plural simples. */
 internal fun acertos(assunto: Set<String>, palavras: Set<String>): Int = assunto.count { it in palavras || "${it}s" in palavras || (it.endsWith("s") && it.dropLast(1) in palavras) }
@@ -171,28 +207,57 @@ private fun frases(texto: String): List<String> = texto.split('\n')
 /** Frase que não cabe é cortada entre palavras. Uma palavra sozinha maior que o limite fica inteira. */
 private fun cortar(frase: String): List<String> {
     if (cabe(frase)) return listOf(frase)
-    val palavras = regexToken.findAll(frase).map { it.range }.toList()
-    if (palavras.isEmpty()) return listOf(frase)
-    val partes = mutableListOf<String>()
+    val inicios = ArrayList<Int>()
+    val fins = ArrayList<Int>()
+    var pos = 0
+    val n = frase.length
+    while (pos < n) {
+        while (pos < n && frase[pos].isWhitespace()) pos++
+        if (pos >= n) break
+        val ini = pos
+        while (pos < n && !frase[pos].isWhitespace()) pos++
+        inicios.add(ini)
+        fins.add(pos)
+    }
+    val total = inicios.size
+    if (total == 0) return listOf(frase)
+    val partes = ArrayList<String>()
     var i = 0
-    while (i < palavras.size) {
-        val inicio = if (i == 0) 0 else palavras[i].first
+    while (i < total) {
+        val inicio = if (i == 0) 0 else inicios[i]
         var lo = i
-        var passo = 1
-        while (i + passo < palavras.size && cabe(frase.substring(inicio, palavras[i + passo].last + 1))) {
-            lo = i + passo
-            passo *= 2
+        while (lo + 1 < total && fins[lo + 1] - inicio <= LIMITE_REGRA) {
+            lo++
         }
-        var hi = minOf(i + passo, palavras.size - 1)
-        while (lo < hi) {
-            val mid = (lo + hi + 1) ushr 1
-            if (cabe(frase.substring(inicio, palavras[mid].last + 1))) {
-                lo = mid
-            } else {
-                hi = mid - 1
+        if (!cabe(frase.substring(inicio, fins[lo]))) {
+            var hi = lo - 1
+            lo = i
+            while (lo < hi) {
+                val mid = (lo + hi + 1) ushr 1
+                if (cabe(frase.substring(inicio, fins[mid]))) {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
+            }
+        } else if (lo + 1 < total && cabe(frase.substring(inicio, fins[lo + 1]))) {
+            lo++
+            var passo = 1
+            while (lo + passo < total && cabe(frase.substring(inicio, fins[lo + passo]))) {
+                lo += passo
+                passo *= 2
+            }
+            var hi = minOf(lo + passo, total - 1)
+            while (lo < hi) {
+                val mid = (lo + hi + 1) ushr 1
+                if (cabe(frase.substring(inicio, fins[mid]))) {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
             }
         }
-        partes += frase.substring(inicio, palavras[lo].last + 1)
+        partes += frase.substring(inicio, fins[lo])
         i = lo + 1
     }
     return partes
