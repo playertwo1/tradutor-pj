@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,6 +55,7 @@ import java.io.InputStream
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -532,7 +532,7 @@ class ConsultaDeLink(
         ultimoProcurar = procurar
         val desta = novoLeitor()
         leitor = desta
-        trabalho = escopo.launch {
+        val novoTrabalho = escopo.launch {
             try {
                 val preparada = withContext(emSegundoPlano) {
                     val resultado = consultarLink(limpo, emptyList(), hoje, desta)
@@ -587,6 +587,7 @@ class ConsultaDeLink(
                 }
             }
         }
+        if (token == requisicaoAtual && novoTrabalho.isActive) trabalho = novoTrabalho
     }
 
     /** Recomputa o trecho localmente no texto já baixado do mesmo endereço, sem nova chamada HTTP. */
@@ -788,7 +789,7 @@ class MateriaisAtendimentoEstado(
         )
     }
 
-    /** Grava em segundo plano, na ordem das mudanças. Sem efeito antes de [aplicar]. */
+    /** Grava em segundo plano, na ordem das mudanças. Chame na thread principal. Sem efeito antes de [aplicar]. */
     fun salvar() {
         if (!carregado) return
         repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou ->
@@ -1082,9 +1083,8 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             )
         }
     }
-    var destinatario by rememberSaveable { mutableStateOf("") }
-    var comparacao by remember { mutableStateOf<Comparacao?>(null) }
-    val comparados = remember { mutableStateListOf<String>() }
+    var comparados by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var comparacaoAtiva by rememberSaveable { mutableStateOf(false) }
     val consulta = remember { ConsultaDeLink() }
     var enderecoLink by rememberSaveable { mutableStateOf("") }
     var procurarLink by rememberSaveable { mutableStateOf("") }
@@ -1163,19 +1163,22 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                 return@Column
             }
 
-            fun ler(id: String) {
+            fun ler(id: String, aoTerminar: () -> Unit = {}) {
                 escopo.launch {
                     e.atualizar()
                     var revisao: RevisaoOcrAnexo? = null
                     try {
-                        revisao = runCatching {
-                            withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
-                        }.getOrNull()
+                        revisao = withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
+                    } catch (cancelado: CancellationException) {
+                        throw cancelado
+                    } catch (_: Exception) {
+                        // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
                     } finally {
                         withContext(NonCancellable) {
                             e.aplicarRevisaoOcr(id, revisao)
                             e.atualizar()
                             e.salvar()
+                            withContext(Dispatchers.IO) { aoTerminar() }
                         }
                     }
                 }
@@ -1188,17 +1191,59 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                 }
             }
 
+            fun fotografar(uri: Uri, arquivoTemporario: File, substituirId: String?) {
+                escopo.launch {
+                    val fonte = runCatching {
+                        withContext(Dispatchers.IO) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
+                    }.getOrNull()
+                    if (fonte == null) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            apagarArquivoTemporarioCamera(arquivoTemporario)
+                        }
+                        return@launch
+                    }
+                    if (substituirId != null) {
+                        e.remover(substituirId)
+                    }
+                    val ids = e.receber(listOf(fonte))
+                    if (ids.isEmpty()) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            apagarArquivoTemporarioCamera(arquivoTemporario)
+                        }
+                    } else {
+                        ids.forEach { id ->
+                            ler(id) { apagarArquivoTemporarioCamera(arquivoTemporario) }
+                        }
+                    }
+                }
+            }
+
             fun repetir(id: String) {
                 if (e.repetir(id)) ler(id)
             }
 
+            val materiaisBase = e.base.materiais(e.sessao)
+            val idsDisponiveis = remember(materiaisBase) { materiaisBase.mapTo(HashSet()) { it.id } }
+            val selecionadosValidos = remember(comparados, idsDisponiveis) { comparados.filter { it in idsDisponiveis } }
+            val materiaisComparaveisAtuais = remember(materiaisBase) { materiaisComparaveis(materiaisBase) }
+            val comparacao = remember(comparacaoAtiva, comparados, selecionadosValidos, materiaisComparaveisAtuais) {
+                if (comparacaoAtiva && selecionadosValidos.size >= 2 && selecionadosValidos == comparados) {
+                    comparar(PedidoComparacao(selecionados = selecionadosValidos), materiaisComparaveisAtuais)
+                } else {
+                    null
+                }
+            }
+
             fun alternarComparado(id: String) {
-                if (id in comparados) comparados.remove(id) else comparados.add(id)
+                comparacaoAtiva = false
+                val ativos = comparados.filter { it in idsDisponiveis }
+                comparados = if (id in ativos) ativos - id else ativos + id
             }
 
             fun compararSelecionados() {
-                val materiais = materiaisComparaveis(e.base.materiais(e.sessao))
-                comparacao = comparar(PedidoComparacao(destinatario.trim(), comparados.toList()), materiais)
+                if (selecionadosValidos.size < 2) return
+                comparados = selecionadosValidos
+                comparacaoAtiva = true
             }
 
             val escolhido = e.linhas.values.any { it.isNotEmpty() } || e.trechos.values.any { it.isNotEmpty() }
@@ -1270,6 +1315,9 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                                     bmp
                                 }
                             }
+                        },
+                        aoFotografar = { uri, arquivoTemporario, substituirId ->
+                            fotografar(uri, arquivoTemporario, substituirId)
                         }
                     )
                     AbaMateriais.BASE -> ConhecimentoTela(
@@ -1292,21 +1340,46 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                         TituloSecao("Comparar materiais")
                         Text(
                             "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Campo("Para quem é o trabalho", destinatario) { destinatario = it }
-                        e.base.materiais(e.sessao).forEach { m ->
+                        if (materiaisBase.size < 2) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Adicione pelo menos dois materiais",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        if (materiaisBase.isEmpty()) {
+                                            "Você ainda não tem materiais na base. Salve pelo menos dois materiais na Base ou em Arquivos para comparar lado a lado."
+                                        } else {
+                                            "Você tem 1 material na base (${materiaisBase.single().titulo}). Salve mais um material na Base ou em Arquivos para comparar lado a lado."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    BotaoSecundario("Ir para Base") { abaAtiva = AbaMateriais.BASE }
+                                    BotaoTerciario("Ir para Arquivos") { abaAtiva = AbaMateriais.ARQUIVOS }
+                                }
+                            }
+                        }
+                        materiaisBase.forEach { m ->
                             FilterChip(
-                                selected = m.id in comparados,
+                                selected = m.id in selecionadosValidos,
                                 onClick = { alternarComparado(m.id) },
                                 label = { Text(m.titulo) }
                             )
                         }
-                        BotaoSecundario("Comparar selecionados") { compararSelecionados() }
-                        // Mudou a seleção ou um material saiu: a tabela antiga não vale mais.
-                        val atuais = materiaisComparaveis(e.base.materiais(e.sessao))
-                        comparacao?.takeIf { c -> c.pedido.selecionados == comparados.toList() && atuais.containsAll(c.lidos) }
-                            ?.let { TabelaComparacao(it) }
+                        BotaoSecundario("Comparar selecionados", enabled = selecionadosValidos.size >= 2) {
+                            compararSelecionados()
+                        }
+                        comparacao?.let { TabelaComparacao(it) }
                     }
                 }
 

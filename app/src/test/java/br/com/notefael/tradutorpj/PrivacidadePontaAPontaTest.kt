@@ -245,7 +245,6 @@ class PrivacidadePontaAPontaTest {
         recusa { gerarExcel(r) }
         recusa { cenariosDePreparacao(r) }
         recusa { prepararHtml(r, cenariosDePreparacao(ficha()), VersaoMaterial.COMPLETA) }
-        recusa { exportarPortavel(AcervoLocal(listOf(r))) }
         assertFalse(acervoParaJson(listOf(r)).contains(CLIENTE))
         assertFalse(entraEmApresentacao(r.aprovada))
         assertFalse(podeExportarOuApresentar(false, "Exportar"))
@@ -285,17 +284,19 @@ class PrivacidadePontaAPontaTest {
         assertFalse(revogada.paraJson().contains(CLIENTE))
     }
 
-    @Test fun m574_pacotePortavelDeixaTemporarioERascunhoDeFora() {
+    @Test fun m574_pacotePortavelDeixaTemporarioDeForaEIncluiRascunhoNaoTemporario() {
         val local = AcervoLocal(
             listOf(
                 ficha("a", "ga"),
                 ficha("t", "gt", OUTRO),
+                ficha("td", "gt", SIGILO, aprovada = false),
                 ficha("d", "gd", INTERNO, aprovada = false)
             ),
             favoritos = setOf("ga", "gt")
         )
         val pacote = exportarPortavel(local, gruposTemporarios = setOf("gt"))
-        semProibido("backup portátil", pacote.texto, listOf(OUTRO, INTERNO))
+        semProibido("backup portátil", pacote.texto, listOf(OUTRO, SIGILO))
+        assertTrue(pacote.texto.contains(INTERNO))
     }
 
     // ---- Logs e backup do sistema (inspeção estática) ----

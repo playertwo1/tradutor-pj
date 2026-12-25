@@ -7,6 +7,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -486,6 +488,72 @@ class MateriaisAtendimentoTest {
         assertTrue(r.incluidos.all { it.texto in linhas })
         assertEquals(12 - r.incluidos.size, r.recusados.size)
         assertTrue(r.recusados.all { it.contains("limite") })
+    }
+
+    @Test
+    fun extracaoEmSegundoPlanoNaoAlteraRevisoesOcrEIgnoraAnexoRemovido() {
+        val leitor = LeitorPdfOcr(
+            extratorPdf = object : ExtratorPdf {
+                override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = emptyList()
+            },
+            reconhecedorOcr = object : ReconhecedorOcr {
+                override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = ResultadoLeituraMidia(
+                    linhas = listOf(LinhaExtraida(1, "Total: R$ 150.000,00", "Foto · Região 1", confianca = 0.7)),
+                    paginas = 1,
+                    usouOcr = true
+                )
+
+                override fun reconhecerPaginaPdf(bytesPdf: ByteArray, paginaIndex: Int, cancelamento: Cancelamento): ResultadoLeituraMidia = ResultadoLeituraMidia(ilegivel = true)
+            }
+        )
+        val estado = MateriaisAtendimentoEstado(repositorio(), "atend-ocr-main", leitorMidia = leitor)
+        estado.aplicar(estado.carregarDoDisco())
+        val jpeg1 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x01)
+        val jpeg2 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x02)
+
+        val (idAtivo, idRemovido) = estado.receber(
+            listOf(
+                FonteFalsa("ativo.jpg", "image/jpeg", jpeg1),
+                FonteFalsa("removido.jpg", "image/jpeg", jpeg2)
+            )
+        )
+
+        val revisaoAtiva = estado.processarEmSegundoPlano(idAtivo)
+        assertNotNull(revisaoAtiva)
+        assertTrue(estado.revisoesOcr.isEmpty())
+
+        estado.aplicarRevisaoOcr(idAtivo, revisaoAtiva)
+        assertEquals(revisaoAtiva, estado.revisoesOcr[idAtivo])
+
+        val revisaoRemovida = estado.processarEmSegundoPlano(idRemovido)
+        assertNotNull(revisaoRemovida)
+        estado.remover(idRemovido)
+        estado.aplicarRevisaoOcr(idRemovido, revisaoRemovida)
+        assertNull(estado.revisoesOcr[idRemovido])
+    }
+
+    @Test
+    fun salvarDespachaFalhaGravacaoPeloExecutorDaThreadPrincipal() {
+        val arquivoBloqueandoPasta = tmp.newFile("nao-eh-pasta")
+        val pendentes = mutableListOf<() -> Unit>()
+        val despachado = CountDownLatch(1)
+        val estado = MateriaisAtendimentoEstado(
+            repositorio = RepositorioMateriais(arquivoBloqueandoPasta),
+            atendimentoId = "atend-falha-salvar",
+            naThreadPrincipal = { acao ->
+                pendentes += acao
+                despachado.countDown()
+            }
+        )
+        estado.aplicar(DadosAtendimento("atend-falha-salvar", BaseConhecimento(), emptyList(), emptyMap(), emptyMap(), emptyList(), false))
+
+        estado.salvar()
+        assertTrue(despachado.await(5, TimeUnit.SECONDS))
+        // Antes de rodar na thread principal, o estado Compose ainda não foi alterado.
+        assertFalse(estado.falhaGravacao)
+
+        pendentes.single().invoke()
+        assertTrue(estado.falhaGravacao)
     }
 
     private fun zipDe(vararg itens: Pair<String, String>): ByteArray {

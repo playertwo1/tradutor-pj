@@ -7,17 +7,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
@@ -133,12 +142,31 @@ class ConhecimentoTelaTest {
         abrir(e)
         cadastrar(frase)
         ver("Material cadastrado: Guia fictício.")
+        tela.onNodeWithText("Material cadastrado: Guia fictício.")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         escrever("Assunto", "lance")
         ver(frase)
         tocar("Escolher para o pedido")
         assertEquals(1, e.trechos.values.flatten().size)
 
+        tela.onNode(hasText("Remover acesso a esta fonte") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        tela.onNodeWithText("Remover acesso a esta fonte?").assertIsDisplayed()
+        tela.onNodeWithText("Guia fictício será removido desta conversa junto com os trechos escolhidos.").assertIsDisplayed()
+        assertEquals(1, e.base.materiais(e.sessao).size)
+        assertEquals(1, e.trechos.values.flatten().size)
+
+        tela.onNodeWithText("Remover fonte").assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("Cancelar").assertHeightIsAtLeast(48.dp).performClick()
+        sumiu("Remover acesso a esta fonte?")
+        assertEquals(1, e.base.materiais(e.sessao).size)
+        assertEquals(1, e.trechos.values.flatten().size)
+
         tocar("Remover acesso a esta fonte")
+        tela.onNodeWithText("Remover fonte").performClick()
+        sumiu("Remover acesso a esta fonte?")
         sumiu(frase)
         ver(nada)
         assertTrue(e.trechos.isEmpty())
@@ -154,6 +182,8 @@ class ConhecimentoTelaTest {
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
         ver(RecusaMemoria.TEMPORARIA.mensagem)
+        tela.onNodeWithText(RecusaMemoria.TEMPORARIA.mensagem)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         escrever("Assunto", "lance")
         tocar("Escolher para o pedido")
         e.incluirNoPedido()
@@ -164,7 +194,23 @@ class ConhecimentoTelaTest {
         assertTrue(durante.trechos.isEmpty() && durante.incluidos.isEmpty())
 
         tocar("Encerrar conversa temporária e descartar o que ela cadastrou")
+        tela.onNodeWithText("Encerrar conversa temporária?").assertIsDisplayed()
+        assertTrue(e.sessao.temporaria)
+        assertEquals(1, e.trechos.values.flatten().size)
+        assertEquals(1, e.incluidos.size)
+
+        tela.onNodeWithText("Encerrar e descartar").assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("Cancelar").assertHeightIsAtLeast(48.dp).performClick()
+        sumiu("Encerrar conversa temporária?")
+        assertTrue(e.sessao.temporaria)
+        assertEquals(1, e.trechos.values.flatten().size)
+        assertEquals(1, e.incluidos.size)
+
+        tocar("Encerrar conversa temporária e descartar o que ela cadastrou")
+        tela.onNodeWithText("Encerrar e descartar").performClick()
+        sumiu("Encerrar conversa temporária?")
         sumiu(frase)
+        assertFalse(e.sessao.temporaria)
         assertTrue(e.trechos.isEmpty() && e.incluidos.isEmpty())
         val depois = gravado(e)
         assertTrue(depois.trechos.isEmpty() && depois.incluidos.isEmpty())
@@ -194,16 +240,34 @@ class ConhecimentoTelaTest {
         abrirNovaMemoria()
         escrever("Nova memória deste atendimento", "Prefere lance fixo.")
         tocar("Guardar memória")
+        ver("Memória guardada.")
+        tela.onNodeWithText("Memória guardada.")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         escrever("Assunto", "lance")
         ver("• Prefere lance fixo.")
 
         tocar("Editar")
+        val salvarBounds = tela.onNode(hasText("Salvar memória") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val cancelarEdicaoBounds = tela.onNode(hasText("Cancelar edição") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertEquals(salvarBounds.top, cancelarEdicaoBounds.top)
+
         escrever("Texto da memória", " ")
         tocar("Salvar memória")
         ver(RecusaMemoria.TEXTO_RECUSADO.mensagem)
+        tela.onNodeWithText(RecusaMemoria.TEXTO_RECUSADO.mensagem)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         assertEquals("Prefere lance fixo.", e.base.memorias(e.sessao).single().texto)
         escrever("Texto da memória", "Prefere lance livre.")
         tocar("Salvar memória")
+        ver("Memória alterada.")
+        tela.onNodeWithText("Memória alterada.")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         ver("• Prefere lance livre.")
 
         tocar("Desativar")
@@ -216,6 +280,147 @@ class ConhecimentoTelaTest {
         tocar("Reativar")
         ver("• Prefere lance livre.")
         sumiu("Desativada: não é usada.")
+    }
+
+    @Test fun esquecerMemoriaExigeConfirmacaoEAcoesFicamEmLinhaCom48dp() {
+        val e = novoEstado()
+        abrir(e)
+        abrirNovaMemoria()
+        escrever("Nova memória deste atendimento", "Prefere lance fixo.")
+        tocar("Guardar memória")
+
+        val editarBounds = tela.onNode(hasText("Editar") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val desativarBounds = tela.onNode(hasText("Desativar") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val esquecerBounds = tela.onNode(hasText("Esquecer") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertEquals(editarBounds.top, desativarBounds.top)
+        assertEquals(editarBounds.top, esquecerBounds.top)
+
+        tocar("Esquecer")
+        tela.onNodeWithText("Esquecer esta memória?").assertIsDisplayed()
+        tela.onNodeWithText("“Prefere lance fixo.” será apagada e deixará de ser usada neste atendimento.").assertIsDisplayed()
+        assertEquals(1, e.base.memorias(e.sessao).size)
+
+        tela.onNodeWithText("Esquecer memória").assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("Cancelar").assertHeightIsAtLeast(48.dp).performClick()
+        sumiu("Esquecer esta memória?")
+        assertEquals(1, e.base.memorias(e.sessao).size)
+        assertEquals(1, gravado(e).base.memorias(e.sessao).size)
+
+        tocar("Esquecer")
+        tela.onNodeWithText("Esquecer memória").performClick()
+        sumiu("Esquecer esta memória?")
+        sumiu("Prefere lance fixo.")
+        assertTrue(e.base.memorias(e.sessao).isEmpty())
+        assertTrue(gravado(e).base.memorias(e.sessao).isEmpty())
+    }
+
+    @Test fun avisoDeValidadeInvalidaERecusaAnunciamComoErro() {
+        val e = novoEstado()
+        abrir(e)
+        cadastrar(frase, validade = "99/99/2026")
+        val erroValidade = "Validade em formato inválido. Use dd/mm/aaaa."
+        ver(erroValidade)
+        tela.onNodeWithText(erroValidade)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        escrever("Validade dd/mm/aaaa (opcional)", "")
+        escrever("Título", " ")
+        tocar("Cadastrar material")
+        ver(RecusaCadastro.CAMPO_VAZIO.mensagem)
+        tela.onNodeWithText(RecusaCadastro.CAMPO_VAZIO.mensagem)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun restauracaoPreservaTodosOsCamposEDialogoAberto() {
+        val e = novoEstado()
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ConhecimentoTela(
+                        base = e.base,
+                        sessao = e.sessao,
+                        trechosEscolhidos = e.trechos,
+                        aoAlterarBase = { e.alterarBase(it) },
+                        aoAlternarTrecho = { e.alternarTrecho(it) },
+                        aoAlterarSessao = { e.alterarSessao(it) },
+                        aoRemoverFonte = { e.removerFonte(it) },
+                        dispatcherPesquisa = Dispatchers.Unconfined,
+                        atrasoPesquisaMs = 0L
+                    )
+                }
+            }
+        }
+
+        // Cria um material e uma memória para poder testar edição inline e diálogo aberto na restauração.
+        cadastrar(frase)
+        abrirNovaMemoria()
+        escrever("Nova memória deste atendimento", "Memória inicial")
+        tocar("Guardar memória")
+
+        // Preenche todos os 13 estados: formulário de material (7), busca (1), nova memória (1),
+        // aviso de cadastro (1), edição inline (2), aviso de memória (1) + diálogo aberto.
+        escrever("Assunto", "lance")
+        escrever("Título", "Rascunho preservado")
+        escrever("Coleção", "Capital de giro")
+        escrever("Origem (órgão, documento, data)", "Circular fictícia")
+        escrever("Texto do material", "Texto em digitação")
+        escrever("Validade dd/mm/aaaa (opcional)", "99/99/2027")
+        tocar("Índice global (vale para todos os atendimentos)")
+        tocar("Somente referência")
+        tocar("Cadastrar material") // gera aviso de erro preservando os campos digitados
+        escrever("Nova memória deste atendimento", "Rascunho de nova memória")
+        tocar("Editar")
+        escrever("Texto da memória", " ")
+        tocar("Salvar memória")
+        escrever("Texto da memória", "Edição em andamento")
+        tocar("Remover acesso a esta fonte")
+        tela.onNodeWithText("Remover acesso a esta fonte?").assertIsDisplayed()
+
+        restauracao.emulateSavedInstanceStateRestore()
+
+        tela.onNodeWithText("Remover acesso a esta fonte?").assertIsDisplayed()
+        tela.onNodeWithText("Cancelar").performClick()
+
+        ver("Rascunho preservado")
+        ver("Capital de giro")
+        ver("Circular fictícia")
+        ver("Texto em digitação")
+        ver("99/99/2027")
+        tela.onNodeWithText("Índice global (vale para todos os atendimentos)").performScrollTo().assertIsSelected()
+        tela.onNodeWithText("Somente referência").performScrollTo().assertIsSelected()
+        ver("Validade em formato inválido. Use dd/mm/aaaa.")
+        tela.onNodeWithText("Validade em formato inválido. Use dd/mm/aaaa.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        ver("lance")
+        ver("Rascunho de nova memória")
+        ver("Edição em andamento")
+        ver("Salvar memória")
+        ver(RecusaMemoria.TEXTO_RECUSADO.mensagem)
+        tela.onNodeWithText(RecusaMemoria.TEXTO_RECUSADO.mensagem)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun dialogoFechaLimpoSeAlvoSumirDaBase() {
+        val e = novoEstado()
+        abrir(e)
+        cadastrar(frase)
+        val fonteId = e.base.materiais(e.sessao).single().id
+        tocar("Remover acesso a esta fonte")
+        tela.onNodeWithText("Remover acesso a esta fonte?").assertIsDisplayed()
+
+        tela.runOnIdle { e.removerFonte(fonteId) }
+        tela.waitForIdle()
+        sumiu("Remover acesso a esta fonte?")
     }
 
     @Test fun escolhaSalvaComOutroCorteNaoMarcaNemDuplicaOTrecho() {
