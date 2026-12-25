@@ -6,20 +6,36 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -190,4 +206,183 @@ class ModelosTelaTest {
     @Test fun memoriaDesligadaNaoSugereOutroAtendimento() = semSugestaoDeOutro { false }
 
     @Test fun falhaAoLerAMemoriaContaComoDesligada() = semSugestaoDeOutro { error("preferência ilegível") }
+
+    @Test fun restauraEstadoDoPainelEResumoAposRecriacao() {
+        noFundo { bib.dao.gravar(origem) }
+        var fichasNaTela by mutableStateOf(listOf(origem))
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ModelosTela(
+                        fichas = fichasNaTela,
+                        corRascunho = corDeRascunho(false),
+                        carregarMemoriaLigada = { true },
+                        criarCopia = { escolha, o, cliente ->
+                            pedidos++
+                            withContext(fundo.asCoroutineDispatcher()) { bib.copiarComoRascunho(escolha, o, cliente) }
+                        },
+                        aoCriarDoZero = { doZero++ },
+                        aoCriarRascunho = { novo ->
+                            criados += novo
+                            fichasNaTela = fichasNaTela + novo
+                        },
+                        aoAbrirRascunho = { abertos += it }
+                    )
+                }
+            }
+        }
+        tocar("Ver modelos")
+        tocar("Consórcio")
+        tela.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextReplacement("prazo, taxa")
+        tela.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextReplacement("Mercado Fictício")
+        tocar(EscolhaReuso.REUTILIZAR.rotulo)
+        aparece("Rascunho criado")
+        val novo = criados.single()
+
+        restauracao.emulateSavedInstanceStateRestore()
+
+        aparece("Por que esta estrutura")
+        tela.onAllNodesWithText("Ver modelos").assertCountEquals(0)
+        tela.onNodeWithText("Fechar modelos").performScrollTo().assertExists()
+        tela.onNodeWithText("prazo, taxa").assertExists()
+        tela.onNodeWithText("Mercado Fictício").assertExists()
+        tela.onNodeWithText("Rascunho · Revisar").performScrollTo().assertExists()
+        tela.onNodeWithText("Rascunho criado").performScrollTo().assertExists()
+        tocar("Abrir rascunho para revisar")
+        assertEquals(listOf(novo), abertos)
+    }
+
+    @Test fun restauracaoSemRascunhoNaListaMantemResumoEOcultaBotaoAbrir() {
+        noFundo { bib.dao.gravar(origem) }
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ModelosTela(
+                        fichas = listOf(origem),
+                        corRascunho = corDeRascunho(false),
+                        carregarMemoriaLigada = { true },
+                        criarCopia = { escolha, o, cliente ->
+                            withContext(fundo.asCoroutineDispatcher()) { bib.copiarComoRascunho(escolha, o, cliente) }
+                        },
+                        aoCriarDoZero = {},
+                        aoCriarRascunho = { criados += it },
+                        aoAbrirRascunho = { abertos += it }
+                    )
+                }
+            }
+        }
+        tocar("Ver modelos")
+        tocar("Consórcio")
+        tocar(EscolhaReuso.REUTILIZAR.rotulo)
+        aparece("Rascunho criado")
+        tela.onNodeWithText("Abrir rascunho para revisar").performScrollTo().assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+
+        aparece("Rascunho criado")
+        tela.onNodeWithText("Rascunho · Revisar").performScrollTo().assertExists()
+        tela.onNodeWithText("Rascunho criado").performScrollTo().assertExists()
+        tela.onAllNodesWithText("Abrir rascunho para revisar").assertCountEquals(0)
+    }
+
+    @Test fun mostraProgressoEDesabilitaAcoesEnquantoCarregaOuCopia() {
+        noFundo { bib.dao.gravar(origem) }
+        val memoriaPendente = CompletableDeferred<Boolean>()
+        val copiaPendente = CompletableDeferred<ResultadoReuso>()
+        val progressoIndeterminado = SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo,
+            ProgressBarRangeInfo.Indeterminate
+        )
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ModelosTela(
+                        fichas = listOf(origem),
+                        corRascunho = corDeRascunho(false),
+                        carregarMemoriaLigada = { memoriaPendente.await() },
+                        criarCopia = { _, _, _ ->
+                            pedidos++
+                            copiaPendente.await()
+                        },
+                        aoCriarDoZero = { doZero++ },
+                        aoCriarRascunho = { criados += it },
+                        aoAbrirRascunho = { abertos += it }
+                    )
+                }
+            }
+        }
+        tocar("Ver modelos")
+        tela.onNodeWithText("Conferindo a memória...").assertExists()
+        tela.onNode(progressoIndeterminado).assertExists()
+
+        memoriaPendente.complete(true)
+        aparece("Consórcio")
+        tocar("Consórcio")
+        tocar(EscolhaReuso.REUTILIZAR.rotulo)
+
+        aparece("Criando rascunho...")
+        tela.onNode(progressoIndeterminado).assertExists()
+        tela.onNodeWithText("Criando rascunho...")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tela.onNodeWithText(EscolhaReuso.REUTILIZAR.rotulo).performScrollTo().assertIsNotEnabled()
+        tela.onNodeWithText(EscolhaReuso.ADAPTAR.rotulo).performScrollTo().assertIsNotEnabled()
+        tela.onNodeWithText(EscolhaReuso.DO_ZERO.rotulo).performScrollTo().assertIsNotEnabled()
+        assertEquals(1, pedidos)
+
+        val resultado = noFundo { bib.copiarComoRascunho(EscolhaReuso.REUTILIZAR, origem, "Mercado Fictício") }
+        copiaPendente.complete(resultado)
+
+        aparece("Rascunho criado")
+        tela.onAllNodesWithText("Criando rascunho...").assertCountEquals(0)
+        tela.onNodeWithText(EscolhaReuso.REUTILIZAR.rotulo).performScrollTo().assertIsEnabled()
+        tela.onNodeWithText(EscolhaReuso.ADAPTAR.rotulo).performScrollTo().assertIsEnabled()
+        tela.onNodeWithText(EscolhaReuso.DO_ZERO.rotulo).performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun alvosDeToqueCabecalhosERegiaoVivaAtendemAcessibilidade() {
+        noFundo { bib.dao.gravar(origem) }
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ModelosTela(
+                        fichas = listOf(origem),
+                        corRascunho = corDeRascunho(false),
+                        carregarMemoriaLigada = { true },
+                        criarCopia = { escolha, o, cliente ->
+                            withContext(fundo.asCoroutineDispatcher()) { bib.copiarComoRascunho(escolha, o, cliente) }
+                        },
+                        aoCriarDoZero = {},
+                        aoCriarRascunho = { criados += it },
+                        aoAbrirRascunho = { abertos += it }
+                    )
+                }
+            }
+        }
+        val ehCabecalho = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        fun conferirAlturaMinima(rotulo: String) {
+            val altura = tela.onNodeWithText(rotulo).performScrollTo().getUnclippedBoundsInRoot().height
+            assertTrue("$rotulo deveria ter pelo menos 48dp, mas teve $altura", altura >= 48.dp)
+        }
+
+        tela.onNodeWithText("Modelos").assert(ehCabecalho)
+        conferirAlturaMinima("Ver modelos")
+
+        tocar("Ver modelos")
+        tocar("Consórcio")
+        tela.onNodeWithText("Por que esta estrutura").performScrollTo().assert(ehCabecalho)
+        conferirAlturaMinima(EscolhaReuso.REUTILIZAR.rotulo)
+        conferirAlturaMinima(EscolhaReuso.ADAPTAR.rotulo)
+        conferirAlturaMinima(EscolhaReuso.DO_ZERO.rotulo)
+        conferirAlturaMinima("Fechar modelos")
+
+        tocar(EscolhaReuso.REUTILIZAR.rotulo)
+        aparece("Rascunho criado")
+        conferirAlturaMinima("Abrir rascunho para revisar")
+        tela.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+                .and(hasAnyDescendant(hasText("Rascunho criado")))
+        ).assertExists()
+    }
 }
