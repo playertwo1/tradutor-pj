@@ -32,6 +32,12 @@ data class Preferencia(@PrimaryKey val chave: String, val valor: String)
     @Query("SELECT * FROM Ficha ORDER BY data DESC")
     fun todas(): List<Ficha>
 
+    @Query("SELECT * FROM Ficha WHERE id = :id LIMIT 1")
+    fun porId(id: String): Ficha?
+
+    @Query("SELECT MAX(versao) FROM Ficha WHERE grupo = :grupo")
+    fun maiorVersaoDoGrupo(grupo: String): Int?
+
     @Query("SELECT id FROM Ficha WHERE grupo=:grupo")
     fun idsDoGrupo(grupo: String): List<String>
 
@@ -98,7 +104,7 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
     fun aprovarCongelado(congelado: Congelamento) {
         val f = congelado.ficha
         val temp = File(contexto.filesDir, nomeTemp(f.id))
-        val anterior = dao.todas().find { it.id == f.id }
+        val anterior = dao.porId(f.id)
         val aprovacaoAnterior = revisoes.aprovada(f.grupo)
         val resultado = executarAprovacao(
             f,
