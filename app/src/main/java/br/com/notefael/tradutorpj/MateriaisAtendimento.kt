@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -981,9 +980,8 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
             )
         }
     }
-    var destinatario by rememberSaveable { mutableStateOf("") }
-    var comparacao by remember { mutableStateOf<Comparacao?>(null) }
-    val comparados = remember { mutableStateListOf<String>() }
+    var comparados by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var comparacaoAtiva by rememberSaveable { mutableStateOf(false) }
     val consulta = remember { ConsultaDeLink() }
     var enderecoLink by rememberSaveable { mutableStateOf("") }
     var procurarLink by rememberSaveable { mutableStateOf("") }
@@ -1091,13 +1089,28 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                 if (e.repetir(id)) ler(id)
             }
 
+            val materiaisBase = e.base.materiais(e.sessao)
+            val idsDisponiveis = remember(materiaisBase) { materiaisBase.mapTo(HashSet()) { it.id } }
+            val selecionadosValidos = remember(comparados, idsDisponiveis) { comparados.filter { it in idsDisponiveis } }
+            val materiaisComparaveisAtuais = remember(materiaisBase) { materiaisComparaveis(materiaisBase) }
+            val comparacao = remember(comparacaoAtiva, comparados, selecionadosValidos, materiaisComparaveisAtuais) {
+                if (comparacaoAtiva && selecionadosValidos.size >= 2 && selecionadosValidos == comparados) {
+                    comparar(PedidoComparacao(selecionados = selecionadosValidos), materiaisComparaveisAtuais)
+                } else {
+                    null
+                }
+            }
+
             fun alternarComparado(id: String) {
-                if (id in comparados) comparados.remove(id) else comparados.add(id)
+                comparacaoAtiva = false
+                val ativos = comparados.filter { it in idsDisponiveis }
+                comparados = if (id in ativos) ativos - id else ativos + id
             }
 
             fun compararSelecionados() {
-                val materiais = materiaisComparaveis(e.base.materiais(e.sessao))
-                comparacao = comparar(PedidoComparacao(destinatario.trim(), comparados.toList()), materiais)
+                if (selecionadosValidos.size < 2) return
+                comparados = selecionadosValidos
+                comparacaoAtiva = true
             }
 
             val escolhido = e.linhas.values.any { it.isNotEmpty() } || e.trechos.values.any { it.isNotEmpty() }
@@ -1191,21 +1204,46 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                         TituloSecao("Comparar materiais")
                         Text(
                             "Escolha dois ou mais materiais da base. Cada diferença mostra o documento e a linha de origem.",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Campo("Para quem é o trabalho", destinatario) { destinatario = it }
-                        e.base.materiais(e.sessao).forEach { m ->
+                        if (materiaisBase.size < 2) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Adicione pelo menos dois materiais",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        if (materiaisBase.isEmpty()) {
+                                            "Você ainda não tem materiais na base. Salve pelo menos dois materiais na Base ou em Arquivos para comparar lado a lado."
+                                        } else {
+                                            "Você tem 1 material na base (${materiaisBase.single().titulo}). Salve mais um material na Base ou em Arquivos para comparar lado a lado."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    BotaoSecundario("Ir para Base") { abaAtiva = AbaMateriais.BASE }
+                                    BotaoTerciario("Ir para Arquivos") { abaAtiva = AbaMateriais.ARQUIVOS }
+                                }
+                            }
+                        }
+                        materiaisBase.forEach { m ->
                             FilterChip(
-                                selected = m.id in comparados,
+                                selected = m.id in selecionadosValidos,
                                 onClick = { alternarComparado(m.id) },
                                 label = { Text(m.titulo) }
                             )
                         }
-                        BotaoSecundario("Comparar selecionados") { compararSelecionados() }
-                        // Mudou a seleção ou um material saiu: a tabela antiga não vale mais.
-                        val atuais = materiaisComparaveis(e.base.materiais(e.sessao))
-                        comparacao?.takeIf { c -> c.pedido.selecionados == comparados.toList() && atuais.containsAll(c.lidos) }
-                            ?.let { TabelaComparacao(it) }
+                        BotaoSecundario("Comparar selecionados", enabled = selecionadosValidos.size >= 2) {
+                            compararSelecionados()
+                        }
+                        comparacao?.let { TabelaComparacao(it) }
                     }
                 }
 
