@@ -165,4 +165,57 @@ class ComparacaoTest {
         assertTrue(r.instrucoes.isEmpty())
         assertEquals(2, r.dados.size)
     }
+
+    @Test fun trechoParaTermosIgnoraAcentosEDesempataPeloPrimeiro() {
+        val dados = listOf(
+            Citacao("A", "A", 1, "Apresentação geral da proposta."),
+            Citacao("A", "A", 2, "A carencia inicial é de 60 dias."),
+            Citacao("A", "A", 3, "Carência com revisão de crédito anual."),
+            Citacao("A", "A", 4, "Crédito sujeito a análise.")
+        )
+        // Empate (1 termo em cada): linhas 2 e 3 contêm "carência", mas a primeira vence.
+        assertEquals(dados[1], trechoParaTermos(dados, listOf("Carência")))
+        // Linha 3 casa com 2 termos (sem acento e com acento).
+        assertEquals(dados[2], trechoParaTermos(dados, listOf("carencia", "CRÉDITO")))
+        assertNull(trechoParaTermos(dados, listOf("   ", "")))
+        assertNull(trechoParaTermos(dados, listOf("inexistente")))
+    }
+
+    @Test fun trechoParaTermosNormalizadosEquivaleATrechoParaTermos() {
+        val dados = isolar(
+            "exemplo.com.br",
+            "exemplo.com.br",
+            "Condições gerais de adesão.\nTaxa de administração de 15%.\nLance embutido e crédito disponível.\nCarência de 90 dias com crédito."
+        ).dados
+        val normalizados = normalizarCitacoes(dados)
+        val consultas = listOf(
+            emptyList(),
+            listOf("   "),
+            listOf("administracao"),
+            listOf("crédito"),
+            listOf("carencia", "credito"),
+            listOf("lance", "embutido"),
+            listOf("termo-ausente")
+        )
+        consultas.forEach { termos ->
+            assertEquals(
+                "Diferença para termos=$termos",
+                trechoParaTermos(dados, termos),
+                trechoParaTermosNormalizados(normalizados, termos)
+            )
+        }
+    }
+
+    @Test fun consultarLinkComTermosVaziosOuEmBrancoRetornaTrechoNulo() {
+        val semTermos = consultarLink("https://exemplo.com.br/p", emptyList(), hoje) {
+            RespostaPagina(it.toString(), 200, "Prazo: 36 meses.\nTaxa de juros: 1,2% a.m.")
+        } as ResultadoLink.Lido
+        assertNull(semTermos.trecho)
+        assertEquals("Prazo: 36 meses.\nTaxa de juros: 1,2% a.m.", semTermos.texto)
+
+        val soEspacos = consultarLink("https://exemplo.com.br/p", listOf("  ", "\t"), hoje) {
+            RespostaPagina(it.toString(), 200, "Prazo: 36 meses.")
+        } as ResultadoLink.Lido
+        assertNull(soEspacos.trecho)
+    }
 }

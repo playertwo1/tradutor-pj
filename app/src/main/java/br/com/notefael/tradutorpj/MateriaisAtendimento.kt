@@ -62,6 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -479,16 +480,29 @@ data class LeituraDeLink(
     val previa: String = ""
 )
 
+private val separadorTermosProcurados = Regex("""[^\p{L}\p{N}%]+""")
+
 /** Palavras de "O que procurar". As curtas ("de", "a") casariam com tudo; só valem se não houver outras. */
 fun termosProcurados(texto: String): List<String> {
-    val todos = texto.split(Regex("""[^\p{L}\p{N}%]+""")).filter { it.isNotEmpty() }
+    val todos = texto.split(separadorTermosProcurados).filter { it.isNotEmpty() }
     return todos.filter { it.length >= 3 }.ifEmpty { todos }
 }
+
+private data class LeituraPreparada(
+    val resultado: ResultadoLink,
+    val instrucoes: List<InstrucaoEmbutida>,
+    val normalizados: List<CitacaoNormalizada>,
+    val previa: String,
+    val procurarUsado: String,
+    val procurou: Boolean
+)
 
 /** Uma consulta por vez. Nada é lido sem chamada a [ler]. */
 class ConsultaDeLink(
     private val novoLeitor: () -> LeitorDePagina = { LeitorHttp() },
-    private val emSegundoPlano: CoroutineDispatcher = Dispatchers.IO
+    private val emSegundoPlano: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcherFiltro: CoroutineDispatcher = Dispatchers.Default,
+    private val atrasoFiltroMs: Long = 150L
 ) {
     var carregando by mutableStateOf(false)
         private set
@@ -496,9 +510,10 @@ class ConsultaDeLink(
         private set
     private var leitor: LeitorDePagina? = null
     private var trabalho: Job? = null
+    private var trabalhoFiltro: Job? = null
     private var requisicaoAtual: Long = 0L
     private var enderecoConsultado: String? = null
-    private var dadosIsolados: List<Citacao> = emptyList()
+    private var dadosNormalizados: List<CitacaoNormalizada> = emptyList()
 
     @Volatile
     private var ultimoProcurar: String = ""
@@ -508,31 +523,61 @@ class ConsultaDeLink(
         val limpo = endereco.trim()
         if (carregando || limpo.isBlank()) return
         val token = ++requisicaoAtual
+        trabalhoFiltro?.cancel()
+        trabalhoFiltro = null
         carregando = true
         leitura = null
         enderecoConsultado = null
-        dadosIsolados = emptyList()
+        dadosNormalizados = emptyList()
         ultimoProcurar = procurar
         val desta = novoLeitor()
         leitor = desta
         trabalho = escopo.launch {
             try {
-                val resposta = withContext(emSegundoPlano) {
+                val preparada = withContext(emSegundoPlano) {
                     val resultado = consultarLink(limpo, emptyList(), hoje, desta)
-                    val isolado = (resultado as? ResultadoLink.Lido)?.let { isolar(it.origem, it.origem, it.texto) }
-                    resultado to isolado
+                    val procurarUsado = ultimoProcurar
+                    val termos = termosProcurados(procurarUsado)
+                    if (resultado is ResultadoLink.Lido) {
+                        val isolado = isolar(resultado.origem, resultado.origem, resultado.texto)
+                        val normalizados = normalizarCitacoes(isolado.dados)
+                        val trecho = trechoParaTermosNormalizados(normalizados, termos)
+                        val previa = isolado.dados.joinToString(" ") { it.texto }.trim()
+                        LeituraPreparada(
+                            resultado = resultado.copy(trecho = trecho),
+                            instrucoes = isolado.instrucoes,
+                            normalizados = normalizados,
+                            previa = previa,
+                            procurarUsado = procurarUsado,
+                            procurou = termos.isNotEmpty()
+                        )
+                    } else {
+                        LeituraPreparada(
+                            resultado = resultado,
+                            instrucoes = emptyList(),
+                            normalizados = emptyList(),
+                            previa = "",
+                            procurarUsado = procurarUsado,
+                            procurou = termos.isNotEmpty()
+                        )
+                    }
                 }
                 if (!isActive || token != requisicaoAtual) return@launch
-                val (resultado, isolado) = resposta
-                val termos = termosProcurados(ultimoProcurar)
-                if (resultado is ResultadoLink.Lido && isolado != null) {
+                if (preparada.resultado is ResultadoLink.Lido) {
                     enderecoConsultado = limpo
-                    dadosIsolados = isolado.dados
-                    val trecho = trechoParaTermos(isolado.dados, termos)
-                    val previa = isolado.dados.joinToString(" ") { it.texto }.trim()
-                    leitura = LeituraDeLink(resultado.copy(trecho = trecho), isolado.instrucoes, termos.isNotEmpty(), previa)
+                    dadosNormalizados = preparada.normalizados
+                    leitura = LeituraDeLink(
+                        preparada.resultado,
+                        preparada.instrucoes,
+                        preparada.procurou,
+                        preparada.previa
+                    )
+                    val procurarMaisRecente = ultimoProcurar
+                    if (procurarMaisRecente != preparada.procurarUsado) {
+                        executarFiltroLocal(escopo, token, procurarMaisRecente, imediato = true)
+                    }
                 } else {
-                    leitura = LeituraDeLink(resultado, emptyList(), termos.isNotEmpty())
+                    leitura = LeituraDeLink(preparada.resultado, emptyList(), preparada.procurou)
                 }
             } finally {
                 if (token == requisicaoAtual) {
@@ -547,24 +592,80 @@ class ConsultaDeLink(
     /** Recomputa o trecho localmente no texto já baixado do mesmo endereço, sem nova chamada HTTP. */
     fun filtrarLocalmente(enderecoAtual: String, procurar: String) {
         ultimoProcurar = procurar
+        trabalhoFiltro?.cancel()
+        trabalhoFiltro = null
         if (carregando || enderecoAtual.trim() != enderecoConsultado) return
         val atual = leitura ?: return
         val lido = atual.resultado as? ResultadoLink.Lido ?: return
+        if (procurar.isBlank()) {
+            leitura = atual.copy(resultado = lido.copy(trecho = null), procurou = false)
+            return
+        }
         val termos = termosProcurados(procurar)
-        val trecho = trechoParaTermos(dadosIsolados, termos)
+        val trecho = trechoParaTermosNormalizados(dadosNormalizados, termos)
         leitura = atual.copy(resultado = lido.copy(trecho = trecho), procurou = termos.isNotEmpty())
+    }
+
+    /** Recomputa o trecho localmente em segundo plano, com debounce para entradas não vazias. */
+    fun filtrarLocalmente(escopo: CoroutineScope, enderecoAtual: String, procurar: String) {
+        ultimoProcurar = procurar
+        trabalhoFiltro?.cancel()
+        trabalhoFiltro = null
+        if (carregando || enderecoAtual.trim() != enderecoConsultado) return
+        val atual = leitura ?: return
+        val lido = atual.resultado as? ResultadoLink.Lido ?: return
+        if (procurar.isBlank()) {
+            leitura = atual.copy(resultado = lido.copy(trecho = null), procurou = false)
+            return
+        }
+        val token = requisicaoAtual
+        executarFiltroLocal(escopo, token, procurar, imediato = false)
+    }
+
+    private fun executarFiltroLocal(
+        escopo: CoroutineScope,
+        token: Long,
+        procurar: String,
+        imediato: Boolean
+    ) {
+        trabalhoFiltro?.cancel()
+        trabalhoFiltro = null
+        if (procurar.isBlank()) {
+            val atual = leitura ?: return
+            val lido = atual.resultado as? ResultadoLink.Lido ?: return
+            if (token == requisicaoAtual) {
+                leitura = atual.copy(resultado = lido.copy(trecho = null), procurou = false)
+            }
+            return
+        }
+        val dados = dadosNormalizados
+        val atraso = if (imediato) 0L else atrasoFiltroMs
+        trabalhoFiltro = escopo.launch {
+            if (atraso > 0L) delay(atraso)
+            val (termos, trecho) = withContext(dispatcherFiltro) {
+                val t = termosProcurados(procurar)
+                t to trechoParaTermosNormalizados(dados, t)
+            }
+            if (!isActive || token != requisicaoAtual || procurar != ultimoProcurar) return@launch
+            val atual = leitura ?: return@launch
+            val lido = atual.resultado as? ResultadoLink.Lido ?: return@launch
+            leitura = atual.copy(resultado = lido.copy(trecho = trecho), procurou = termos.isNotEmpty())
+        }
     }
 
     fun cancelar() {
         requisicaoAtual += 1
         val anteriorTrabalho = trabalho
+        val anteriorFiltro = trabalhoFiltro
         val anteriorLeitor = leitor
         trabalho = null
+        trabalhoFiltro = null
         leitor = null
         enderecoConsultado = null
-        dadosIsolados = emptyList()
+        dadosNormalizados = emptyList()
         carregando = false
         anteriorTrabalho?.cancel()
+        anteriorFiltro?.cancel()
         (anteriorLeitor as? Closeable)?.close()
     }
 }
@@ -1280,7 +1381,7 @@ internal fun BlocoLinkPublico(
     }
     Campo("O que procurar (opcional)", procurar, apoio = "Filtra localmente após a leitura") { novo ->
         if (aoMudarProcurar != null) aoMudarProcurar(novo) else procurarLocal = novo
-        consulta.filtrarLocalmente(endereco, novo)
+        consulta.filtrarLocalmente(escopo, endereco, novo)
     }
     BotaoSecundario("Ler página", enabled = !consulta.carregando && endereco.isNotBlank()) {
         mensagem = null

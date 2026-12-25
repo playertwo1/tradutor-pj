@@ -124,12 +124,16 @@ class LinkPublicoTest {
     @Test fun buscaVaziaMostraPreviaImediataEFiltraLocalmenteSemNovaRequisicao() {
         val consultas = AtomicInteger()
         val textoPagina = "O consórcio reúne participantes em grupo fechado.\nTaxa de administração de 15% ao longo do prazo.\nLance embutido reduz o crédito disponível."
-        val consulta = ConsultaDeLink({
-            LeitorDePagina { url ->
-                consultas.incrementAndGet()
-                RespostaPagina(url.toString(), 200, textoPagina)
-            }
-        })
+        val consulta = ConsultaDeLink(
+            novoLeitor = {
+                LeitorDePagina { url ->
+                    consultas.incrementAndGet()
+                    RespostaPagina(url.toString(), 200, textoPagina)
+                }
+            },
+            dispatcherFiltro = Dispatchers.Unconfined,
+            atrasoFiltroMs = 0L
+        )
         montar(consulta, mutableListOf())
         preencher("Endereço (https://…)", "https://exemplo.com.br/consorcio")
         tela.onNodeWithText("Ler página").performScrollTo().performClick()
@@ -322,5 +326,73 @@ class LinkPublicoTest {
         assertFalse(consulta.carregando)
         val lido = consulta.leitura?.resultado as? ResultadoLink.Lido
         assertTrue(lido != null && lido.texto.contains("Resposta nova"))
+    }
+
+    @Test fun digitacaoRapidaNoFiltroAguardaDebounceELimparRestauraPreviaImediatamente() {
+        val textoPagina = "O consórcio reúne participantes em grupo fechado.\nTaxa de administração de 15% ao longo do prazo.\nLance embutido reduz o crédito disponível."
+        val consulta = ConsultaDeLink(
+            novoLeitor = {
+                LeitorDePagina { url -> RespostaPagina(url.toString(), 200, textoPagina) }
+            },
+            dispatcherFiltro = Dispatchers.Unconfined,
+            atrasoFiltroMs = 200L
+        )
+        montar(consulta, mutableListOf())
+        preencher("Endereço (https://…)", "https://exemplo.com.br/consorcio")
+        tela.onNodeWithText("Ler página").performScrollTo().performClick()
+        esperar("Prévia da página: O consórcio reúne participantes em grupo fechado.")
+
+        tela.mainClock.autoAdvance = false
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("taxa")
+        tela.mainClock.advanceTimeBy(50L)
+        tela.onNode(hasText("Linha 2: “Taxa de administração de 15% ao longo do prazo.”")).assertDoesNotExist()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("lance embutido")
+        tela.mainClock.advanceTimeBy(100L)
+        tela.onNode(hasText("Linha 2: “Taxa de administração de 15% ao longo do prazo.”")).assertDoesNotExist()
+        tela.onNode(hasText("Linha 3: “Lance embutido reduz o crédito disponível.”")).assertDoesNotExist()
+
+        tela.mainClock.advanceTimeBy(150L)
+        tela.waitForIdle()
+        tela.onNode(hasText("Linha 2: “Taxa de administração de 15% ao longo do prazo.”")).assertDoesNotExist()
+        tela.onNode(hasText("Linha 3: “Lance embutido reduz o crédito disponível.”")).assertExists()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("")
+        tela.mainClock.advanceTimeByFrame()
+        tela.onNode(hasText("Linha 3: “Lance embutido reduz o crédito disponível.”")).assertDoesNotExist()
+        tela.onNode(hasText("Prévia da página: O consórcio reúne participantes em grupo fechado.", substring = true)).assertExists()
+    }
+
+    @Test fun termoDigitadoDuranteCarregamentoEAplicadoQuandoLeituraTermina() {
+        val liberar = CountDownLatch(1)
+        val textoPagina = "Apresentação inicial.\nTaxa de administração de 15% ao longo do prazo.\nLance embutido reduz o crédito."
+        val consulta = ConsultaDeLink(
+            novoLeitor = {
+                LeitorDePagina { url ->
+                    liberar.await(10, TimeUnit.SECONDS)
+                    RespostaPagina(url.toString(), 200, textoPagina)
+                }
+            },
+            dispatcherFiltro = Dispatchers.Unconfined,
+            atrasoFiltroMs = 0L
+        )
+        montar(consulta, mutableListOf())
+        preencher("Endereço (https://…)", "https://exemplo.com.br/consorcio")
+        tela.onNodeWithText("Ler página").performScrollTo().performClick()
+        tela.onNodeWithText("Lendo a página…").assertExists()
+
+        tela.onNode(hasSetTextAction() and hasText("O que procurar (opcional)"))
+            .performScrollTo()
+            .performTextReplacement("lance embutido")
+        liberar.countDown()
+
+        esperar("Linha 3: “Lance embutido reduz o crédito.”")
+        tela.onNode(hasText("Linha 3: “Lance embutido reduz o crédito.”")).assertExists()
     }
 }
