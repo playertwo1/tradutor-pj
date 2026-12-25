@@ -88,11 +88,19 @@ class PortabilidadeTest {
         }
         override fun definir(preferencia: Preferencia) {
             escrever()
-            estado = if (preferencia.chave == CHAVE_COLECOES) {
-                estado.copy(colecoes = lerColecoes(preferencia.valor))
-            } else {
-                estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            estado = when (preferencia.chave) {
+                CHAVE_COLECOES -> estado.copy(colecoes = lerColecoes(preferencia.valor))
+                CHAVE_REGRAS -> estado.copy(regras = EstadoRegras.deJson(preferencia.valor))
+                else -> estado.copy(favoritos = lerFavoritos(preferencia.valor))
             }
+        }
+        override fun prepararConhecimento(base: BaseConhecimento) {
+            escrever()
+            estado = estado.copy(conhecimento = base)
+        }
+        override fun prepararMeuJeito(jeito: MeuJeito) {
+            escrever()
+            estado = estado.copy(meuJeito = jeito)
         }
         override fun excluirAprovacao(grupo: String) = Unit
         override fun apagarCongelado(ficha: Ficha) {
@@ -142,15 +150,19 @@ class PortabilidadeTest {
         assertEquals(1024L, bytes[CategoriaEspaco.OUTROS])
     }
 
-    @Test fun exportaSoAprovadosComInventarioEIntegridade() {
+    @Test fun exportaAprovadosERascunhosComInventarioEIntegridade() {
         val p = pacote()
         assertEquals(4, p.fichas)
+        assertEquals(1, p.rascunhos)
         assertEquals(0, p.recusadas)
-        for (fora in listOf("rascunho", "Loja Temporária", "\"gt\"")) {
+        for (fora in listOf("Loja Temporária", "\"gt\"")) {
             assertFalse(fora, p.texto.contains(fora))
         }
-        val inventario = JSONObject(p.texto).getJSONArray("inventario")
-        assertEquals(6, inventario.length())
+        assertTrue(p.texto.contains("rascunho"))
+        val raiz = JSONObject(p.texto)
+        assertEquals(2, raiz.getInt("esquema"))
+        val inventario = raiz.getJSONArray("inventario")
+        assertEquals(10, inventario.length())
         for (i in 0 until inventario.length()) assertEquals(64, inventario.getJSONObject(i).getString("sha256").length)
         assertThrows(IllegalArgumentException::class.java) { exportarPortavel(AcervoLocal()) }
     }
@@ -171,7 +183,7 @@ class PortabilidadeTest {
 
         assertTrue(restaurarPortavel(previa, perfil, confirmado = true) is ResultadoRestauracao.Restaurada)
         val s = perfil.estado
-        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1, "outra" to 1), s.fichas.map { it.id to it.versao }.toSet())
+        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1, "outra" to 1, "rascunho" to 1), s.fichas.map { it.id to it.versao }.toSet())
         assertTrue(s.fichas.none { it.aprovada })
         assertEquals(listOf(Colecao("c1", "Comércio", setOf("ga", "gr")), Colecao("c2", "Mesa", setOf("gr"))), s.colecoes.colecoes)
         assertEquals(setOf("ga", "gr"), s.favoritos)
@@ -232,7 +244,7 @@ class PortabilidadeTest {
             val ok = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true)
             assertTrue(ok is ResultadoRestauracao.Restaurada)
             val s = b.acervoLocal()
-            assertEquals(setOf("a1", "a2", "b", "outra"), s.fichas.map { it.id }.toSet())
+            assertEquals(setOf("a1", "a2", "b", "outra", "rascunho"), s.fichas.map { it.id }.toSet())
             assertEquals(setOf("ga", "gr"), s.favoritos)
             assertEquals(listOf(setOf("ga", "gr"), setOf("gr")), s.colecoes.colecoes.map { it.grupos })
         }
@@ -268,17 +280,20 @@ class PortabilidadeTest {
                 val preparo = prepararExportacaoBiblioteca(app, b)
                 assertTrue(preparo is PreparoExportacao.Pronto)
                 assertEquals(4, (preparo as PreparoExportacao.Pronto).pacote.fichas)
+                assertEquals(1, preparo.pacote.rascunhos)
 
                 val exportado = exportarBibliotecaPara(app, b, Uri.fromFile(destinoOk))
                 assertTrue(exportado is ResultadoExportacao.Exportada)
                 assertTrue(destinoOk.isFile)
                 val jsonExportado = destinoOk.readText(Charsets.UTF_8)
-                for (proibido in listOf("Loja Temporária", "Temporaria Exclusiva", "\"gt\"", "rascunho")) {
+                for (proibido in listOf("Loja Temporária", "Temporaria Exclusiva", "\"gt\"")) {
                     assertFalse(proibido, jsonExportado.contains(proibido))
                 }
+                assertTrue(jsonExportado.contains("rascunho"))
 
                 val previa = previaRestauracao(destinoOk.inputStream().use { lerPacote(it) }, emptyList())
-                assertEquals(4, previa.acervo.novos.size)
+                assertEquals(5, previa.acervo.novos.size)
+                assertEquals(1, previa.rascunhos)
                 assertEquals(2, previa.colecoes.size)
                 assertEquals(2, previa.favoritos)
 
@@ -298,5 +313,205 @@ class PortabilidadeTest {
             destinoOk.delete()
             destinoBloqueado.delete()
         }
+    }
+
+    @Test fun esquemaV2ExportaERestauraTodosOsCincoConjuntosEmInstalacaoLimpa() {
+        val app = RuntimeEnvironment.getApplication()
+        val arquivoBase = File(app.filesDir, "materiais/base.json")
+        val arquivoJeito = File(app.noBackupFilesDir, ARQUIVO_MEU_JEITO)
+        try {
+            arquivoBase.parentFile?.deleteRecursively()
+            arquivoJeito.delete()
+
+            val sessaoGlobal = SessaoConhecimento("at-global")
+            var base = (BaseConhecimento().cadastrar(sessaoGlobal, MaterialNovo("Manual PJ", "Produtos", "Interno", "Conteúdo útil"), id = "m1") as ResultadoCadastro.Aceito).base
+            base = (base.memorizar(sessaoGlobal, "Preferir tabela resumida", fontes = listOf("m1"), id = "mem1") as ResultadoMemoria.Gravada).base
+            val regras = EstadoRegras().memorizar("Usar frases curtas.", Destino.global, id = "reg1")
+            val jeito = MeuJeito("Falo de forma direta e objetiva.", ligado = true)
+
+            val completo = AcervoLocal(
+                fichas = listOf(ficha("ap1", "g1", aprovada = true), ficha("ra1", "g2", aprovada = false)),
+                colecoes = EstadoColecoes(listOf(Colecao("c1", "Carteira", setOf("g1", "g2")))),
+                favoritos = setOf("g1", "g2"),
+                conhecimento = base,
+                regras = regras,
+                meuJeito = jeito
+            )
+
+            val preparo = prepararExportacaoDoAcervo(completo, emptySet(), Long.MAX_VALUE)
+            assertTrue(preparo is PreparoExportacao.Pronto)
+            val pacote = (preparo as PreparoExportacao.Pronto).pacote
+            assertEquals(1, pacote.fichas)
+            assertEquals(1, pacote.rascunhos)
+            assertEquals(1, pacote.materiais)
+            assertEquals(1, pacote.memorias)
+            assertEquals(1, pacote.regras)
+            assertTrue(pacote.meuJeito)
+
+            noFundo { b ->
+                val previa = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertTrue(previa.podeRestaurar)
+                assertTrue(previa.incluiEspacoCompleto)
+                assertEquals(2, previa.acervo.novos.size)
+                assertEquals(1, previa.rascunhos)
+                assertEquals(1, previa.materiais)
+                assertEquals(1, previa.memorias)
+                assertEquals(1, previa.regras)
+                assertTrue(previa.temMeuJeito)
+
+                val r = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true)
+                assertTrue(r is ResultadoRestauracao.Restaurada)
+                val res = r as ResultadoRestauracao.Restaurada
+                assertEquals(2, res.gravadas.size)
+                assertEquals(1, res.materiais)
+                assertEquals(1, res.memorias)
+                assertEquals(1, res.regras)
+                assertTrue(res.meuJeito)
+                assertTrue(mensagemResultado(res).contains("1 material(is)"))
+                assertTrue(mensagemResultado(res).contains("1 memória(s)"))
+                assertTrue(mensagemResultado(res).contains("1 regra(s)"))
+                assertTrue(mensagemResultado(res).contains("meu jeito de escrever"))
+
+                val restaurado = b.acervoLocal()
+                assertEquals(setOf("ap1", "ra1"), restaurado.fichas.map { it.id }.toSet())
+                assertTrue(restaurado.fichas.none { it.aprovada })
+                assertEquals(setOf("g1", "g2"), restaurado.favoritos)
+                assertEquals(base, restaurado.conhecimento)
+                assertEquals(regras, restaurado.regras)
+                assertEquals(jeito, restaurado.meuJeito)
+                assertTrue(arquivoBase.isFile)
+                assertTrue(arquivoJeito.isFile)
+            }
+        } finally {
+            arquivoBase.parentFile?.deleteRecursively()
+            arquivoJeito.delete()
+        }
+    }
+
+    @Test fun exportaComZeroAprovadosQuandoExisteRascunhoConhecimentoRegraOuJeito() {
+        val sessao = SessaoConhecimento("at1")
+        val baseComMaterial = (BaseConhecimento().cadastrar(sessao, MaterialNovo("Nota", "Geral", "Manual", "Texto"), id = "m1") as ResultadoCadastro.Aceito).base
+        val baseComMemoria = (BaseConhecimento().memorizar(sessao, "Lembrar prazo", id = "mem1") as ResultadoMemoria.Gravada).base
+        val casos = listOf(
+            AcervoLocal(fichas = listOf(ficha("r1", aprovada = false))),
+            AcervoLocal(conhecimento = baseComMaterial),
+            AcervoLocal(conhecimento = baseComMemoria),
+            AcervoLocal(regras = EstadoRegras().memorizar("Sem jargão.", Destino.global, id = "reg1")),
+            AcervoLocal(meuJeito = MeuJeito("Escrevo simples.", ligado = false))
+        )
+        for (caso in casos) {
+            val preparo = prepararExportacaoDoAcervo(caso, emptySet(), Long.MAX_VALUE)
+            assertTrue("deveria exportar: $caso", preparo is PreparoExportacao.Pronto)
+            val previa = previaRestauracao((preparo as PreparoExportacao.Pronto).pacote.texto, emptyList())
+            assertTrue(previa.podeRestaurar)
+        }
+    }
+
+    @Test fun falhaNaGravacaoDeArquivoOuRoomDesfazTudoSemTocarBaseNemMeuJeito() {
+        val app = RuntimeEnvironment.getApplication()
+        val arquivoBase = File(app.filesDir, "materiais/base.json")
+        val arquivoJeito = File(app.noBackupFilesDir, ARQUIVO_MEU_JEITO)
+        try {
+            arquivoBase.parentFile?.mkdirs()
+            val baseInicial = (BaseConhecimento().cadastrar(SessaoConhecimento("at0"), MaterialNovo("Local", "Geral", "Manual", "Base local"), id = "m-local") as ResultadoCadastro.Aceito).base
+            val jeitoInicial = MeuJeito("Estilo local original.", ligado = true)
+            arquivoBase.writeText(baseInicial.paraJson())
+            gravarMeuJeito(app.noBackupFilesDir, jeitoInicial)
+
+            val baseImportada = (BaseConhecimento().cadastrar(SessaoConhecimento("at1"), MaterialNovo("Novo", "Geral", "Manual", "Base nova"), id = "m-novo") as ResultadoCadastro.Aceito).base
+            val pacote = exportarPortavel(
+                AcervoLocal(
+                    fichas = listOf(ficha("n1", "gn")),
+                    conhecimento = baseImportada,
+                    regras = EstadoRegras().memorizar("Regra nova.", Destino.global, id = "r-nova"),
+                    meuJeito = MeuJeito("Estilo novo.", ligado = true)
+                )
+            )
+
+            noFundo { b ->
+                val previa = previaRestauracao(pacote.texto, b.acervoLocal())
+                val real = b.destinoDeRestauracao()
+                val falhaNoArquivo = object : DestinoRestauracao by real {
+                    override fun confirmarArquivos() {
+                        real.confirmarArquivos()
+                        throw java.io.IOException("Falha simulada após promover")
+                    }
+                }
+                val r = restaurarPortavel(previa, falhaNoArquivo, confirmado = true, substituirConflitos = true)
+                assertTrue(r is ResultadoRestauracao.Falhou)
+                assertTrue(b.dao.todas().isEmpty())
+                assertEquals(baseInicial, BaseConhecimento.deJson(arquivoBase.readText()))
+                assertEquals(jeitoInicial, lerMeuJeito(app.noBackupFilesDir))
+            }
+        } finally {
+            arquivoBase.parentFile?.deleteRecursively()
+            arquivoJeito.delete()
+        }
+    }
+
+    @Test fun importaPacoteEsquemaV1PreservandoConhecimentoRegrasEMeuJeitoLocais() {
+        val fichaJson = JSONObject(acervoParaJson(listOf(ficha("v1-f", "g-v1")))).getJSONArray("itens").getJSONObject(0).toString()
+        val colecoesJson = gravarColecoes(EstadoColecoes(listOf(Colecao("cv1", "Antiga", setOf("g-v1")))))
+        val favoritosJson = gravarFavoritos(setOf("g-v1"))
+        fun item(tipo: String, id: String, conteudo: String) = JSONObject()
+            .put("tipo", tipo).put("id", id).put("sha256", sha256Hex(conteudo)).put("conteudo", conteudo)
+        val itens = listOf(
+            item("ficha", "v1-f", fichaJson),
+            item("colecoes", "colecoes", colecoesJson),
+            item("favoritos", "favoritos", favoritosJson)
+        )
+        val resumo = sha256Hex("1\n" + itens.joinToString("\n") { "${it.getString("tipo")}\u0000${it.getString("id")}\u0000${it.getString("sha256")}" })
+        val pacoteV1 = JSONObject()
+            .put("formato", "tradutor-pj-portavel").put("esquema", 1).put("sha256", resumo)
+            .put("inventario", org.json.JSONArray(itens))
+            .toString()
+
+        val baseLocal = (BaseConhecimento().cadastrar(SessaoConhecimento("at0"), MaterialNovo("Local", "Geral", "Manual", "Texto local"), id = "ml") as ResultadoCadastro.Aceito).base
+        val regrasLocais = EstadoRegras().memorizar("Regra local.", Destino.global, id = "rl")
+        val jeitoLocal = MeuJeito("Meu estilo local.", ligado = true)
+        val estadoInicial = AcervoLocal(conhecimento = baseLocal, regras = regrasLocais, meuJeito = jeitoLocal)
+
+        val previa = previaRestauracao(pacoteV1, estadoInicial)
+        assertTrue(previa.podeRestaurar)
+        assertFalse(previa.incluiEspacoCompleto)
+        assertEquals(1, previa.acervo.novos.size)
+
+        val perfil = Perfil(estadoInicial)
+        val r = restaurarPortavel(previa, perfil, confirmado = true)
+        assertTrue(r is ResultadoRestauracao.Restaurada)
+        assertEquals(setOf("v1-f"), perfil.estado.fichas.map { it.id }.toSet())
+        assertEquals(baseLocal, perfil.estado.conhecimento)
+        assertEquals(regrasLocais, perfil.estado.regras)
+        assertEquals(jeitoLocal, perfil.estado.meuJeito)
+    }
+
+    @Test fun conflitosEmConhecimentoRegrasEMeuJeitoSoSubstituemComConfirmacao() {
+        val sessao = SessaoConhecimento("at1")
+        val baseLocal = (BaseConhecimento().cadastrar(sessao, MaterialNovo("Guia", "PJ", "Manual", "Versão local"), id = "m1") as ResultadoCadastro.Aceito).base
+        val baseImportada = (BaseConhecimento().cadastrar(sessao, MaterialNovo("Guia", "PJ", "Manual", "Versão importada"), id = "m1") as ResultadoCadastro.Aceito).base
+        val regrasLocais = EstadoRegras().memorizar("Tom local.", Destino.global, id = "r1")
+        val regrasImportadas = EstadoRegras().memorizar("Tom importado.", Destino.global, id = "r1")
+        val jeitoLocal = MeuJeito("Jeito local.", ligado = true)
+        val jeitoImportado = MeuJeito("Jeito importado.", ligado = false)
+
+        val inicial = AcervoLocal(conhecimento = baseLocal, regras = regrasLocais, meuJeito = jeitoLocal)
+        val pacote = exportarPortavel(AcervoLocal(conhecimento = baseImportada, regras = regrasImportadas, meuJeito = jeitoImportado))
+        val previa = previaRestauracao(pacote.texto, inicial)
+        assertEquals(1, previa.conflitosConhecimento)
+        assertEquals(1, previa.conflitosRegras)
+        assertTrue(previa.conflitoMeuJeito)
+        assertEquals(3, previa.totalConflitos)
+
+        val mantem = Perfil(inicial)
+        assertTrue(restaurarPortavel(previa, mantem, confirmado = true, substituirConflitos = false) is ResultadoRestauracao.Restaurada)
+        assertEquals(baseLocal, mantem.estado.conhecimento)
+        assertEquals(regrasLocais, mantem.estado.regras)
+        assertEquals(jeitoLocal, mantem.estado.meuJeito)
+
+        val substitui = Perfil(inicial)
+        assertTrue(restaurarPortavel(previa, substitui, confirmado = true, substituirConflitos = true) is ResultadoRestauracao.Restaurada)
+        assertEquals(baseImportada, substitui.estado.conhecimento)
+        assertEquals(regrasImportadas, substitui.estado.regras)
+        assertEquals(jeitoImportado, substitui.estado.meuJeito)
     }
 }

@@ -653,6 +653,7 @@ fun MainActivity.Aplicativo() {
             }
         }
     }
+    var recarregarPortavel by rememberSaveable { mutableStateOf(0) }
     fun confirmarPortabilidade(substituir: Boolean) {
         val p = previaPortavel ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -668,6 +669,8 @@ fun MainActivity.Aplicativo() {
                     favoritos = acervo.favoritos
                     colecoes = acervo.colecoes
                     colecoesIlegiveis = acervo.colecoesIlegiveis
+                    regras.carregar()
+                    recarregarPortavel++
                 }
             }
         }
@@ -2103,7 +2106,7 @@ fun MainActivity.Aplicativo() {
                                                 preferir("formato", it)
                                             }
                                         )
-                                        MeuJeitoDeEscrever(ctx.noBackupFilesDir)
+                                        key(recarregarPortavel) { MeuJeitoDeEscrever(ctx.noBackupFilesDir) }
                                         MinhasRegras(regras)
                                         Text("Organização")
                                         OutlinedButton({
@@ -2120,7 +2123,8 @@ fun MainActivity.Aplicativo() {
                                                     previaPortavel = null
                                                     definirMensagemPortavel(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
                                                 }
-                                            }
+                                            },
+                                            corRascunho = corRascunho
                                         )
                                         val versaoApp = remember(ctx) { versaoInstalada(ctx) }
                                         Text(rotuloVersaoApp(versaoApp))

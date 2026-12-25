@@ -178,10 +178,10 @@ private fun canonico(v: Any?): String = when (v) {
     else -> v.toString()
 }
 
-/** Só aprovados (D7). A soma detecta arquivo truncado ou editado; não é assinatura. */
-fun acervoParaJson(fichas: List<Ficha>): String {
+/** Só aprovados (D7) por padrão. Com [incluirRascunhos], inclui rascunhos para o backup portável. A soma detecta arquivo truncado ou editado; não é assinatura. */
+fun acervoParaJson(fichas: List<Ficha>, incluirRascunhos: Boolean = false): String {
     val itens = JSONArray()
-    fichas.filter { it.aprovada }.forEach { f ->
+    fichas.filter { incluirRascunhos || it.aprovada }.forEach { f ->
         itens.put(
             JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
                 .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo)
@@ -189,6 +189,9 @@ fun acervoParaJson(fichas: List<Ficha>): String {
     }
     return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256Hex(canonico(itens))).put("itens", itens).toString()
 }
+
+/** Inclui aprovados e rascunhos não temporários para o pacote portável v2. */
+fun acervoCompletoParaJson(fichas: List<Ficha>): String = acervoParaJson(fichas, incluirRascunhos = true)
 
 data class Conflito(val local: Ficha, val importada: Ficha)
 
