@@ -78,9 +78,9 @@ class ColecaoNoCartaoTest {
                 }
             }
         }
-        tela.onNodeWithContentDescription("Mais opções").performScrollTo().performClick()
+        tela.onNodeWithContentDescription("Mais opções de ${ficha.cliente}").performScrollTo().performClick()
         tela.onNodeWithText("Incluir em Visitas").performClick()
-        tela.onNodeWithContentDescription("Mais opções").performScrollTo().performClick()
+        tela.onNodeWithContentDescription("Mais opções de ${ficha.cliente}").performScrollTo().performClick()
         tela.onNodeWithText("Remover de Visitas").performClick()
         assertEquals(listOf(Triple("c1", "g", false), Triple("c1", "g", true)), pedidos)
     }

@@ -108,9 +108,8 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
                 db.runInTransaction {
                     dao.gravar(it)
                     if (it.aprovada) {
-                        runCatching {
-                            Historico(revisoes, it.grupo).aprovar(registrarRevisao(revisoes, it.grupo, it.id, it.dados).id)
-                        }
+                        // Sem runCatching: falha no histórico desfaz também a ficha.
+                        Historico(revisoes, it.grupo).aprovar(registrarRevisao(revisoes, it.grupo, it.id, it.dados).id)
                     }
                 }
             },

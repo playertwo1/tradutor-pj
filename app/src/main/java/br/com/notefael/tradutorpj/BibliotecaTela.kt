@@ -4,6 +4,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -543,8 +547,6 @@ fun BibliotecaConteudo(
             Text("Ver coleções", fontWeight = FontWeight.SemiBold)
         }
     }
-
-    Spacer(Modifier.height(88.dp))
 }
 
 @Composable
@@ -598,14 +600,14 @@ private fun CartaoBiblioteca(
                     atual.cliente,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     "${atual.produto} · v${atual.versao}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cores.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 val selo = when (item.situacao) {
@@ -618,7 +620,7 @@ private fun CartaoBiblioteca(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (item.situacao == SituacaoRevisao.APROVADO) cores.primary else corRascunho,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -635,7 +637,7 @@ private fun CartaoBiblioteca(
                     IconButton(onClick = { menuAberto = true }) {
                         Icon(
                             imageVector = IconeMais,
-                            contentDescription = "Mais opções",
+                            contentDescription = "Mais opções de ${atual.cliente}",
                             tint = cores.onSurfaceVariant
                         )
                     }
@@ -699,7 +701,8 @@ fun FolhaFiltrosBiblioteca(
     colecoes: EstadoColecoes,
     aoAplicar: (FiltrosBiblioteca) -> Unit,
     aoLimpar: () -> Unit,
-    aoFechar: () -> Unit
+    aoFechar: () -> Unit,
+    colecoesIlegiveis: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var rascunho by remember(filtrosAtuais) { mutableStateOf(filtrosAtuais) }
@@ -765,24 +768,38 @@ fun FolhaFiltrosBiblioteca(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = rascunho.somenteFavoritos,
+                            role = Role.Switch,
+                            onValueChange = { rascunho = rascunho.copy(somenteFavoritos = it) }
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         "Somente favoritos",
+                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Switch(
                         checked = rascunho.somenteFavoritos,
-                        onCheckedChange = { rascunho = rascunho.copy(somenteFavoritos = it) }
+                        onCheckedChange = null
                     )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Coleção", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    if (colecoes.colecoes.isEmpty()) {
+                    if (colecoesIlegiveis) {
+                        Text(
+                            AVISO_COLECOES_ILEGIVEIS,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (colecoes.colecoes.isEmpty()) {
                         Text(
                             "Nenhuma coleção criada ainda.",
                             style = MaterialTheme.typography.bodySmall,
@@ -883,7 +900,7 @@ private enum class AbaColecoes(val rotulo: String) {
     RECENTES("Recentes")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ColecoesConteudo(
     lista: List<Ficha>,
@@ -1086,7 +1103,7 @@ fun ColecoesConteudo(
                                         col.nome,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
@@ -1136,17 +1153,17 @@ fun ColecoesConteudo(
                                     )
                                 } else {
                                     itensDaColecao.forEach { item ->
-                                        Row(
+                                        // Sem weight: as ações descem de linha em vez de espremer o nome.
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Column(Modifier.weight(1f)) {
+                                            Column(Modifier.align(Alignment.CenterVertically)) {
                                                 Text(
                                                     item.ficha.cliente,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
@@ -1155,17 +1172,19 @@ fun ColecoesConteudo(
                                                     color = cores.onSurfaceVariant
                                                 )
                                             }
-                                            TextButton(
-                                                onClick = { aoSeguirContinuidade(item.ficha, item.acao) },
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            ) {
-                                                Text(item.acao.rotulo)
-                                            }
-                                            TextButton(
-                                                onClick = { aoRemoverDaColecao(col.id, item.ficha.grupo) },
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            ) {
-                                                Text("Remover")
+                                            FlowRow(Modifier.align(Alignment.CenterVertically)) {
+                                                TextButton(
+                                                    onClick = { aoSeguirContinuidade(item.ficha, item.acao) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                ) {
+                                                    Text(item.acao.rotulo)
+                                                }
+                                                TextButton(
+                                                    onClick = { aoRemoverDaColecao(col.id, item.ficha.grupo) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                ) {
+                                                    Text("Remover")
+                                                }
                                             }
                                         }
                                     }
@@ -1214,7 +1233,7 @@ fun ColecoesConteudo(
                                     item.ficha.cliente,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
@@ -1263,19 +1282,18 @@ fun ColecoesConteudo(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = cores.surface)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.align(Alignment.CenterVertically)) {
                                 Text(
                                     r.ficha.cliente,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
@@ -1286,7 +1304,9 @@ fun ColecoesConteudo(
                             }
                             TextButton(
                                 onClick = { aoSeguirContinuidade(r.ficha, r.acao) },
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .align(Alignment.CenterVertically)
                             ) {
                                 Text(r.acao.rotulo)
                             }

@@ -513,6 +513,25 @@ class RegressaoTest {
         assertEquals(congelado.ficha.id, b.revisoes.aprovada(rascunho.grupo))
     }
 
+    @Test fun m564_falhaNoHistoricoDesfazAAprovacao() = noFundo {
+        val b = abrir()
+        val rascunho = ficha("sem-historico")
+        b.dao.gravar(rascunho)
+        val congelado = congelar(rascunho, rascunho.dadosDoLeitor(), 90L)
+        // A ficha e a revisão entram; só a marca de aprovada falha, dentro da mesma transação.
+        b.db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER falha_historico BEFORE INSERT ON Aprovacao BEGIN SELECT RAISE(ABORT, 'falha simulada'); END"
+        )
+
+        assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congelado) }
+
+        assertEquals(listOf(rascunho), b.dao.todas())
+        assertNull(b.revisoes.aprovada(rascunho.grupo))
+        assertTrue(b.revisoes.listar(rascunho.grupo).isEmpty())
+        assertFalse(b.arquivo(rascunho).exists())
+        assertFalse(File(contexto.filesDir, nomeTemp(rascunho.id)).exists())
+    }
+
     @Test fun m564_restauracaoSemEspacoNoMeioDesfazTudo() = noFundo {
         val pacote = exportarPortavel(AcervoLocal(acervoAntigo, colecoes, setOf("g-aurora"))).texto
         val b = abrir()

@@ -142,6 +142,20 @@ class ModelosReusoTest {
         }
     }
 
+    @Test fun valorQueSoExisteNaFormulaNaoVaiParaACopia() {
+        val dados = JSONObject(envelope().dados)
+        val visual = dados.getJSONObject("visual")
+        visual.put("html", visual.getString("html") + "<p>Saldo após 2.350,75</p>")
+        visual.getJSONArray("resultados").getJSONObject(0).put("formula", "valor*1.18+parcela - 2350.75")
+        for (caminho in listOf(CaminhoReuso.REUTILIZAR_ESTRUTURA, CaminhoReuso.ADAPTAR_COPIA)) {
+            val copia = criado(legado().copy(dados = dados.toString()), caminho)
+            val formula = JSONObject(copia.dados).getJSONObject("visual").getJSONArray("resultados").getJSONObject(0).getString("formula")
+            assertEquals("valor*1.18+parcela - 0", formula)
+            for (valor in listOf("2350", "2.350")) assertFalse("$valor ficou em ${copia.dados}", copia.dados.contains(valor))
+            conferirSaidas(copia)
+        }
+    }
+
     @Test fun adaptarMantemTextoSemParticularidadeEReutilizarNao() {
         fun risco(c: CaminhoReuso) = JSONObject(criado(legado(), c).dados).getString("risco")
         assertEquals("Sem garantia de contemplação", risco(CaminhoReuso.ADAPTAR_COPIA))

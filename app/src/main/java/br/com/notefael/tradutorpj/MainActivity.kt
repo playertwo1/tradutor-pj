@@ -1200,7 +1200,6 @@ fun MainActivity.Aplicativo() {
                                         runCatching {
                                             withContext(Dispatchers.IO) {
                                                 Biblioteca.emOrdem { bib.aprovarCongelado(congelado) }
-                                                runCatching { Historico(bib.revisoes, congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes, congelado.ficha.grupo, congelado.ficha.id, congelado.ficha.dados).id) }
                                             }
                                         }.onSuccess {
                                             lista = atualizarListaComFicha(lista, congelado.ficha)
@@ -1224,21 +1223,21 @@ fun MainActivity.Aplicativo() {
                                         if (packageName.endsWith(".qa")) {
                                             Text("TESTE LOCAL · Dados fictícios", color = cores.primary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                                         }
-                                        Row(
+                                        FlowRow(
                                             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            TextButton(onClick = { voltar() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Voltar") }
+                                            TextButton(onClick = { voltar() }, modifier = Modifier.heightIn(min = 48.dp).align(Alignment.CenterVertically)) { Text("← Voltar") }
                                             Text(
                                                 f.produto,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Surface(
+                                                modifier = Modifier.align(Alignment.CenterVertically),
                                                 color = cores.surfaceContainerHighest,
                                                 shape = RoundedCornerShape(999.dp)
                                             ) {
@@ -1247,7 +1246,7 @@ fun MainActivity.Aplicativo() {
                                                     color = if (f.aprovada)cores.primary else corRascunho,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                                 )
@@ -1612,7 +1611,7 @@ fun MainActivity.Aplicativo() {
                                 }
                                 // Deitado sobra pouca altura: os botões dividem uma linha para o explicador caber.
                                 if (apresentarDeitado) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         sairDaTela()
                                         etiquetaTeste()
                                     }
@@ -1763,7 +1762,8 @@ fun MainActivity.Aplicativo() {
                                                 colecoes = colecoes,
                                                 aoAplicar = { aplicarFiltros(it) },
                                                 aoLimpar = { aplicarFiltros(filtrosBiblioteca.limpar()) },
-                                                aoFechar = { folhaFiltrosAberta = false }
+                                                aoFechar = { folhaFiltrosAberta = false },
+                                                colecoesIlegiveis = colecoesIlegiveis
                                             )
                                         }
                                         val fichasParaModelos = remember(lista) { combinarComModelosIniciais(lista) }
@@ -1793,6 +1793,8 @@ fun MainActivity.Aplicativo() {
                                             aoCriarRascunho = { novo -> lista = atualizarListaComFicha(lista, novo) },
                                             aoAbrirRascunho = { novo -> abrirFicha(novo, "Revisar", TELA_BIBLIOTECA) }
                                         )
+                                        // Folga para o fim da lista não ficar sob o botão "+ Novo explicador".
+                                        Spacer(Modifier.height(88.dp))
                                     }
                                     TELA_COLECOES -> {
                                         ColecoesConteudo(
@@ -2383,12 +2385,13 @@ fun MainActivity.Aplicativo() {
                                         val visivel = if (temExploracao && (apresentar || modoExportacao == ModoExportacao.EXPLORACAO))sessaoControles else f.dadosDoLeitor()
                                         val textoCenario = cenarioAtual(visivel, f.dadosDoLeitor(), f.controlesDoPacote())
                                         val emExploracao = textoCenario == "Cenário: exploração" || (temExploracao && textoCenario.contains(" × "))
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        // FlowRow: numa Row, com fonte grande os botões ficavam numa fresta, altíssimos, e a WebView ficava sem altura.
+                                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 if (emExploracao)Box(Modifier.size(8.dp).background(corRascunho, RoundedCornerShape(50)))
                                                 Text(textoCenario, color = if (emExploracao)corRascunho else cores.onSurfaceVariant, fontWeight = if (emExploracao)FontWeight.SemiBold else FontWeight.Normal)
                                             }
-                                            Row {
+                                            FlowRow {
                                                 TextButton(restaurarAprovados, Modifier.heightIn(min = 48.dp)) { Text("Restaurar valores") }
                                                 if (apresentarDeitado && comCapitulos)TextButton({ capitulosAbertos = true }, Modifier.heightIn(min = 48.dp)) { Text("Capítulos") }
                                                 if (apresentarDeitado && chrome.compartilhar)TextButton({ transitar("Compartilhar com o cliente") }, Modifier.heightIn(min = 48.dp)) { Text("Compartilhar") }
@@ -2434,7 +2437,6 @@ fun MainActivity.Aplicativo() {
                                                         runCatching {
                                                             withContext(Dispatchers.IO) {
                                                                 Biblioteca.emOrdem { bib.aprovarCongelado(congelado) }
-                                                                runCatching { Historico(bib.revisoes, congelado.ficha.grupo).aprovar(registrarRevisao(bib.revisoes, congelado.ficha.grupo, congelado.ficha.id, congelado.ficha.dados).id) }
                                                             }
                                                         }.onSuccess {
                                                             lista = atualizarListaComFicha(lista, congelado.ficha)

@@ -174,7 +174,7 @@ class BibliotecaTelaTest {
             casos.forEach { vezes(it.second.cliente, if (it.second == f) 1 else 0) }
             seguidas.clear()
             tocar(f.cliente)
-            tela.onNodeWithContentDescription("Mais opções").performScrollTo().performClick()
+            tela.onNodeWithContentDescription("Mais opções de ${f.cliente}").performScrollTo().performClick()
             vezes("Apresentar", 0)
             vezes("Compartilhar", 0)
             tela.onNodeWithText(acao.rotulo).performClick()

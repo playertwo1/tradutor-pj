@@ -205,7 +205,7 @@ private val dataNoTexto = Regex("""\b(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b""
 private val anoSolto = Regex("""19\d{2}|20\d{2}|2100""")
 private val cifraAntes = Regex("""R\$\s*$""")
 private val semNumeroParticular = setOf(
-    "pedido", "css", "js", "html", "recursos", "limites", "indices", "fonte", "fontes", "data", "formula"
+    "pedido", "css", "js", "html", "recursos", "limites", "indices", "fonte", "fontes", "data"
 )
 
 private fun numeros(valor: Any?): Sequence<Double> = when (valor) {
@@ -222,7 +222,10 @@ private fun numeros(valor: Any?): Sequence<Double> = when (valor) {
             }
         }
     }
-    is JSONObject -> valor.keys().asSequence().filter { it !in semNumeroParticular }.flatMap { numeros(valor.get(it)) }
+    is JSONObject -> valor.keys().asSequence().filter { it !in semNumeroParticular }.flatMap { k ->
+        // Na fórmula, número pequeno é constante da conta (1.18); a partir de 100 pode ser do atendimento.
+        if (k == "formula") numeros(valor.get(k)).filter { Math.abs(it) >= 100 } else numeros(valor.get(k))
+    }
     is JSONArray -> (0 until valor.length()).asSequence().flatMap { numeros(valor.get(it)) }
     else -> emptySequence()
 }
