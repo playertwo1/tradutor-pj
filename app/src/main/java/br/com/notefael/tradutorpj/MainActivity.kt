@@ -347,12 +347,11 @@ fun MainActivity.Aplicativo() {
                     Biblioteca.emOrdem {
                         val novaId = UUID.randomUUID().toString()
                         val restaurada = Historico(bib.revisoes, fichaAtual.grupo) { novaId }.restaurarComoRascunho(revisaoAlvoId)
-                        val todas = bib.dao.todas()
-                        val origemFicha = todas.firstOrNull { it.id == revisaoAlvoId }
+                        val origemFicha = bib.dao.porId(revisaoAlvoId)
                         val dadosRestaurados = origemFicha?.dados ?: aplicarConteudoNaFicha(fichaAtual, restaurada.conteudo)
                         val maxVersao = maxOf(
                             fichaAtual.versao,
-                            todas.filter { it.grupo == fichaAtual.grupo }.maxOfOrNull { it.versao } ?: 0
+                            bib.dao.maiorVersaoDoGrupo(fichaAtual.grupo) ?: 0
                         )
                         val copia = Ficha(
                             id = novaId,

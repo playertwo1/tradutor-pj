@@ -33,12 +33,16 @@ class ConsultasBibliotecaTest {
 
     private class CatalogoContado(private val real: Catalogo) : Catalogo {
         val chamadasTodas = AtomicInteger(0)
+        val chamadasPorId = AtomicInteger(0)
+        val chamadasMaiorVersaoDoGrupo = AtomicInteger(0)
         val chamadasIdsDoGrupo = AtomicInteger(0)
         val chamadasGravar = AtomicInteger(0)
         val chamadasExcluir = AtomicInteger(0)
 
         fun zerar() {
             chamadasTodas.set(0)
+            chamadasPorId.set(0)
+            chamadasMaiorVersaoDoGrupo.set(0)
             chamadasIdsDoGrupo.set(0)
             chamadasGravar.set(0)
             chamadasExcluir.set(0)
@@ -47,6 +51,16 @@ class ConsultasBibliotecaTest {
         override fun todas(): List<Ficha> {
             chamadasTodas.incrementAndGet()
             return real.todas()
+        }
+
+        override fun porId(id: String): Ficha? {
+            chamadasPorId.incrementAndGet()
+            return real.porId(id)
+        }
+
+        override fun maiorVersaoDoGrupo(grupo: String): Int? {
+            chamadasMaiorVersaoDoGrupo.incrementAndGet()
+            return real.maiorVersaoDoGrupo(grupo)
         }
 
         override fun idsDoGrupo(grupo: String): List<String> {
@@ -78,8 +92,10 @@ class ConsultasBibliotecaTest {
             sqls.clear()
         }
 
-        fun leiturasCompletasSql(): Int = sqls.count {
-            it.trim().startsWith("SELECT * FROM Ficha", ignoreCase = true)
+        fun leiturasCompletasSql(): Int = sqls.count { sql ->
+            val normalizado = sql.trim()
+            normalizado.startsWith("SELECT * FROM Ficha", ignoreCase = true) &&
+                !normalizado.contains(" WHERE ", ignoreCase = true)
         }
     }
 
@@ -269,6 +285,147 @@ class ConsultasBibliotecaTest {
     }
 
     @Test
+    fun aprovarCongeladoUsaBuscaPorIdSemLeituraCompletaInclusiveNoRollback() = noFundo {
+        val amb = criarAmbiente()
+        val b = amb.bib
+
+        val outra = ficha("outra-1", grupo = "g-outra", data = 1_000L, aprovada = true)
+        val rascunho = ficha("aprov-1", grupo = "g-aprov", data = 2_000L, aprovada = false)
+        b.dao.gravar(outra)
+        b.dao.gravar(rascunho)
+
+        // 1. Aprovação bem-sucedida sem leitura completa
+        val congelado = congelar(rascunho, rascunho.dadosDoLeitor(), agora = 3_000L)
+        amb.limparMetricas()
+        b.aprovarCongelado(congelado)
+
+        assertEquals(0, amb.dao.chamadasTodas.get())
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(1, amb.dao.chamadasPorId.get())
+        assertTrue(amb.sqls.any { it.contains("SELECT * FROM Ficha WHERE id = ?", ignoreCase = true) })
+        assertEquals(congelado.ficha, b.dao.porId(rascunho.id))
+
+        // 2. Rollback com registro anterior existente no banco
+        val antesRollback = b.dao.porId(rascunho.id)!!
+        val congeladoFalho = congelar(
+            antesRollback,
+            JSONObject(antesRollback.dadosDoLeitor()).put("valor", 4_500).toString(),
+            agora = 4_000L
+        )
+        val destinoExistente = b.arquivo(rascunho).apply {
+            delete()
+            mkdirs()
+        }
+        File(destinoExistente, "bloqueio").writeText("x")
+        try {
+            amb.limparMetricas()
+            val erro = assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congeladoFalho) }
+            assertEquals("Falha ao salvar (arquivo-final)", erro.message)
+            assertEquals(0, amb.dao.chamadasTodas.get())
+            assertEquals(0, amb.leiturasCompletasSql())
+            assertEquals(1, amb.dao.chamadasPorId.get())
+            assertEquals(antesRollback, b.dao.porId(rascunho.id))
+        } finally {
+            destinoExistente.deleteRecursively()
+        }
+
+        // 3. Rollback quando porId não encontra registro anterior (ficha nova)
+        val nova = ficha("aprov-nova", grupo = "g-nova", data = 5_000L, aprovada = false)
+        val congeladoNovo = congelar(nova, nova.dadosDoLeitor(), agora = 6_000L)
+        val destinoNovo = b.arquivo(nova).apply { mkdirs() }
+        File(destinoNovo, "bloqueio").writeText("x")
+        try {
+            amb.limparMetricas()
+            val erro = assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congeladoNovo) }
+            assertEquals("Falha ao salvar (arquivo-final)", erro.message)
+            assertEquals(0, amb.dao.chamadasTodas.get())
+            assertEquals(0, amb.leiturasCompletasSql())
+            assertEquals(1, amb.dao.chamadasPorId.get())
+            assertEquals(congeladoNovo.ficha.copy(aprovada = false), b.dao.porId(nova.id))
+        } finally {
+            destinoNovo.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun relerDoAcervoUsaBuscaPorIdSemLeituraCompleta() = noFundo {
+        val amb = criarAmbiente()
+        val b = amb.bib
+
+        val f1 = ficha("reler-1", grupo = "g-1", data = 1_000L, aprovada = true)
+        val f2 = ficha("reler-2", grupo = "g-2", data = 2_000L, aprovada = false)
+        b.dao.gravar(f1)
+        b.dao.gravar(f2)
+
+        amb.limparMetricas()
+        val encontrada = runBlocking { relerDoAcervo(f1.id) { b } }
+        assertEquals(f1, encontrada)
+        assertEquals(0, amb.dao.chamadasTodas.get())
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(1, amb.dao.chamadasPorId.get())
+        assertTrue(amb.sqls.any { it.contains("SELECT * FROM Ficha WHERE id = ?", ignoreCase = true) })
+
+        amb.limparMetricas()
+        val ausente = runBlocking { relerDoAcervo("id-inexistente") { b } }
+        assertNull(ausente)
+        assertEquals(0, amb.dao.chamadasTodas.get())
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(1, amb.dao.chamadasPorId.get())
+
+        // Caminho público com Biblioteca.doProcesso(ctx)
+        val processo = Biblioteca.doProcesso(contexto)
+        processo.dao.gravar(f1)
+        assertEquals(f1, runBlocking { relerDoAcervo(contexto, f1.id) })
+        assertNull(runBlocking { relerDoAcervo(contexto, "id-inexistente-processo") })
+    }
+
+    @Test
+    fun consultasDeRestauracaoDeRevisaoUsamPorIdEMaiorVersaoSemLeituraCompleta() = noFundo {
+        val amb = criarAmbiente()
+        val b = amb.bib
+
+        val v1 = ficha("rev-1", grupo = "g-rev", versao = 1, data = 1_000L, aprovada = true, dados = dadosFicha(valor = 1_200))
+        val v3 = ficha("rev-3", grupo = "g-rev", versao = 3, data = 2_000L, aprovada = false, dados = dadosFicha(valor = 3_400))
+        val outroGrupo = ficha("outro-9", grupo = "g-outro", versao = 9, data = 3_000L, aprovada = true)
+        listOf(v1, v3, outroGrupo).forEach { b.dao.gravar(it) }
+
+        val referenciaTodas = b.dao.todas()
+        val esperadoOrigem = referenciaTodas.firstOrNull { it.id == v1.id }
+        val esperadoMaxVersao = maxOf(
+            v3.versao,
+            referenciaTodas.filter { it.grupo == v3.grupo }.maxOfOrNull { it.versao } ?: 0
+        )
+
+        amb.limparMetricas()
+        val origem = b.dao.porId(v1.id)
+        val maxVersao = maxOf(v3.versao, b.dao.maiorVersaoDoGrupo(v3.grupo) ?: 0)
+
+        assertEquals(esperadoOrigem, origem)
+        assertEquals(esperadoMaxVersao, maxVersao)
+        assertEquals(0, amb.dao.chamadasTodas.get())
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(1, amb.dao.chamadasPorId.get())
+        assertEquals(1, amb.dao.chamadasMaiorVersaoDoGrupo.get())
+        assertTrue(amb.sqls.any { it.contains("SELECT * FROM Ficha WHERE id = ?", ignoreCase = true) })
+        assertTrue(amb.sqls.any { it.contains("SELECT MAX(versao) FROM Ficha WHERE grupo = ?", ignoreCase = true) })
+
+        // Caso de borda: id ausente e grupo sem registros na tabela
+        val fichaForaDoBanco = ficha("rev-memoria", grupo = "g-sem-linhas", versao = 4, data = 4_000L)
+        amb.limparMetricas()
+        val origemAusente = b.dao.porId("rev-inexistente")
+        val maiorGrupoAusente = b.dao.maiorVersaoDoGrupo(fichaForaDoBanco.grupo)
+        val maxVersaoFallback = maxOf(fichaForaDoBanco.versao, maiorGrupoAusente ?: 0)
+
+        assertNull(origemAusente)
+        assertNull(maiorGrupoAusente)
+        assertEquals(4, maxVersaoFallback)
+        assertEquals(0, amb.dao.chamadasTodas.get())
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(1, amb.dao.chamadasPorId.get())
+        assertEquals(1, amb.dao.chamadasMaiorVersaoDoGrupo.get())
+    }
+
+    @Test
     fun benchmarkBibliotecaPopuladaConfirmaMenorLatenciaEMenosBytesLidos() = noFundo {
         val amb = criarAmbiente()
         val b = amb.bib
@@ -367,6 +524,43 @@ class ConsultasBibliotecaTest {
         assertTrue(bytesExclusaoDepois < bytesExclusaoAntes / 1000)
         assertTrue(nsExclusaoDepois < nsExclusaoAntes)
 
+        // 4. Buscas pontuais (porId e maiorVersaoDoGrupo): antes (todas + filtro) vs depois (porId + maiorVersaoDoGrupo)
+        val fichaAlvo = estadoDepois.first { it.grupo == grupoAlvo }
+        amb.limparMetricas()
+        val tPontoAntes = System.nanoTime()
+        val porIdAntes = b.dao.todas().find { it.id == fichaAlvo.id }
+        val todasRestaurar = b.dao.todas()
+        val origemAntes = todasRestaurar.firstOrNull { it.id == fichaAlvo.id }
+        val maxVersaoAntes = todasRestaurar.filter { it.grupo == grupoAlvo }.maxOfOrNull { it.versao } ?: 0
+        val nsPontoAntes = System.nanoTime() - tPontoAntes
+        val leiturasPontoAntes = amb.dao.chamadasTodas.get()
+        val bytesPontoAntes = leiturasPontoAntes * bytesTabela
+
+        amb.limparMetricas()
+        val tPontoDepois = System.nanoTime()
+        val porIdDepois = b.dao.porId(fichaAlvo.id)
+        val origemDepois = b.dao.porId(fichaAlvo.id)
+        val maxVersaoDepois = b.dao.maiorVersaoDoGrupo(grupoAlvo) ?: 0
+        val nsPontoDepois = System.nanoTime() - tPontoDepois
+        val leiturasPontoDepois = amb.dao.chamadasTodas.get()
+        val chamadasPorIdDepois = amb.dao.chamadasPorId.get()
+        val chamadasMaxVersaoDepois = amb.dao.chamadasMaiorVersaoDoGrupo.get()
+        val bytesPontoDepois =
+            (porIdDepois?.dados?.toByteArray()?.size?.toLong() ?: 0L) +
+                (origemDepois?.dados?.toByteArray()?.size?.toLong() ?: 0L) +
+                Int.SIZE_BYTES.toLong()
+
+        assertEquals(porIdAntes, porIdDepois)
+        assertEquals(origemAntes, origemDepois)
+        assertEquals(maxVersaoAntes, maxVersaoDepois)
+        assertEquals(2, leiturasPontoAntes)
+        assertEquals(0, leiturasPontoDepois)
+        assertEquals(0, amb.leiturasCompletasSql())
+        assertEquals(2, chamadasPorIdDepois)
+        assertEquals(1, chamadasMaxVersaoDepois)
+        assertTrue(bytesPontoDepois < bytesPontoAntes / 20)
+        assertTrue(nsPontoDepois < nsPontoAntes)
+
         b.excluir(grupoAlvo)
         assertEquals(b.dao.todas(), estadoSemGrupo)
 
@@ -374,7 +568,8 @@ class ConsultasBibliotecaTest {
             "BENCHMARK(60 fichas, ${bytesTabela / 1024} KiB): " +
                 "startup=${nsInicioAntes / 1_000_000}ms(${bytesInicioAntes / 1024}KiB)->${nsInicioDepois / 1_000_000}ms(${bytesInicioDepois / 1024}KiB), " +
                 "draft10x=${nsRascunhoAntes / 1_000_000}ms(${bytesRascunhoAntes / 1024}KiB)->${nsRascunhoDepois / 1_000_000}ms(${bytesRascunhoDepois}B), " +
-                "delete=${nsExclusaoAntes / 1_000_000}ms(${bytesExclusaoAntes / 1024}KiB)->${nsExclusaoDepois / 1_000_000}ms(${bytesExclusaoDepois}B)"
+                "delete=${nsExclusaoAntes / 1_000_000}ms(${bytesExclusaoAntes / 1024}KiB)->${nsExclusaoDepois / 1_000_000}ms(${bytesExclusaoDepois}B), " +
+                "pointLookup=${nsPontoAntes / 1_000_000}ms(${bytesPontoAntes / 1024}KiB,todas=$leiturasPontoAntes)->${nsPontoDepois / 1_000_000}ms(${bytesPontoDepois / 1024}KiB,todas=$leiturasPontoDepois,porId=$chamadasPorIdDepois,maxVersao=$chamadasMaxVersaoDepois)"
         )
     }
 }
