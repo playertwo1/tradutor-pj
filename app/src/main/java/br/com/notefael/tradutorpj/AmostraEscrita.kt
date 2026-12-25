@@ -19,9 +19,25 @@ data class MeuJeito(val amostra: String = "", val ligado: Boolean = false) {
     val paraEnvio get() = if (ligado && amostra.isNotBlank()) amostra else ""
 }
 
+fun meuJeitoParaJson(jeito: MeuJeito): String = JSONObject()
+    .put("amostra", jeito.amostra)
+    .put("ligado", jeito.ligado)
+    .toString()
+
+/** Nulo quando o JSON está corrompido ou com campos inválidos. Texto nulo/vazio equivale ao estado inicial. */
+fun lerMeuJeitoOuNulo(json: String?): MeuJeito? {
+    if (json.isNullOrBlank()) return MeuJeito()
+    return runCatching {
+        val o = JSONObject(json)
+        val amostra = o.get("amostra") as? String ?: return null
+        val ligado = o.get("ligado") as? Boolean ?: return null
+        require(amostra.length <= MAXIMO_AMOSTRA) { "Amostra acima do limite" }
+        MeuJeito(amostra, ligado)
+    }.getOrNull()
+}
+
 fun lerMeuJeito(pasta: File): MeuJeito = runCatching {
-    val o = JSONObject(File(pasta, ARQUIVO_MEU_JEITO).readText())
-    MeuJeito(o.getString("amostra"), o.getBoolean("ligado"))
+    lerMeuJeitoOuNulo(File(pasta, ARQUIVO_MEU_JEITO).readText()) ?: MeuJeito()
 }.getOrDefault(MeuJeito())
 
 /** Sem amostra, o arquivo é apagado. */
@@ -32,7 +48,8 @@ fun gravarMeuJeito(pasta: File, jeito: MeuJeito): Result<Unit> = runCatching {
             throw IOException("Não foi possível apagar a amostra.")
         }
     } else {
-        arquivo.writeText(JSONObject().put("amostra", jeito.amostra).put("ligado", jeito.ligado).toString())
+        arquivo.parentFile?.mkdirs()
+        arquivo.writeText(meuJeitoParaJson(jeito))
     }
 }
 

@@ -147,9 +147,37 @@ class PortabilidadeNaTelaTest {
     @Test fun ocupadaBloqueiaOsBotoesEAvisaOQueFicaDeFora() {
         fase = FasePortabilidade.RESTAURANDO
         abrir()
-        tela.onNodeWithText("Exportar biblioteca").assertIsNotEnabled()
-        tela.onNodeWithText("Importar biblioteca").assertIsNotEnabled()
-        tela.onNodeWithText("Ficam de fora: rascunhos, anexos, materiais, memórias, regras pessoais", substring = true).assertExists()
+        tela.onNodeWithText("Exportar backup completo").assertIsNotEnabled()
+        tela.onNodeWithText("Importar backup").assertIsNotEnabled()
+        tela.onNodeWithText("Ficam de fora apenas login, anexos binários e conversas temporárias.", substring = true).assertExists()
+    }
+
+    @Test fun cartaoDeBackupMostraContagensAoVivoDosCincoConjuntos() {
+        noFundo {
+            bib.salvar(ficha("ap1", "Aprovado"))
+            bib.dao.gravar(ficha("ra1", "Rascunho").copy(aprovada = false))
+            bib.dao.definir(EstadoRegras().memorizar("Use frases curtas.", Destino.global, id = "r1").paraPreferencia())
+        }
+        val base = (BaseConhecimento().cadastrar(SessaoConhecimento("at1"), MaterialNovo("Guia", "PJ", "Manual", "Texto guia"), id = "m1") as ResultadoCadastro.Aceito).base
+        File(app.filesDir, "materiais").mkdirs()
+        File(app.filesDir, "materiais/base.json").writeText(base.paraJson())
+        gravarMeuJeito(app.noBackupFilesDir, MeuJeito("Escrevo direto ao ponto.", ligado = true))
+
+        abrir()
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("1 rascunho").fetchSemanticsNodes().isNotEmpty()
+        }
+        tela.onNodeWithText("Backup completo do espaço de trabalho").assertExists()
+        tela.onNodeWithText("Explicadores aprovados, coleções e favoritos").assertExists()
+        tela.onNodeWithText("1 item").assertExists()
+        tela.onNodeWithText("Rascunhos em andamento").assertExists()
+        tela.onNodeWithText("1 rascunho").assertExists()
+        tela.onNodeWithText("Base de conhecimento e memórias").assertExists()
+        tela.onNodeWithText("1 material").assertExists()
+        tela.onNodeWithText("Regras pessoais").assertExists()
+        tela.onNodeWithText("1 regra").assertExists()
+        tela.onNodeWithText("Meu jeito de escrever").assertExists()
+        tela.onNodeWithText("Ativo").assertExists()
     }
 
     private fun esperarMedicao() = tela.waitUntil(10_000) {
