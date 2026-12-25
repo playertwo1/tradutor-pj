@@ -571,7 +571,7 @@ class RegressaoTest {
         )
         for (texto in ruins) assertTrue(runCatching { b.importar(texto) }.isFailure)
         val portaveisRuins = listOf(
-            JSONObject(portavel).put("esquema", 2).toString(),
+            JSONObject(portavel).put("esquema", 3).toString(),
             portavel.dropLast(40),
             portavel.replace("Oficina", "Fabrica")
         )
