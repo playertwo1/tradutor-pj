@@ -23,7 +23,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -242,6 +244,62 @@ class LinkPublicoTest {
         consulta.cancelar()
         assertFalse(consulta.carregando)
         assertNull(consulta.leitura)
+    }
+
+    @Test fun cancelarENovaConsultaAntesDaPrimeiraTerminarNaoLimpaEstadoAtivo() = runBlocking {
+        val primeiraIniciou = CountDownLatch(1)
+        val liberarPrimeira = CountDownLatch(1)
+        val primeiraRetornou = CountDownLatch(1)
+        val segundaIniciou = CountDownLatch(1)
+        val liberarSegunda = CountDownLatch(1)
+        val leitores = AtomicInteger()
+
+        val consulta = ConsultaDeLink({
+            val numero = leitores.incrementAndGet()
+            LeitorDePagina { url ->
+                if (numero == 1) {
+                    primeiraIniciou.countDown()
+                    liberarPrimeira.await(10, TimeUnit.SECONDS)
+                    primeiraRetornou.countDown()
+                    RespostaPagina(url.toString(), 200, "Prazo: 12 meses")
+                } else {
+                    segundaIniciou.countDown()
+                    liberarSegunda.await(10, TimeUnit.SECONDS)
+                    RespostaPagina(url.toString(), 200, "Prazo: 24 meses")
+                }
+            }
+        }, Dispatchers.IO)
+
+        consulta.ler(this, "https://exemplo.com.br/primeira", "", hoje)
+        withTimeout(5_000) { while (primeiraIniciou.count > 0) delay(5) }
+        assertTrue(consulta.carregando)
+
+        consulta.cancelar()
+        assertFalse(consulta.carregando)
+
+        consulta.ler(this, "https://exemplo.com.br/segunda", "", hoje)
+        withTimeout(5_000) { while (segundaIniciou.count > 0) delay(5) }
+        assertTrue(consulta.carregando)
+
+        // Libera a primeira requisição já cancelada e deixa seu bloco finally rodar na fila principal.
+        liberarPrimeira.countDown()
+        withTimeout(5_000) { while (primeiraRetornou.count > 0) delay(5) }
+        delay(50)
+
+        assertTrue(consulta.carregando)
+        assertNull(consulta.leitura)
+        // Toque duplicado continua bloqueado enquanto a segunda requisição está em andamento.
+        consulta.ler(this, "https://exemplo.com.br/terceira", "", hoje)
+        assertEquals(2, leitores.get())
+
+        liberarSegunda.countDown()
+        withTimeout(5_000) {
+            while (consulta.carregando) delay(10)
+        }
+
+        val lido = consulta.leitura?.resultado as ResultadoLink.Lido
+        assertEquals("https://exemplo.com.br/segunda", lido.url)
+        assertEquals("Prazo: 24 meses", lido.texto)
     }
 
     @Test fun palavrasCurtasNaoCasamComTudo() {

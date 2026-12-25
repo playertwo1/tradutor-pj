@@ -2,11 +2,18 @@ package br.com.notefael.tradutorpj
 
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +25,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -169,5 +178,107 @@ class CapitulosTelaTest {
         tela.waitForIdle()
         assertEquals(120, JSONObject(dados).getInt("prazo"))
         tela.onNodeWithText("Cenário: valores aprovados").assertExists()
+    }
+
+    @Test fun edicoesNaoSalvasEErrosSobrevivemARotacaoESemVazamentoEntreCenarios() {
+        restauracao.setContent { MaterialTheme { Column { CapitulosTela(f, dados, false, posicao, { dados = it }, {}) } } }
+        tela.onNodeWithText("Mudar valores").performClick()
+        tela.onNodeWithText("Crédito (R$)").performTextReplacement("175000")
+        tela.onNodeWithText("Prazo (meses)").performTextReplacement("900")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        tela.onNodeWithText("fora do limite", substring = true).assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.onNodeWithText("Mudar valores").assertExists()
+        tela.onNodeWithText("175000").assertExists()
+        tela.onNodeWithText("900").assertExists()
+        tela.onNodeWithText("fora do limite", substring = true).assertExists()
+
+        // Alterna para Mais -> prazo comparado e valida restauração e isolamento entre prazos.
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 108 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Crédito (R$)").performTextReplacement("900000000")
+        tela.onNodeWithText("Aplicar").performScrollTo().performClick()
+        tela.onNodeWithText("fora do limite", substring = true).assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.onNodeWithText("Mudar 108 meses").assertExists()
+        tela.onNodeWithText("900000000").assertExists()
+        tela.onNodeWithText("fora do limite", substring = true).assertExists()
+
+        // Volta para Mais e abre outro prazo: o valor digitado em 108 meses não pode vazar.
+        tela.onNodeWithText("Voltar").performClick()
+        tela.waitForIdle()
+        tela.onNodeWithText("Mudar só um prazo da comparação").assertExists()
+        tela.onNodeWithText("Mudar 132 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Mudar 132 meses").assertExists()
+        tela.onNodeWithText("900000000").assertDoesNotExist()
+        tela.onNodeWithText("fora do limite", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun voltarNavegaPassoAPassoNosSubpaineisELiberaVoltarNaPagina() {
+        var dispatcher: OnBackPressedDispatcher? = null
+        var fechouNoBackDaPagina = false
+        tela.setContent {
+            MaterialTheme {
+                dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                BackHandler { fechouNoBackDaPagina = true }
+                Column { CapitulosTela(f, dados, false, posicao, { dados = it }, { fechouNoBackDaPagina = true }) }
+            }
+        }
+
+        // Em Mais -> edição de prazo, Back volta primeiro para MaisOpcoes e depois para PAGINA.
+        abrirPainelMais()
+        tela.onNodeWithText("Mudar 108 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Mudar 108 meses").assertExists()
+
+        tela.runOnIdle { dispatcher!!.onBackPressed() }
+        tela.waitForIdle()
+        assertFalse(fechouNoBackDaPagina)
+        tela.onNodeWithText("Mudar só um prazo da comparação").assertExists()
+
+        tela.runOnIdle { dispatcher!!.onBackPressed() }
+        tela.waitForIdle()
+        assertFalse(fechouNoBackDaPagina)
+        tela.onNodeWithText("Mais").assertExists()
+        tela.onNodeWithText("Mudar só um prazo da comparação").assertDoesNotExist()
+
+        // Em VALORES, Back volta para PAGINA sem fechar o diálogo.
+        tela.onNodeWithText("Mudar valores").performClick()
+        tela.onNodeWithText("Voltar").assertExists()
+        tela.runOnIdle { dispatcher!!.onBackPressed() }
+        tela.waitForIdle()
+        assertFalse(fechouNoBackDaPagina)
+        tela.onNodeWithText("Mudar valores").assertExists()
+
+        // Em PAGINA, o BackHandler de CapitulosTela está desativado e o Back segue adiante.
+        tela.runOnIdle { dispatcher!!.onBackPressed() }
+        tela.waitForIdle()
+        assertTrue(fechouNoBackDaPagina)
+    }
+
+    @Test fun talkBackExpoeCabecalhosDeSecaoELiveRegionEmErro() {
+        abrir()
+        tela.onNodeWithText("Mudar valores").performClick()
+        tela.onNodeWithText("Mudar valores")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        abrirPainelMais()
+        tela.onNodeWithText("Outro formato")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        tela.onNodeWithText("Mudar só um prazo da comparação")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        tela.onNodeWithText("Mudar 108 meses").performScrollTo().performClick()
+        tela.onNodeWithText("Mudar 108 meses")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test fun erroDeMontagemUsaLiveRegionPolite() {
+        dados = "{}"
+        abrir()
+        tela.onNodeWithText("Não consegui montar os capítulos", substring = true)
+            .assertExists()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 }

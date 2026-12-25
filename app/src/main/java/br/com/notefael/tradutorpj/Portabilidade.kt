@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -91,13 +92,24 @@ fun listagemDoApp(contexto: Context) = ListagemArquivos {
 // ---- M54.2 · Exportar ----
 
 private const val FORMATO_PORTAVEL = "tradutor-pj-portavel"
-private const val ESQUEMA_PORTAVEL = 1
+private const val ESQUEMA_PORTAVEL_V1 = 1
+private const val ESQUEMA_PORTAVEL = 2
 private const val TIPO_FICHA = "ficha"
+private const val TIPO_RASCUNHO = "rascunho"
 private const val TIPO_COLECOES = "colecoes"
 private const val TIPO_FAVORITOS = "favoritos"
+private const val TIPO_CONHECIMENTO = "conhecimento"
+private const val TIPO_REGRAS = "regras"
+private const val TIPO_MEU_JEITO = "meu-jeito"
 
-/** Motivo interno da recusa de restauração (vira [AVISO_COLECOES_ILEGIVEIS_RESTAURACAO] na tela). */
+/** Motivos internos da recusa de restauração. */
 private const val MOTIVO_COLECOES_ILEGIVEIS = "colecoes-ilegiveis"
+private const val MOTIVO_CONHECIMENTO_ILEGIVEL = "conhecimento-ilegivel"
+private const val MOTIVO_REGRAS_ILEGIVEIS = "regras-ilegiveis"
+private const val MOTIVO_MEU_JEITO_ILEGIVEL = "meu-jeito-ilegivel"
+private const val AVISO_CONHECIMENTO_ILEGIVEL = "A base de conhecimento salva neste aparelho não pôde ser lida e não foi sobrescrita."
+private const val AVISO_REGRAS_ILEGIVEIS_BACKUP = "As regras pessoais salvas neste aparelho não puderam ser lidas e não foram sobrescritas."
+private const val AVISO_MEU_JEITO_ILEGIVEL = "Seu jeito de escrever salvo neste aparelho não pôde ser lido e não foi sobrescrito."
 private val idPortavel = Regex("[A-Za-z0-9-]{1,64}")
 private val soDigitos = Regex("""\d{11,}""")
 
@@ -106,17 +118,34 @@ data class AcervoLocal(
     val colecoes: EstadoColecoes = EstadoColecoes(),
     val favoritos: Set<String> = emptySet(),
     /** Coleções salvas no aparelho que não se leem. A restauração não grava por cima. */
-    val colecoesIlegiveis: Boolean = false
+    val colecoesIlegiveis: Boolean = false,
+    val conhecimento: BaseConhecimento = BaseConhecimento(),
+    val regras: EstadoRegras = EstadoRegras(),
+    val meuJeito: MeuJeito = MeuJeito(),
+    val conhecimentoIlegivel: Boolean = false,
+    val regrasIlegiveis: Boolean = false,
+    val meuJeitoIlegivel: Boolean = false
 )
 
-/** `recusadas` conta fichas aprovadas que ficaram de fora. */
+/** `recusadas` conta fichas (aprovadas ou rascunhos) fora de temporários que ficaram de fora na validação. */
 data class PacotePortavel(
     val texto: String,
     val fichas: Int,
     val colecoes: Int,
     val favoritos: Int,
-    val recusadas: Int
+    val recusadas: Int,
+    val rascunhos: Int = 0,
+    val materiais: Int = 0,
+    val memorias: Int = 0,
+    val regras: Int = 0,
+    val meuJeito: Boolean = false
 )
+
+internal fun contarMateriaisExportaveis(base: BaseConhecimento): Int = base.global.count { !it.temporario } + base.porAtendimento.values.sumOf { lista -> lista.count { !it.temporario } }
+
+internal fun contarMemoriasExportaveis(base: BaseConhecimento): Int = base.memoriasGerais.size + base.memoriasPorAtendimento.values.sumOf { it.size }
+
+internal fun contarRegrasExportaveis(regras: EstadoRegras): Int = regras.regras.count { it.destino.escopo != Escopo.CONVERSA }
 
 private fun resumoDoConjunto(esquema: Int, itens: List<JSONObject>) = sha256Hex(
     "$esquema\n" + itens.joinToString("\n") { "${it.getString("tipo")}\u0000${it.getString("id")}\u0000${it.getString("sha256")}" }
@@ -125,9 +154,9 @@ private fun resumoDoConjunto(esquema: Int, itens: List<JSONObject>) = sha256Hex(
 private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObject().put("tipo", tipo).put("id", id).put("sha256", sha256Hex(conteudo)).put("conteudo", conteudo)
 
 /**
- * Só fichas aprovadas (D7), fora de [gruposTemporarios],
- * legíveis pela importação; coleções e favoritos apenas com esses grupos. Credenciais, anexos, base de
- * conhecimento, rascunhos, arquivos temporários e HTML congelado não entram.
+ * Backup portável v2: explicadores aprovados, rascunhos em andamento (fora de [gruposTemporarios]),
+ * coleções, favoritos, base de conhecimento e memórias, regras pessoais e meu jeito de escrever.
+ * Credenciais, anexos binários, arquivos temporários e HTML congelado ficam sempre de fora.
  *
  * Marcadores (favoritos e coleções) só referenciam grupos que saem no pacote. Uma coleção que tinha grupos e
  * ficou sem nenhum deles também sai: sua existência só fazia sentido por causa do conteúdo retirado.
@@ -135,15 +164,32 @@ private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObjec
  */
 fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): PacotePortavel {
     require(!local.colecoesIlegiveis) { AVISO_COLECOES_ILEGIVEIS_EXPORTACAO }
-    val aprovadas = local.fichas.filter { it.aprovada }
-    val permitidas = aprovadas.filter { it.grupo !in gruposTemporarios }
+    require(!local.conhecimentoIlegivel) { AVISO_CONHECIMENTO_ILEGIVEL }
+    require(!local.regrasIlegiveis) { AVISO_REGRAS_ILEGIVEIS_BACKUP }
+    require(!local.meuJeitoIlegivel) { AVISO_MEU_JEITO_ILEGIVEL }
+
+    val permitidas = local.fichas.filter { it.grupo !in gruposTemporarios }
     // A própria leitura de importação decide: o que seria recusado lá não sai daqui.
-    val fichas = permitidas.filter { f ->
-        runCatching { analisarAcervo(acervoParaJson(listOf(f)), emptyList()).rejeitados.isEmpty() }.getOrDefault(false)
+    val validas = permitidas.filter { f ->
+        runCatching { analisarAcervo(acervoCompletoParaJson(listOf(f)), emptyList()).rejeitados.isEmpty() }.getOrDefault(false)
     }
-    require(fichas.isNotEmpty()) { "Não há explicador aprovado que possa ser exportado" }
-    require(fichas.size <= 500) { "Acervo grande demais para um pacote" }
-    val grupos = fichas.map { it.grupo }.toSet()
+    val aprovadas = validas.filter { it.aprovada }
+    val rascunhos = validas.filter { !it.aprovada }
+    val totalMateriais = contarMateriaisExportaveis(local.conhecimento)
+    val totalMemorias = contarMemoriasExportaveis(local.conhecimento)
+    val totalRegras = contarRegrasExportaveis(local.regras)
+    val temMeuJeito = local.meuJeito.amostra.isNotBlank()
+
+    val temConteudoExportavel = aprovadas.isNotEmpty() ||
+        rascunhos.isNotEmpty() ||
+        totalMateriais > 0 ||
+        totalMemorias > 0 ||
+        totalRegras > 0 ||
+        temMeuJeito
+    require(temConteudoExportavel) { "Não há dados no espaço de trabalho para exportar" }
+    require(validas.size <= 500) { "Acervo grande demais para um pacote" }
+
+    val grupos = validas.map { it.grupo }.toSet()
     val colecoes = EstadoColecoes(
         local.colecoes.colecoes
             .filter { it.id.matches(idPortavel) && !it.id.matches(soDigitos) }
@@ -152,11 +198,21 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
     )
     val favoritos = local.favoritos intersect grupos
 
-    val linhas = JSONObject(acervoParaJson(fichas)).getJSONArray("itens")
-    val itens = (0 until linhas.length()).map { linhas.getJSONObject(it) }
-        .map { itemDoPacote(TIPO_FICHA, it.getString("id"), it.toString()) } +
+    fun serializarFichas(lista: List<Ficha>, tipo: String): List<JSONObject> {
+        if (lista.isEmpty()) return emptyList()
+        val linhas = JSONObject(acervoCompletoParaJson(lista)).getJSONArray("itens")
+        return (0 until linhas.length()).map { linhas.getJSONObject(it) }
+            .map { itemDoPacote(tipo, it.getString("id"), it.toString()) }
+    }
+
+    val itens = serializarFichas(aprovadas, TIPO_FICHA) +
+        serializarFichas(rascunhos, TIPO_RASCUNHO) +
         itemDoPacote(TIPO_COLECOES, TIPO_COLECOES, gravarColecoes(colecoes)) +
-        itemDoPacote(TIPO_FAVORITOS, TIPO_FAVORITOS, gravarFavoritos(favoritos))
+        itemDoPacote(TIPO_FAVORITOS, TIPO_FAVORITOS, gravarFavoritos(favoritos)) +
+        itemDoPacote(TIPO_CONHECIMENTO, TIPO_CONHECIMENTO, local.conhecimento.paraJson()) +
+        itemDoPacote(TIPO_REGRAS, TIPO_REGRAS, local.regras.paraJson()) +
+        itemDoPacote(TIPO_MEU_JEITO, TIPO_MEU_JEITO, meuJeitoParaJson(local.meuJeito))
+
     val texto = JSONObject()
         .put("formato", FORMATO_PORTAVEL).put("esquema", ESQUEMA_PORTAVEL)
         .put("sha256", resumoDoConjunto(ESQUEMA_PORTAVEL, itens))
@@ -164,23 +220,48 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         .toString()
     require(texto.toByteArray(Charsets.UTF_8).size <= LIMITE_PACOTE_BYTES) { "Acervo grande demais para um pacote" }
     return PacotePortavel(
-        texto,
-        fichas.size,
-        colecoes.colecoes.size,
-        favoritos.size,
-        recusadas = permitidas.size - fichas.size
+        texto = texto,
+        fichas = aprovadas.size,
+        colecoes = colecoes.colecoes.size,
+        favoritos = favoritos.size,
+        recusadas = permitidas.size - validas.size,
+        rascunhos = rascunhos.size,
+        materiais = totalMateriais,
+        memorias = totalMemorias,
+        regras = totalRegras,
+        meuJeito = temMeuJeito
     )
 }
 
 // ---- M54.3 · Prévia e restauração ----
 
-private class ConteudoPortavel(val fichas: List<JSONObject>, val colecoes: EstadoColecoes, val favoritos: Set<String>)
+private class ConteudoPortavel(
+    val esquema: Int,
+    val fichas: List<JSONObject>,
+    val rascunhos: List<JSONObject>,
+    val colecoes: EstadoColecoes,
+    val favoritos: Set<String>,
+    val conhecimento: BaseConhecimento?,
+    val regras: EstadoRegras?,
+    val meuJeito: MeuJeito?
+) {
+    val todasFichas: List<JSONObject> get() = fichas + rascunhos
+}
 
 /** Arquivo antigo (lista da 0.1.0 ou acervo com soma): só fichas, sem coleções nem favoritos. [analisarAcervo] confere a soma. */
 private fun abrirAcervoAntigo(texto: String): ConteudoPortavel {
     analisarAcervo(texto, emptyList())
     val itens = if (texto.trimStart().startsWith("[")) JSONArray(texto) else JSONObject(texto).getJSONArray("itens")
-    return ConteudoPortavel((0 until itens.length()).map { itens.getJSONObject(it) }, EstadoColecoes(), emptySet())
+    return ConteudoPortavel(
+        esquema = 0,
+        fichas = (0 until itens.length()).map { itens.getJSONObject(it) },
+        rascunhos = emptyList(),
+        colecoes = EstadoColecoes(),
+        favoritos = emptySet(),
+        conhecimento = null,
+        regras = null,
+        meuJeito = null
+    )
 }
 
 /** Lança se o pacote for ilegível, de outro esquema, incompleto ou alterado. */
@@ -189,21 +270,209 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
     val raiz = runCatching { JSONObject(texto) }.getOrNull()
     requireNotNull(raiz) { "Arquivo incompleto ou ilegível" }
     if (raiz.optString("formato") != FORMATO_PORTAVEL) return abrirAcervoAntigo(texto)
-    require(raiz.optInt("esquema") == ESQUEMA_PORTAVEL) { "Formato ou versão de pacote desconhecido" }
+    val esquema = raiz.optInt("esquema")
+    require(esquema == ESQUEMA_PORTAVEL_V1 || esquema == ESQUEMA_PORTAVEL) { "Formato ou versão de pacote desconhecido" }
     val inventario = raiz.getJSONArray("inventario")
     val itens = (0 until inventario.length()).map { inventario.getJSONObject(it) }
     require(
         itens.all { sha256Hex(it.getString("conteudo")) == it.getString("sha256") } &&
-            resumoDoConjunto(ESQUEMA_PORTAVEL, itens) == raiz.getString("sha256")
+            resumoDoConjunto(esquema, itens) == raiz.getString("sha256")
     ) { "Arquivo corrompido ou alterado" }
     fun unico(tipo: String) = requireNotNull(itens.singleOrNull { it.getString("tipo") == tipo }) {
         "Arquivo incompleto ou ilegível"
     }.getString("conteudo")
+
+    val fichas = itens.filter { it.getString("tipo") == TIPO_FICHA }.map { JSONObject(it.getString("conteudo")) }
+    val colecoes = requireNotNull(lerColecoesOuNulo(unico(TIPO_COLECOES))) { "Arquivo incompleto ou ilegível" }
+    val favoritos = lerFavoritos(unico(TIPO_FAVORITOS))
+    if (esquema == ESQUEMA_PORTAVEL_V1) {
+        return ConteudoPortavel(
+            esquema = ESQUEMA_PORTAVEL_V1,
+            fichas = fichas,
+            rascunhos = emptyList(),
+            colecoes = colecoes,
+            favoritos = favoritos,
+            conhecimento = null,
+            regras = null,
+            meuJeito = null
+        )
+    }
+
+    val rascunhos = itens.filter { it.getString("tipo") == TIPO_RASCUNHO }.map { JSONObject(it.getString("conteudo")) }
+    val conhecimento = runCatching { BaseConhecimento.deJson(unico(TIPO_CONHECIMENTO)) }.getOrNull()
+        ?: throw IllegalArgumentException("Arquivo incompleto ou ilegível")
+    val regras = runCatching { EstadoRegras.deJson(unico(TIPO_REGRAS)) }.getOrNull()
+        ?: throw IllegalArgumentException("Arquivo incompleto ou ilegível")
+    val meuJeito = lerMeuJeitoOuNulo(unico(TIPO_MEU_JEITO))
+        ?: throw IllegalArgumentException("Arquivo incompleto ou ilegível")
+
     return ConteudoPortavel(
-        itens.filter { it.getString("tipo") == TIPO_FICHA }.map { JSONObject(it.getString("conteudo")) },
-        requireNotNull(lerColecoesOuNulo(unico(TIPO_COLECOES))) { "Arquivo incompleto ou ilegível" },
-        lerFavoritos(unico(TIPO_FAVORITOS))
+        esquema = ESQUEMA_PORTAVEL,
+        fichas = fichas,
+        rascunhos = rascunhos,
+        colecoes = colecoes,
+        favoritos = favoritos,
+        conhecimento = conhecimento,
+        regras = regras,
+        meuJeito = meuJeito
     )
+}
+
+private data class MesclaConhecimento(
+    val base: BaseConhecimento,
+    val novosMateriais: Int,
+    val novasMemorias: Int,
+    val conflitos: Int
+)
+
+private fun mesclarListaMateriais(
+    locais: List<Material>,
+    vindos: List<Material>,
+    substituirConflitos: Boolean
+): Triple<List<Material>, Int, Int> {
+    val resultado = locais.toMutableList()
+    var alterados = 0
+    var conflitos = 0
+    for (m in vindos) {
+        if (m.temporario) continue
+        val indice = resultado.indexOfFirst { it.id == m.id }
+        if (indice < 0) {
+            resultado += m
+            alterados++
+        } else if (resultado[indice] != m) {
+            conflitos++
+            if (substituirConflitos) {
+                resultado[indice] = m
+                alterados++
+            }
+        }
+    }
+    return Triple(resultado, alterados, conflitos)
+}
+
+private fun mesclarListaMemorias(
+    locais: List<MemoriaLocal>,
+    vindas: List<MemoriaLocal>,
+    substituirConflitos: Boolean
+): Triple<List<MemoriaLocal>, Int, Int> {
+    val resultado = locais.toMutableList()
+    var alteradas = 0
+    var conflitos = 0
+    for (m in vindas) {
+        val indice = resultado.indexOfFirst { it.id == m.id }
+        if (indice < 0) {
+            resultado += m
+            alteradas++
+        } else if (resultado[indice] != m) {
+            conflitos++
+            if (substituirConflitos) {
+                resultado[indice] = m
+                alteradas++
+            }
+        }
+    }
+    return Triple(resultado, alteradas, conflitos)
+}
+
+private fun mesclarConhecimento(
+    local: BaseConhecimento,
+    importada: BaseConhecimento,
+    substituirConflitos: Boolean
+): MesclaConhecimento {
+    val (global, matGlobal, confMatGlobal) = mesclarListaMateriais(local.global, importada.global, substituirConflitos)
+    var totalMat = matGlobal
+    var totalConf = confMatGlobal
+    val porAtendimento = local.porAtendimento.toMutableMap()
+    for ((atendimento, vindos) in importada.porAtendimento) {
+        val (mesclados, n, c) = mesclarListaMateriais(porAtendimento[atendimento].orEmpty(), vindos, substituirConflitos)
+        if (mesclados.isNotEmpty()) porAtendimento[atendimento] = mesclados
+        totalMat += n
+        totalConf += c
+    }
+
+    val (memoriasGerais, memGerais, confMemGerais) = mesclarListaMemorias(local.memoriasGerais, importada.memoriasGerais, substituirConflitos)
+    var totalMem = memGerais
+    totalConf += confMemGerais
+    val memoriasPorAtendimento = local.memoriasPorAtendimento.toMutableMap()
+    for ((atendimento, vindas) in importada.memoriasPorAtendimento) {
+        val (mescladas, n, c) = mesclarListaMemorias(memoriasPorAtendimento[atendimento].orEmpty(), vindas, substituirConflitos)
+        if (mescladas.isNotEmpty()) memoriasPorAtendimento[atendimento] = mescladas
+        totalMem += n
+        totalConf += c
+    }
+
+    val localVazia = contarMateriaisExportaveis(local) == 0 && contarMemoriasExportaveis(local) == 0
+    val memoriaLigada = if (localVazia || substituirConflitos) importada.memoriaLigada else local.memoriaLigada
+    return MesclaConhecimento(
+        base = BaseConhecimento(
+            global = global,
+            porAtendimento = porAtendimento,
+            memoriasGerais = memoriasGerais,
+            memoriasPorAtendimento = memoriasPorAtendimento,
+            memoriaLigada = memoriaLigada
+        ),
+        novosMateriais = totalMat,
+        novasMemorias = totalMem,
+        conflitos = totalConf
+    )
+}
+
+private data class MesclaRegras(
+    val estado: EstadoRegras,
+    val novasRegras: Int,
+    val conflitos: Int
+)
+
+private fun mesclarRegras(
+    local: EstadoRegras,
+    importado: EstadoRegras,
+    substituirConflitos: Boolean
+): MesclaRegras {
+    val resultado = local.regras.toMutableList()
+    var alteradas = 0
+    var conflitos = 0
+    for (r in importado.regras) {
+        if (r.destino.escopo == Escopo.CONVERSA) continue
+        val indice = resultado.indexOfFirst { it.id == r.id }
+        if (indice < 0) {
+            resultado += r
+            alteradas++
+        } else if (resultado[indice] != r) {
+            conflitos++
+            if (substituirConflitos) {
+                resultado[indice] = r
+                alteradas++
+            }
+        }
+    }
+    val correcoes = (local.correcoes + importado.correcoes.filter { it !in local.correcoes }).takeLast(200)
+    val recusadas = local.recusadas + importado.recusadas
+    return MesclaRegras(
+        estado = EstadoRegras(resultado, correcoes, recusadas),
+        novasRegras = alteradas,
+        conflitos = conflitos
+    )
+}
+
+private data class MesclaMeuJeito(
+    val jeito: MeuJeito,
+    val atualizado: Boolean,
+    val conflito: Boolean
+)
+
+private fun mesclarMeuJeito(
+    local: MeuJeito,
+    importado: MeuJeito,
+    substituirConflitos: Boolean
+): MesclaMeuJeito {
+    if (importado.amostra.isBlank()) return MesclaMeuJeito(local, atualizado = false, conflito = false)
+    if (local.amostra.isBlank()) return MesclaMeuJeito(importado, atualizado = true, conflito = false)
+    if (local == importado) return MesclaMeuJeito(local, atualizado = false, conflito = false)
+    return if (substituirConflitos) {
+        MesclaMeuJeito(importado, atualizado = true, conflito = true)
+    } else {
+        MesclaMeuJeito(local, atualizado = false, conflito = true)
+    }
 }
 
 /** Nada foi gravado. Com `acervo.rejeitados`, a restauração inteira é recusada. */
@@ -211,16 +480,52 @@ class PreviaRestauracao internal constructor(
     internal val texto: String,
     val acervo: AnaliseAcervo,
     val colecoes: List<Colecao>,
-    val favoritos: Int
+    val favoritos: Int,
+    val esquema: Int = ESQUEMA_PORTAVEL_V1,
+    val rascunhos: Int = 0,
+    val materiais: Int = 0,
+    val memorias: Int = 0,
+    val regras: Int = 0,
+    val temMeuJeito: Boolean = false,
+    val conflitosConhecimento: Int = 0,
+    val conflitosRegras: Int = 0,
+    val conflitoMeuJeito: Boolean = false
 ) {
     val podeRestaurar get() = acervo.rejeitados.isEmpty()
+    val incluiEspacoCompleto get() = esquema >= ESQUEMA_PORTAVEL
+    val totalConflitos get() = acervo.conflitos.size + conflitosConhecimento + conflitosRegras + (if (conflitoMeuJeito) 1 else 0)
 }
 
-private fun analisarConteudo(c: ConteudoPortavel, locais: List<Ficha>) = analisarAcervo(JSONArray().apply { c.fichas.forEach { put(it) } }.toString(), locais)
+private fun analisarConteudo(c: ConteudoPortavel, locais: List<Ficha>): AnaliseAcervo {
+    val todas = c.todasFichas
+    if (todas.isEmpty() && c.esquema >= ESQUEMA_PORTAVEL) {
+        return AnaliseAcervo(emptyList(), 0, emptyList(), emptyList())
+    }
+    return analisarAcervo(JSONArray().apply { todas.forEach { put(it) } }.toString(), locais)
+}
 
-fun previaRestauracao(texto: String, locais: List<Ficha>): PreviaRestauracao {
+fun previaRestauracao(texto: String, locais: List<Ficha>): PreviaRestauracao = previaRestauracao(texto, AcervoLocal(fichas = locais))
+
+fun previaRestauracao(texto: String, local: AcervoLocal): PreviaRestauracao {
     val conteudo = abrirPacote(texto)
-    return PreviaRestauracao(texto, analisarConteudo(conteudo, locais), conteudo.colecoes.colecoes, conteudo.favoritos.size)
+    val mesclaConhecimento = conteudo.conhecimento?.let { mesclarConhecimento(local.conhecimento, it, substituirConflitos = false) }
+    val mesclaRegras = conteudo.regras?.let { mesclarRegras(local.regras, it, substituirConflitos = false) }
+    val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos = false) }
+    return PreviaRestauracao(
+        texto = texto,
+        acervo = analisarConteudo(conteudo, local.fichas),
+        colecoes = conteudo.colecoes.colecoes,
+        favoritos = conteudo.favoritos.size,
+        esquema = conteudo.esquema,
+        rascunhos = conteudo.rascunhos.size,
+        materiais = conteudo.conhecimento?.let(::contarMateriaisExportaveis) ?: 0,
+        memorias = conteudo.conhecimento?.let(::contarMemoriasExportaveis) ?: 0,
+        regras = conteudo.regras?.let(::contarRegrasExportaveis) ?: 0,
+        temMeuJeito = conteudo.meuJeito?.amostra?.isNotBlank() == true,
+        conflitosConhecimento = mesclaConhecimento?.conflitos ?: 0,
+        conflitosRegras = mesclaRegras?.conflitos ?: 0,
+        conflitoMeuJeito = mesclaJeito?.conflito == true
+    )
 }
 
 /** Onde a restauração grava. [transacao] precisa desfazer todas as gravações se a ação lançar. */
@@ -231,6 +536,18 @@ interface DestinoRestauracao {
     fun definir(preferencia: Preferencia)
     fun excluirAprovacao(grupo: String)
 
+    /** Prepara gravação atômica de `base.json` junto à transação. */
+    fun prepararConhecimento(base: BaseConhecimento) {}
+
+    /** Prepara gravação atômica de `meu-jeito.json` junto à transação. */
+    fun prepararMeuJeito(jeito: MeuJeito) {}
+
+    /** Promove os arquivos preparados no fim da transação. */
+    fun confirmarArquivos() {}
+
+    /** Desfaz arquivos preparados ou promovidos se a transação falhar. */
+    fun descartarArquivos() {}
+
     /** Chamado só depois da transação concluída. */
     fun apagarCongelado(ficha: Ficha)
 }
@@ -239,7 +556,13 @@ sealed class ResultadoRestauracao {
     object NaoConfirmada : ResultadoRestauracao()
 
     /** `gravadas` entram como rascunho, para revisão. */
-    data class Restaurada(val gravadas: List<Ficha>) : ResultadoRestauracao()
+    data class Restaurada(
+        val gravadas: List<Ficha>,
+        val materiais: Int = 0,
+        val memorias: Int = 0,
+        val regras: Int = 0,
+        val meuJeito: Boolean = false
+    ) : ResultadoRestauracao()
 
     /** O acervo anterior continua como estava. */
     data class Falhou(val motivo: String) : ResultadoRestauracao()
@@ -258,12 +581,16 @@ fun restaurarPortavel(
     if (!confirmado) return ResultadoRestauracao.NaoConfirmada
     if (!previa.podeRestaurar) return ResultadoRestauracao.Falhou("Há registros recusados no pacote")
     var substituidas = emptyList<Ficha>()
-    val gravadas = try {
+    val resultado = try {
         destino.transacao {
             val local = destino.ler()
-            // Antes de qualquer gravação: coleções ilegíveis no aparelho não podem ser trocadas em silêncio.
+            // Antes de qualquer gravação: lojas ilegíveis no aparelho não podem ser trocadas em silêncio.
             check(!local.colecoesIlegiveis) { MOTIVO_COLECOES_ILEGIVEIS }
             val conteudo = abrirPacote(previa.texto)
+            if (conteudo.conhecimento != null) check(!local.conhecimentoIlegivel) { MOTIVO_CONHECIMENTO_ILEGIVEL }
+            if (conteudo.regras != null) check(!local.regrasIlegiveis) { MOTIVO_REGRAS_ILEGIVEIS }
+            if (conteudo.meuJeito != null) check(!local.meuJeitoIlegivel) { MOTIVO_MEU_JEITO_ILEGIVEL }
+
             val analise = analisarConteudo(conteudo, local.fichas)
             check(
                 analise.rejeitados.isEmpty() &&
@@ -278,7 +605,7 @@ fun restaurarPortavel(
 
             // Grupo do pacote -> grupo local. A importação pode ter separado atendimentos (H9).
             val vinculos = mutableMapOf<String, MutableSet<String>>()
-            conteudo.fichas.forEach { o ->
+            conteudo.todasFichas.forEach { o ->
                 val id = o.optString("id")
                 val cliente = o.getString("cliente")
                 val produto = o.getString("produto")
@@ -316,33 +643,154 @@ fun restaurarPortavel(
             destino.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(EstadoColecoes(colecoes))))
             destino.definir(Preferencia(CHAVE_FAVORITOS, gravarFavoritos(local.favoritos + mapear(conteudo.favoritos))))
 
+            val mesclaRegras = conteudo.regras?.let { mesclarRegras(local.regras, it, substituirConflitos) }
+            if (mesclaRegras != null && mesclaRegras.estado != local.regras) {
+                destino.definir(mesclaRegras.estado.paraPreferencia())
+            }
+
             val depois = destino.ler().fichas
             substitutas.map { it.grupo }.distinct()
                 .filter { g -> depois.none { it.grupo == g && it.aprovada } }
                 .forEach(destino::excluirAprovacao)
+
+            val mesclaConhecimento = conteudo.conhecimento?.let { mesclarConhecimento(local.conhecimento, it, substituirConflitos) }
+            val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos) }
+            val gravarBase = mesclaConhecimento != null && mesclaConhecimento.base != local.conhecimento
+            val gravarJeito = mesclaJeito != null && mesclaJeito.atualizado
+            if (gravarBase) destino.prepararConhecimento(mesclaConhecimento!!.base)
+            if (gravarJeito) destino.prepararMeuJeito(mesclaJeito!!.jeito)
+            if (gravarBase || gravarJeito) {
+                destino.confirmarArquivos()
+            }
+
             substituidas = substitutas
-            novas
+            ResultadoRestauracao.Restaurada(
+                gravadas = novas,
+                materiais = mesclaConhecimento?.novosMateriais ?: 0,
+                memorias = mesclaConhecimento?.novasMemorias ?: 0,
+                regras = mesclaRegras?.novasRegras ?: 0,
+                meuJeito = mesclaJeito?.atualizado == true
+            )
         }
     } catch (e: Exception) {
+        runCatching { destino.descartarArquivos() }
         return ResultadoRestauracao.Falhou(
             when (e.message) {
                 "mudou" -> "O acervo mudou. Refaça a prévia."
                 MOTIVO_COLECOES_ILEGIVEIS -> AVISO_COLECOES_ILEGIVEIS_RESTAURACAO
+                MOTIVO_CONHECIMENTO_ILEGIVEL -> AVISO_CONHECIMENTO_ILEGIVEL
+                MOTIVO_REGRAS_ILEGIVEIS -> AVISO_REGRAS_ILEGIVEIS_BACKUP
+                MOTIVO_MEU_JEITO_ILEGIVEL -> AVISO_MEU_JEITO_ILEGIVEL
                 else -> "Não foi possível gravar. Confira o espaço livre; o acervo anterior foi mantido."
             }
         )
     }
     substituidas.forEach { runCatching { destino.apagarCongelado(it) } }
-    return ResultadoRestauracao.Restaurada(gravadas)
+    return resultado
 }
 
-/** Sem mudança de schema: usa as tabelas e preferências que já existem. */
+private fun escreverArquivoTemporario(destino: File, conteudo: String): File {
+    destino.parentFile?.mkdirs()
+    val temporario = File(destino.parentFile, destino.name + ".restauracao.tmp")
+    temporario.outputStream().use { saida ->
+        saida.write(conteudo.toByteArray(Charsets.UTF_8))
+        saida.flush()
+        saida.fd.sync()
+    }
+    return temporario
+}
+
+private fun moverArquivoAtomico(origem: File, destino: File) {
+    destino.parentFile?.mkdirs()
+    try {
+        java.nio.file.Files.move(
+            origem.toPath(),
+            destino.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE
+        )
+    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+        java.nio.file.Files.move(
+            origem.toPath(),
+            destino.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+        )
+    }
+}
+
+private fun restaurarCopiaSegura(destino: File, existia: Boolean, bytesOriginais: ByteArray?) {
+    if (!existia) {
+        destino.delete()
+        return
+    }
+    val bytes = bytesOriginais ?: return
+    destino.parentFile?.mkdirs()
+    val temporario = File(destino.parentFile, destino.name + ".rollback.tmp")
+    try {
+        temporario.outputStream().use { saida ->
+            saida.write(bytes)
+            saida.flush()
+            saida.fd.sync()
+        }
+        moverArquivoAtomico(temporario, destino)
+    } finally {
+        temporario.delete()
+    }
+}
+
+/** Sem mudança de schema: usa as tabelas, preferências e arquivos JSON locais que já existem. */
 fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRestauracao {
+    private val arquivoBase = File(contexto.filesDir, "materiais/base.json")
+    private val arquivoJeito = File(contexto.noBackupFilesDir, ARQUIVO_MEU_JEITO)
+    private var baseTemp: File? = null
+    private var jeitoTemp: File? = null
+    private var baseExistia = false
+    private var baseOriginal: ByteArray? = null
+    private var jeitoExistia = false
+    private var jeitoOriginal: ByteArray? = null
+    private var basePromovida = false
+    private var jeitoPromovido = false
+
     override fun ler() = acervoLocal()
     override fun <T> transacao(acao: () -> T): T = db.runInTransaction(java.util.concurrent.Callable { acao() })
     override fun gravar(ficha: Ficha) = dao.gravar(ficha)
     override fun definir(preferencia: Preferencia) = dao.definir(preferencia)
     override fun excluirAprovacao(grupo: String) = db.revisoes().excluirAprovacao(grupo)
+
+    override fun prepararConhecimento(base: BaseConhecimento) {
+        baseExistia = arquivoBase.isFile
+        baseOriginal = if (baseExistia) arquivoBase.readBytes() else null
+        baseTemp = escreverArquivoTemporario(arquivoBase, base.paraJson())
+    }
+
+    override fun prepararMeuJeito(jeito: MeuJeito) {
+        jeitoExistia = arquivoJeito.isFile
+        jeitoOriginal = if (jeitoExistia) arquivoJeito.readBytes() else null
+        jeitoTemp = escreverArquivoTemporario(arquivoJeito, meuJeitoParaJson(jeito))
+    }
+
+    override fun confirmarArquivos() {
+        baseTemp?.let {
+            moverArquivoAtomico(it, arquivoBase)
+            basePromovida = true
+        }
+        jeitoTemp?.let {
+            moverArquivoAtomico(it, arquivoJeito)
+            jeitoPromovido = true
+        }
+    }
+
+    override fun descartarArquivos() {
+        baseTemp?.delete()
+        jeitoTemp?.delete()
+        if (basePromovida) restaurarCopiaSegura(arquivoBase, baseExistia, baseOriginal)
+        if (jeitoPromovido) restaurarCopiaSegura(arquivoJeito, jeitoExistia, jeitoOriginal)
+        baseTemp = null
+        jeitoTemp = null
+        basePromovida = false
+        jeitoPromovido = false
+    }
+
     override fun apagarCongelado(ficha: Ficha) {
         arquivo(ficha).delete()
     }
@@ -351,10 +799,32 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
 fun Biblioteca.acervoLocal(): AcervoLocal {
     val preferencias = dao.preferencias().associate { it.chave to it.valor }
     val colecoes = lerColecoesOuNulo(preferencias[CHAVE_COLECOES])
+    val regrasResultado = runCatching { EstadoRegras.deJson(preferencias[CHAVE_REGRAS]) }
+
+    val arquivoBase = File(contexto.filesDir, "materiais/base.json")
+    val baseResultado = if (arquivoBase.isFile) {
+        runCatching { BaseConhecimento.deJson(arquivoBase.readText(Charsets.UTF_8)) }
+    } else {
+        Result.success(BaseConhecimento())
+    }
+
+    val arquivoJeito = File(contexto.noBackupFilesDir, ARQUIVO_MEU_JEITO)
+    val jeitoLido = if (arquivoJeito.isFile) {
+        runCatching { lerMeuJeitoOuNulo(arquivoJeito.readText(Charsets.UTF_8)) }.getOrNull()
+    } else {
+        MeuJeito()
+    }
+
     return AcervoLocal(
-        dao.todas(),
-        colecoes ?: EstadoColecoes(),
-        lerFavoritos(preferencias[CHAVE_FAVORITOS]),
-        colecoesIlegiveis = colecoes == null
+        fichas = dao.todas(),
+        colecoes = colecoes ?: EstadoColecoes(),
+        favoritos = lerFavoritos(preferencias[CHAVE_FAVORITOS]),
+        colecoesIlegiveis = colecoes == null,
+        conhecimento = baseResultado.getOrDefault(BaseConhecimento()),
+        regras = regrasResultado.getOrDefault(EstadoRegras()),
+        meuJeito = jeitoLido ?: MeuJeito(),
+        conhecimentoIlegivel = baseResultado.isFailure,
+        regrasIlegiveis = regrasResultado.isFailure,
+        meuJeitoIlegivel = jeitoLido == null
     )
 }
