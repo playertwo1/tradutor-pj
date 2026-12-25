@@ -94,23 +94,42 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
         dao.gravar(f)
     }
 
-    /** M18: temporário, Room, renomear. Falha no meio não deixa aprovado sem o HTML congelado. */
+    /** M18/M56: temporário, Room (ficha e revisão aprovada na mesma transação), renomear. Falha no meio não deixa aprovado sem o HTML congelado. */
     fun aprovarCongelado(congelado: Congelamento) {
         val f = congelado.ficha
         val temp = File(contexto.filesDir, nomeTemp(f.id))
         val anterior = dao.todas().find { it.id == f.id }
+        val aprovacaoAnterior = revisoes.aprovada(f.grupo)
         val resultado = executarAprovacao(
             f,
             congelado.html,
             escreverTemp = { temp.writeText(it) },
-            gravarRoom = { dao.gravar(it) },
+            gravarRoom = {
+                db.runInTransaction {
+                    dao.gravar(it)
+                    if (it.aprovada) {
+                        runCatching {
+                            Historico(revisoes, it.grupo).aprovar(registrarRevisao(revisoes, it.grupo, it.id, it.dados).id)
+                        }
+                    }
+                }
+            },
             promover = {
                 val destino = arquivo(f)
                 if (destino.exists() && !destino.delete())error("Não foi possível concluir o arquivo")
                 if (!temp.renameTo(destino))error("Não foi possível concluir o arquivo")
             },
             apagarTemp = { if (temp.exists())temp.delete() },
-            reverterRoom = { dao.gravar(anterior ?: f.copy(aprovada = false)) }
+            reverterRoom = {
+                db.runInTransaction {
+                    dao.gravar(anterior ?: f.copy(aprovada = false))
+                    if (aprovacaoAnterior != null) {
+                        revisoes.marcarAprovada(f.grupo, aprovacaoAnterior)
+                    } else {
+                        db.revisoes().excluirAprovacao(f.grupo)
+                    }
+                }
+            }
         )
         if (resultado is ResultadoAprovacao.Falhou)error("Falha ao salvar (${resultado.etapa})")
     }

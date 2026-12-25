@@ -130,6 +130,18 @@ class ModelosReusoTest {
         }
     }
 
+    @Test fun formulaDoVisualPreservaConstanteMasLimpaValorDoAtendimento() {
+        val dados = JSONObject(envelope().dados)
+        val resultados = dados.getJSONObject("visual").getJSONArray("resultados")
+        resultados.getJSONObject(0).put("formula", "valor*1.18+137911")
+        for (caminho in listOf(CaminhoReuso.REUTILIZAR_ESTRUTURA, CaminhoReuso.ADAPTAR_COPIA)) {
+            val copia = criado(legado().copy(dados = dados.toString()), caminho)
+            val formula = JSONObject(copia.dados).getJSONObject("visual").getJSONArray("resultados").getJSONObject(0).getString("formula")
+            assertEquals("valor*1.18+10000", formula)
+            conferirSaidas(copia)
+        }
+    }
+
     @Test fun adaptarMantemTextoSemParticularidadeEReutilizarNao() {
         fun risco(c: CaminhoReuso) = JSONObject(criado(legado(), c).dados).getString("risco")
         assertEquals("Sem garantia de contemplação", risco(CaminhoReuso.ADAPTAR_COPIA))

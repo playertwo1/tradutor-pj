@@ -158,6 +158,7 @@ class WebViewIsolada(context: Context) : WebView(context) {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (falhaEntregue) return
+                DesempenhoApp.atual.marcar(MarcoDesempenho.RENDER_FIM)
                 carregada = true
                 handler.removeCallbacks(limiteCarga)
                 if (estadoPedido != null) dispararEstado() else iniciarObservador()
@@ -194,7 +195,11 @@ class WebViewIsolada(context: Context) : WebView(context) {
         handler.postDelayed(limiteCarga, WEBVIEW_LOAD_TIMEOUT_MS)
         // O proxy vale para todas as WebViews do processo; o documento só carrega depois de ele estar ativo.
         ProxyController.getInstance().setProxyOverride(proxyMorto, { handler.post(it) }) {
-            if (!falhaEntregue) loadUrl(URL_DOCUMENTO)
+            if (!falhaEntregue) {
+                DesempenhoApp.atual.reiniciarLeitura()
+                DesempenhoApp.atual.marcar(MarcoDesempenho.RENDER_INICIO)
+                loadUrl(URL_DOCUMENTO)
+            }
         }
     }
 
@@ -235,10 +240,15 @@ class WebViewIsolada(context: Context) : WebView(context) {
         if (snapshotPendente) return
         snapshotPendente = true
         handler.postDelayed(limiteScript, WEBVIEW_SCRIPT_TIMEOUT_MS)
+        DesempenhoApp.atual.marcar(MarcoDesempenho.CAPTURA_INICIO)
         evaluateJavascript("JSON.stringify(d)") { raw ->
             if (!snapshotPendente) return@evaluateJavascript
             snapshotPendente = false
             handler.removeCallbacks(limiteScript)
+            DesempenhoApp.atual.marcar(MarcoDesempenho.CAPTURA_FIM)
+            if (!raw.isNullOrBlank() && raw != "null") {
+                DesempenhoApp.atual.marcarSeAusente(MarcoDesempenho.CONTROLE_UTILIZAVEL)
+            }
             val callbacks = callbacksSnapshot.toList()
             callbacksSnapshot.clear()
             callbacks.forEach { it(raw) }

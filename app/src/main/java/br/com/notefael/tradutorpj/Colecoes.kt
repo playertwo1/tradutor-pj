@@ -150,6 +150,9 @@ const val AVISO_COLECOES_ILEGIVEIS = "Não consegui ler suas coleções salvas. 
 /** Aviso da restauração recusada porque as coleções deste aparelho não se leem. */
 const val AVISO_COLECOES_ILEGIVEIS_RESTAURACAO = "Não consegui ler as coleções salvas neste aparelho. Nada foi restaurado e o acervo foi mantido."
 
+/** Texto sem ponto final: [mensagemFalhaExportacao] acrescenta ". Nada foi gravado.". */
+const val AVISO_COLECOES_ILEGIVEIS_EXPORTACAO = "Não consegui ler as coleções salvas neste aparelho, então não exporto sem elas"
+
 /**
  * Coleções do valor salvo. Nulo quando o valor existe e não se lê (JSON inválido, versão diferente de 1, sem a lista
  * "colecoes" ou item malformado): quem grava não pode substituí-lo. Valor nulo ou vazio é lista vazia normal.

@@ -134,6 +134,7 @@ private fun itemDoPacote(tipo: String, id: String, conteudo: String) = JSONObjec
  * Nada do acervo local é alterado.
  */
 fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): PacotePortavel {
+    require(!local.colecoesIlegiveis) { AVISO_COLECOES_ILEGIVEIS_EXPORTACAO }
     val aprovadas = local.fichas.filter { it.aprovada }
     val permitidas = aprovadas.filter { it.grupo !in gruposTemporarios }
     // A própria leitura de importação decide: o que seria recusado lá não sai daqui.

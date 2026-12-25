@@ -192,4 +192,16 @@ class M55BackupTest {
 
         assertEquals(listOf(Colecao("c1", "Visitas", setOf("g1"))), previa.colecoes)
     }
+
+    @Test
+    fun exportacaoRecusaQuandoColecoesLocaisSaoIlegiveis() {
+        val local = AcervoLocal(listOf(ficha("n1", "g1")), colecoesIlegiveis = true)
+
+        val preparo = prepararExportacaoDoAcervo(local, emptySet(), espacoLivre = 10_000_000L)
+
+        assertEquals(
+            PreparoExportacao.Bloqueado("$AVISO_COLECOES_ILEGIVEIS_EXPORTACAO. Nada foi gravado."),
+            preparo
+        )
+    }
 }

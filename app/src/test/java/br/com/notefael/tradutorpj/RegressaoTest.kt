@@ -503,12 +503,14 @@ class RegressaoTest {
         }
         assertThrows(IllegalStateException::class.java) { b.aprovarCongelado(congelado) }
         assertFalse(b.dao.todas().single().aprovada)
+        assertNull(b.revisoes.aprovada(rascunho.grupo))
         assertFalse(temp.exists())
         destino.deleteRecursively()
 
-        // Liberado o espaço, a mesma aprovação conclui.
+        // Liberado o espaço, a mesma aprovação conclui e já marca a revisão aprovada na mesma transação.
         b.aprovarCongelado(congelado)
         assertEquals(ReaberturaAcervo.Congelado(congelado.html), b.reabrir(congelado.ficha))
+        assertEquals(congelado.ficha.id, b.revisoes.aprovada(rascunho.grupo))
     }
 
     @Test fun m564_restauracaoSemEspacoNoMeioDesfazTudo() = noFundo {

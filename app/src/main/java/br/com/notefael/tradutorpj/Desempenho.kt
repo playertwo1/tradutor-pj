@@ -33,3 +33,43 @@ fun medirDuracoes(marcos: Map<MarcoDesempenho, Long>): DuracoesDesempenho {
         controle = entre(MarcoDesempenho.RENDER_INICIO, MarcoDesempenho.CONTROLE_UTILIZAVEL)
     )
 }
+
+/**
+ * M58.3 · Registro monotônico em memória para separar provedor, renderização, captura e controle utilizável.
+ * Não guarda nenhum texto do cliente, pedido ou resposta.
+ */
+class RegistroDesempenho(private val agoraMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+    private val marcos = mutableMapOf<MarcoDesempenho, Long>()
+
+    @Synchronized fun marcar(marco: MarcoDesempenho) {
+        marcos[marco] = agoraMs()
+    }
+
+    @Synchronized fun marcarSeAusente(marco: MarcoDesempenho) {
+        if (marco !in marcos) marcos[marco] = agoraMs()
+    }
+
+    @Synchronized fun reiniciarLeitura() {
+        marcos.remove(MarcoDesempenho.RENDER_INICIO)
+        marcos.remove(MarcoDesempenho.RENDER_FIM)
+        marcos.remove(MarcoDesempenho.CAPTURA_INICIO)
+        marcos.remove(MarcoDesempenho.CAPTURA_FIM)
+        marcos.remove(MarcoDesempenho.CONTROLE_UTILIZAVEL)
+    }
+
+    @Synchronized fun limpar() {
+        marcos.clear()
+    }
+
+    @Synchronized fun duracoes(): DuracoesDesempenho = medirDuracoes(marcos.toMap())
+
+    @Synchronized fun resumo(): String {
+        val d = medirDuracoes(marcos.toMap())
+        fun fmt(v: Long?) = v?.let { "${it}ms" } ?: "NOT_RUN"
+        return "provedor=${fmt(d.provedor)} render=${fmt(d.renderizacao)} captura=${fmt(d.captura)} controle=${fmt(d.controle)}"
+    }
+}
+
+object DesempenhoApp {
+    val atual = RegistroDesempenho()
+}

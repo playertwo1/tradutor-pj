@@ -897,7 +897,8 @@ fun ColecoesConteudo(
     aoSeguirContinuidade: (Ficha, AcaoContinuidade) -> Unit,
     aoAlternarFavorito: (String) -> Unit,
     abrirDialogoCriar: Boolean,
-    aoFecharDialogoCriar: () -> Unit
+    aoFecharDialogoCriar: () -> Unit,
+    colecoesIlegiveis: Boolean = false
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
@@ -1022,7 +1023,13 @@ fun ColecoesConteudo(
                 }
             }
 
-            if (colecoesVisiveis.isEmpty()) {
+            if (colecoesIlegiveis) {
+                Text(
+                    AVISO_COLECOES_ILEGIVEIS,
+                    color = cores.error,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else if (colecoesVisiveis.isEmpty()) {
                 Text(
                     if (colecoes.colecoes.isEmpty()) {
                         "Nenhuma coleção criada ainda. Toque em Criar coleção abaixo."

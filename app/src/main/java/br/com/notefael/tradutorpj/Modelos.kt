@@ -205,7 +205,7 @@ private val dataNoTexto = Regex("""\b(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b""
 private val anoSolto = Regex("""19\d{2}|20\d{2}|2100""")
 private val cifraAntes = Regex("""R\$\s*$""")
 private val semNumeroParticular = setOf(
-    "pedido", "css", "js", "html", "recursos", "limites", "indices", "fonte", "fontes", "data"
+    "pedido", "css", "js", "html", "recursos", "limites", "indices", "fonte", "fontes", "data", "formula"
 )
 
 private fun numeros(valor: Any?): Sequence<Double> = when (valor) {

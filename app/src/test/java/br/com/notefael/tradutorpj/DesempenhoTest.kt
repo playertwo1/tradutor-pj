@@ -29,4 +29,30 @@ class DesempenhoTest {
         assertNull(d.captura)
         assertNull(d.controle)
     }
+
+    @Test fun registroPreservaPrimeiroControleEReiniciaLeituraSemApagarProvedor() {
+        var relogio = 100L
+        val r = RegistroDesempenho { relogio }
+        r.marcar(PROVEDOR_INICIO)
+        relogio = 500L
+        r.marcar(PROVEDOR_FIM)
+        relogio = 550L
+        r.reiniciarLeitura()
+        r.marcar(RENDER_INICIO)
+        relogio = 700L
+        r.marcar(RENDER_FIM)
+        relogio = 750L
+        r.marcar(CAPTURA_INICIO)
+        relogio = 780L
+        r.marcar(CAPTURA_FIM)
+        r.marcarSeAusente(CONTROLE_UTILIZAVEL)
+        relogio = 1200L
+        r.marcarSeAusente(CONTROLE_UTILIZAVEL)
+
+        assertEquals(DuracoesDesempenho(400L, 150L, 30L, 230L), r.duracoes())
+        assertEquals("provedor=400ms render=150ms captura=30ms controle=230ms", r.resumo())
+
+        r.reiniciarLeitura()
+        assertEquals(DuracoesDesempenho(400L, null, null, null), r.duracoes())
+    }
 }

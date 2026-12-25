@@ -899,7 +899,8 @@ fun MainActivity.Aplicativo() {
                 val (gerados, origem) = withContext(Dispatchers.IO) {
                     val origem = anterior?.let { registrarRevisao(bib.revisoes, grupo, it.id, it.dados) }
                     val envio = if (conversa != null)Historico(bib.revisoes, grupo).contextoDoAjuste(origem!!, conversa) else texto
-                    geracaoDoBuild(
+                    DesempenhoApp.atual.marcar(MarcoDesempenho.PROVEDOR_INICIO)
+                    val respostaGerada = geracaoDoBuild(
                         envio,
                         provedor,
                         cofre,
@@ -921,7 +922,9 @@ fun MainActivity.Aplicativo() {
                             regras = memoria?.textoParaPedido(tipo, grupo).orEmpty(),
                             aoCorrigir = { corrigido = it }
                         )
-                    ) to origem
+                    )
+                    DesempenhoApp.atual.marcar(MarcoDesempenho.PROVEDOR_FIM)
+                    respostaGerada to origem
                 }
                 if (!pedidos.aceitar(corrente))return@launch
                 if (tipo == "Consórcio" && !ajustando)require(reservaConfere(gerados, fundo))
@@ -1819,7 +1822,8 @@ fun MainActivity.Aplicativo() {
                                                 preferir(CHAVE_FAVORITOS, gravarFavoritos(favoritos))
                                             },
                                             abrirDialogoCriar = criarColecaoAberto,
-                                            aoFecharDialogoCriar = { criarColecaoAberto = false }
+                                            aoFecharDialogoCriar = { criarColecaoAberto = false },
+                                            colecoesIlegiveis = colecoesIlegiveis
                                         )
                                     }
                                     "Novo explicador" -> {
