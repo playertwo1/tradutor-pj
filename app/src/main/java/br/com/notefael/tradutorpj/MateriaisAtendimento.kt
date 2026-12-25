@@ -1062,7 +1062,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                 return@Column
             }
 
-            fun ler(id: String) {
+            fun ler(id: String, aoTerminar: () -> Unit = {}) {
                 escopo.launch {
                     e.atualizar()
                     var revisao: RevisaoOcrAnexo? = null
@@ -1075,6 +1075,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                             e.aplicarRevisaoOcr(id, revisao)
                             e.atualizar()
                             e.salvar()
+                            withContext(Dispatchers.IO) { aoTerminar() }
                         }
                     }
                 }
@@ -1084,6 +1085,33 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                 escopo.launch {
                     val fontes = withContext(Dispatchers.IO) { uris.map { FonteUri.de(contexto, it) } }
                     e.receber(fontes).forEach { ler(it) }
+                }
+            }
+
+            fun fotografar(uri: Uri, arquivoTemporario: File, substituirId: String?) {
+                escopo.launch {
+                    val fonte = runCatching {
+                        withContext(Dispatchers.IO) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
+                    }.getOrNull()
+                    if (fonte == null) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            apagarArquivoTemporarioCamera(arquivoTemporario)
+                        }
+                        return@launch
+                    }
+                    if (substituirId != null) {
+                        e.remover(substituirId)
+                    }
+                    val ids = e.receber(listOf(fonte))
+                    if (ids.isEmpty()) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            apagarArquivoTemporarioCamera(arquivoTemporario)
+                        }
+                    } else {
+                        ids.forEach { id ->
+                            ler(id) { apagarArquivoTemporarioCamera(arquivoTemporario) }
+                        }
+                    }
                 }
             }
 
@@ -1169,6 +1197,9 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                                     bmp
                                 }
                             }
+                        },
+                        aoFotografar = { uri, arquivoTemporario, substituirId ->
+                            fotografar(uri, arquivoTemporario, substituirId)
                         }
                     )
                     AbaMateriais.BASE -> ConhecimentoTela(
