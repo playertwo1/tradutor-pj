@@ -56,6 +56,7 @@ import java.io.InputStream
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -515,7 +516,7 @@ class ConsultaDeLink(
         ultimoProcurar = procurar
         val desta = novoLeitor()
         leitor = desta
-        trabalho = escopo.launch {
+        val novoTrabalho = escopo.launch {
             try {
                 val resposta = withContext(emSegundoPlano) {
                     val resultado = consultarLink(limpo, emptyList(), hoje, desta)
@@ -542,6 +543,7 @@ class ConsultaDeLink(
                 }
             }
         }
+        if (token == requisicaoAtual && novoTrabalho.isActive) trabalho = novoTrabalho
     }
 
     /** Recomputa o trecho localmente no texto já baixado do mesmo endereço, sem nova chamada HTTP. */
@@ -687,7 +689,7 @@ class MateriaisAtendimentoEstado(
         )
     }
 
-    /** Grava em segundo plano, na ordem das mudanças. Sem efeito antes de [aplicar]. */
+    /** Grava em segundo plano, na ordem das mudanças. Chame na thread principal. Sem efeito antes de [aplicar]. */
     fun salvar() {
         if (!carregado) return
         repositorio.gravarEmSegundoPlano(dadosAtuais()) { gravou ->
@@ -1067,9 +1069,11 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                     e.atualizar()
                     var revisao: RevisaoOcrAnexo? = null
                     try {
-                        revisao = runCatching {
-                            withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
-                        }.getOrNull()
+                        revisao = withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
+                    } catch (cancelado: CancellationException) {
+                        throw cancelado
+                    } catch (_: Exception) {
+                        // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
                     } finally {
                         withContext(NonCancellable) {
                             e.aplicarRevisaoOcr(id, revisao)
