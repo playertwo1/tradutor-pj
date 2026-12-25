@@ -26,10 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -88,8 +90,6 @@ internal class EstadoAuditoriaDialogo {
     var versao by mutableStateOf(0)
     var erro by mutableStateOf("")
 
-    internal var entregarRascunho: (Ficha) -> Unit = {}
-
     fun limparResultados() {
         desfecho = null
         auditoria = null
@@ -108,6 +108,16 @@ internal class PesquisaAuditoriaViewModel : ViewModel() {
     private val pesquisas = mutableMapOf<ChaveFichaDialogo, EstadoPesquisaDialogo>()
     private val auditorias = mutableMapOf<ChaveFichaDialogo, EstadoAuditoriaDialogo>()
     private var chaveAuditoriaAtiva: ChaveFichaDialogo? = null
+    var rascunhosPendentes by mutableStateOf<List<Ficha>>(emptyList())
+        private set
+
+    fun drenarRascunhosPendentes(): List<Ficha> {
+        val pendentes = rascunhosPendentes
+        if (pendentes.isNotEmpty()) {
+            rascunhosPendentes = emptyList()
+        }
+        return pendentes
+    }
 
     fun pesquisaPara(ficha: Ficha): EstadoPesquisaDialogo = pesquisas.getOrPut(ChaveFichaDialogo(ficha.id, ficha.versao)) { EstadoPesquisaDialogo() }
 
@@ -243,7 +253,8 @@ internal class PesquisaAuditoriaViewModel : ViewModel() {
         coordenador: CoordenadorPesquisa,
         auditoria: Auditoria,
         falhaAoGravar: String,
-        falhaAoEntregar: String
+        falhaAoEntregar: String,
+        persistirRascunho: suspend (Ficha) -> Unit = {}
     ) {
         val estado = auditoriaPara(ficha)
         if (estado.gravando || estado.ocupado) return
@@ -251,13 +262,17 @@ internal class PesquisaAuditoriaViewModel : ViewModel() {
         estado.erro = ""
         escopo.launch {
             try {
-                // A revisão é registrada na gravação: se a tela fechar no meio, o rascunho ainda tem de chegar a quem salva a ficha.
+                // A revisão é registrada na gravação: se a tela fechar no meio, o rascunho ainda tem de ser persistido.
                 withContext(NonCancellable) {
                     coordenador.gravarCopiaEmIo(ficha, auditoria)
                         .onSuccess { r ->
                             if (r is Gravacao.Gravada) {
-                                estado.gravada = r.rascunho
-                                runCatching { estado.entregarRascunho(r.rascunho) }.onFailure { estado.erro = falhaAoEntregar }
+                                runCatching { persistirRascunho(r.rascunho) }
+                                    .onSuccess {
+                                        estado.gravada = r.rascunho
+                                        rascunhosPendentes = rascunhosPendentes + r.rascunho
+                                    }
+                                    .onFailure { estado.erro = falhaAoEntregar }
                             } else if (r is Gravacao.Recusada) {
                                 estado.erro = r.motivo
                             }
@@ -273,6 +288,10 @@ internal class PesquisaAuditoriaViewModel : ViewModel() {
 
     override fun onCleared() {
         auditorias.values.forEach { it.cancelarPedido() }
+        pesquisas.clear()
+        auditorias.clear()
+        chaveAuditoriaAtiva = null
+        rascunhosPendentes = emptyList()
         escopo.cancel()
         super.onCleared()
     }
@@ -296,6 +315,17 @@ internal fun obterPesquisaAuditoriaViewModel(): PesquisaAuditoriaViewModel {
     }
 }
 
+@Composable
+internal fun DrenarRascunhosPendentes(vm: PesquisaAuditoriaViewModel, aoCriarRascunho: (Ficha) -> Unit) {
+    val entregarAtual by rememberUpdatedState(aoCriarRascunho)
+    val pendentes = vm.rascunhosPendentes
+    LaunchedEffect(vm, pendentes) {
+        if (pendentes.isNotEmpty()) {
+            vm.drenarRascunhosPendentes().forEach { entregarAtual(it) }
+        }
+    }
+}
+
 /** Entrada da revisão: abre a pesquisa e a segunda opinião/auditoria em janelas de tela cheia. */
 @Composable
 fun AcessoPesquisaAuditoria(
@@ -303,12 +333,14 @@ fun AcessoPesquisaAuditoria(
     repositorio: RepositorioRevisoes,
     cofre: Cofre,
     coordenadorPersonalizado: CoordenadorPesquisa? = null,
+    persistirRascunho: suspend (Ficha) -> Unit = {},
     aoCriarRascunho: (Ficha) -> Unit
 ) {
     val coordenador = remember(repositorio, cofre, coordenadorPersonalizado) {
         coordenadorPersonalizado ?: CoordenadorPesquisa.nesteAparelho(repositorio, cofre)
     }
     val vm = obterPesquisaAuditoriaViewModel()
+    DrenarRascunhosPendentes(vm, aoCriarRascunho)
     var janela by rememberSaveable { mutableStateOf(Janela.NENHUMA) }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -334,7 +366,7 @@ fun AcessoPesquisaAuditoria(
                 janela = Janela.NENHUMA
             }
         ) {
-            key(ficha.id, ficha.versao) { AuditoriaTela(ficha, coordenador, aoCriarRascunho) }
+            key(ficha.id, ficha.versao) { AuditoriaTela(ficha, coordenador, persistirRascunho, aoCriarRascunho) }
         }
     }
 }

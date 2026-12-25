@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import android.content.pm.ActivityInfo
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -20,11 +21,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import java.time.LocalDate
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -214,5 +219,185 @@ class AuditoriaTelaTest {
         compose.waitForIdle()
         compose.onNodeWithText("Selic em 2025").assertExists()
         compose.onAllNodesWithText("Selic (SGS 432)", substring = true)[0].assertExists()
+    }
+
+    private fun respostaSugestaoBaixa() = RespostaRevisor(
+        resumo = "Sugeriu ajustar o texto da explicação.",
+        achados = listOf(
+            AchadoAuditoria(
+                id = "b1",
+                gravidade = Gravidade.BAIXO,
+                achado = "Explicação pode ficar mais clara",
+                justificativa = "Exemplo fictício",
+                referencia = "Revisão fictícia",
+                diferenca = Mudanca("explicacao", "Explicação fictícia", "Explicação revisada fictícia")
+            )
+        )
+    )
+
+    @Test fun gravacaoEmAndamentoSobreviveARotacaoEEntregaUmaVezNaNovaActivity() {
+        val coordenador = coordenadorComRevisor(Revisor { _, _ -> respostaSugestaoBaixa() })
+        val repo = RepositorioMemoria().also { it.gravar(Revisao("f-aud", "g-aud", 1, null, conteudoDe(registroPlano(dados)))) }
+        val cofre = Cofre(ApplicationProvider.getApplicationContext())
+        val iniciouPersistencia = AtomicBoolean(false)
+        val liberarPersistencia = CompletableDeferred<Unit>()
+        val persistidos = CopyOnWriteArrayList<Ficha>()
+        val entreguesPrimeira = CopyOnWriteArrayList<Ficha>()
+        val entreguesSegunda = CopyOnWriteArrayList<Ficha>()
+        val instancia = AtomicInteger(0)
+
+        fun montar() {
+            val atual = instancia.incrementAndGet()
+            compose.setContent {
+                MaterialTheme {
+                    AcessoPesquisaAuditoria(
+                        ficha,
+                        repo,
+                        cofre,
+                        coordenadorPersonalizado = coordenador,
+                        persistirRascunho = { rascunho ->
+                            iniciouPersistencia.set(true)
+                            liberarPersistencia.await()
+                            persistidos.add(rascunho)
+                        }
+                    ) { rascunho ->
+                        if (atual == 1) entreguesPrimeira.add(rascunho) else entreguesSegunda.add(rascunho)
+                    }
+                }
+            }
+        }
+
+        montar()
+        compose.onNodeWithText("Segunda opinião e auditoria").performClick()
+        compose.onNodeWithText("Ver o que seria enviado").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Enviar ao revisor").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Enviar ao revisor").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Aceitar sugestão").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Aceitar sugestão").performScrollTo().performClick()
+        compose.onNodeWithText("Gravar cópia como rascunho novo (não aprovado)").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            iniciouPersistencia.get()
+        }
+
+        // Recria a Activity no meio da gravação e libera a persistência depois.
+        compose.activityRule.scenario.recreate()
+        montar()
+        compose.waitForIdle()
+        liberarPersistencia.complete(Unit)
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText("Rascunho novo gravado", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                entreguesSegunda.size == 1
+        }
+        assertEquals(1, persistidos.size)
+        assertTrue(entreguesPrimeira.isEmpty())
+        assertEquals(1, entreguesSegunda.size)
+        assertEquals(persistidos.first().id, entreguesSegunda.first().id)
+    }
+
+    @Test fun gravacaoEmAndamentoConcluiAposFecharDialogoEEntregaNoPai() {
+        val coordenador = coordenadorComRevisor(Revisor { _, _ -> respostaSugestaoBaixa() })
+        val repo = RepositorioMemoria().also { it.gravar(Revisao("f-aud", "g-aud", 1, null, conteudoDe(registroPlano(dados)))) }
+        val cofre = Cofre(ApplicationProvider.getApplicationContext())
+        val iniciouPersistencia = AtomicBoolean(false)
+        val liberarPersistencia = CompletableDeferred<Unit>()
+        val persistidos = CopyOnWriteArrayList<Ficha>()
+        val entregues = CopyOnWriteArrayList<Ficha>()
+
+        compose.setContent {
+            MaterialTheme {
+                AcessoPesquisaAuditoria(
+                    ficha,
+                    repo,
+                    cofre,
+                    coordenadorPersonalizado = coordenador,
+                    persistirRascunho = { rascunho ->
+                        iniciouPersistencia.set(true)
+                        liberarPersistencia.await()
+                        persistidos.add(rascunho)
+                    }
+                ) { rascunho ->
+                    entregues.add(rascunho)
+                }
+            }
+        }
+
+        compose.onNodeWithText("Segunda opinião e auditoria").performClick()
+        compose.onNodeWithText("Ver o que seria enviado").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Enviar ao revisor").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Enviar ao revisor").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Aceitar sugestão").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Aceitar sugestão").performScrollTo().performClick()
+        compose.onNodeWithText("Gravar cópia como rascunho novo (não aprovado)").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            iniciouPersistencia.get()
+        }
+
+        // Fecha o diálogo no meio da persistência; o pai continua montado e deve receber o rascunho.
+        compose.onNodeWithText("Fechar").performClick()
+        compose.waitForIdle()
+        liberarPersistencia.complete(Unit)
+
+        compose.waitUntil(5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            entregues.size == 1
+        }
+        assertEquals(1, persistidos.size)
+        assertEquals(1, entregues.size)
+        assertEquals(persistidos.first().id, entregues.first().id)
+    }
+
+    @Test fun falhaAoPersistirMantemGravadaNulaEMostraFalhaAoEntregar() {
+        val coordenador = coordenadorComRevisor(Revisor { _, _ -> respostaSugestaoBaixa() })
+        val entregues = CopyOnWriteArrayList<Ficha>()
+
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AuditoriaTela(
+                        ficha,
+                        coordenador,
+                        persistirRascunho = { throw IllegalStateException("falha simulada no Room") }
+                    ) { rascunho ->
+                        entregues.add(rascunho)
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Ver o que seria enviado").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Enviar ao revisor").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Enviar ao revisor").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Aceitar sugestão").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Aceitar sugestão").performScrollTo().performClick()
+        compose.onNodeWithText("Gravar cópia como rascunho novo (não aprovado)").performScrollTo().performClick()
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(
+                "A revisão foi registrada, mas o rascunho não pôde ser salvo.",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(
+            "A revisão foi registrada, mas o rascunho não pôde ser salvo.",
+            substring = true
+        ).performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        assertTrue(compose.onAllNodesWithText("Rascunho novo gravado", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(entregues.isEmpty())
     }
 }
