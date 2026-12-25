@@ -1,11 +1,14 @@
 package br.com.notefael.tradutorpj
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -63,7 +66,7 @@ internal fun ColumnScope.CapitulosTela(
     // Último pedido de formato ("ANTERIOR>NOVO") enquanto a lista do condensado está na tela.
     var conversao by rememberSaveable(f.id) { mutableStateOf("") }
     var recargas by remember { mutableIntStateOf(0) }
-    var falha by remember(f.id, dados, escuro) { mutableStateOf("") }
+    var falha by rememberSaveable(f.id, dados, escuro) { mutableStateOf("") }
     var leitorAtual by remember { mutableStateOf<WebViewIsolada?>(null) }
     val explorando = estado != null && estado.modelo.controles.any { estado.alterado(it.id) }
 
@@ -99,13 +102,27 @@ internal fun ColumnScope.CapitulosTela(
         recargas++
     }
 
+    fun voltarPainel() {
+        if (painel == PainelDosCapitulos.MAIS && cenarioEmEdicao.isNotEmpty()) {
+            cenarioEmEdicao = ""
+        } else {
+            cenarioEmEdicao = ""
+            painel = PainelDosCapitulos.PAGINA
+        }
+    }
+
     fun alternar(destino: PainelDosCapitulos) {
         cenarioEmEdicao = ""
         if (painel == destino) painel = PainelDosCapitulos.PAGINA else comPosicaoAtual { painel = destino }
     }
 
+    BackHandler(enabled = painel != PainelDosCapitulos.PAGINA) { voltarPainel() }
+
     // Com fonte grande os botões descem de linha em vez de sumirem.
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(
             if (explorando) "Cenário: exploração" else "Cenário: valores aprovados",
             Modifier.weight(1f).widthIn(min = 112.dp).align(Alignment.CenterVertically),
@@ -113,7 +130,10 @@ internal fun ColumnScope.CapitulosTela(
         )
         if (estado != null) {
             TextButton({ alternar(PainelDosCapitulos.VALORES) }, Modifier.heightIn(min = 48.dp)) { Text(if (painel == PainelDosCapitulos.VALORES) "Voltar" else "Mudar valores") }
-            TextButton({ alternar(PainelDosCapitulos.MAIS) }, Modifier.heightIn(min = 48.dp)) { Text(if (painel == PainelDosCapitulos.MAIS) "Voltar" else "Mais") }
+            TextButton(
+                { if (painel == PainelDosCapitulos.MAIS) voltarPainel() else alternar(PainelDosCapitulos.MAIS) },
+                Modifier.heightIn(min = 48.dp)
+            ) { Text(if (painel == PainelDosCapitulos.MAIS) "Voltar" else "Mais") }
             if (aoCompartilhar != null) {
                 TextButton({ comPosicaoAtual(aoCompartilhar) }, Modifier.heightIn(min = 48.dp)) { Text("Compartilhar") }
             }
@@ -121,13 +141,15 @@ internal fun ColumnScope.CapitulosTela(
         TextButton({ comPosicaoAtual(aoFechar) }, Modifier.heightIn(min = 48.dp)) { Text("Fechar") }
     }
     if (estado == null) {
-        Text("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", Modifier.padding(18.dp))
+        AvisoDeStatus("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", erro = true, modifier = Modifier.padding(18.dp))
         return
     }
     if (painel == PainelDosCapitulos.VALORES) {
         ValoresDosCapitulos(
-            estado,
-            "O aprovado não muda. Os novos valores valem para todos os capítulos e para a apresentação." +
+            chave = "${f.id}:valores:$dados",
+            titulo = "Mudar valores",
+            estado = estado,
+            explicacao = "O aprovado não muda. Os novos valores valem para todos os capítulos e para a apresentação." +
                 if (edicoes.isEmpty()) "" else " Os prazos comparados que você mudou serão desfeitos.",
             aoAplicar = {
                 painel = PainelDosCapitulos.PAGINA
@@ -173,9 +195,12 @@ internal fun ColumnScope.CapitulosTela(
                 cenarioEmEdicao = ""
                 painel = PainelDosCapitulos.PAGINA
             }
+            val prazoEscolhido = escolhido.estado.leitura.valores.getValue("prazo").texto
             ValoresDosCapitulos(
-                escolhido.estado,
-                "Mudando só o cenário de ${escolhido.estado.leitura.valores.getValue("prazo").texto} da comparação. " +
+                chave = "${f.id}:cenario:${escolhido.id}:$dados:$edicoesSalvas",
+                titulo = "Mudar $prazoEscolhido",
+                estado = escolhido.estado,
+                explicacao = "Mudando só o cenário de $prazoEscolhido da comparação. " +
                     "Os outros prazos, a apresentação e o aprovado não mudam.",
                 aoAplicar = { novo ->
                     concluir(
@@ -204,14 +229,14 @@ internal fun ColumnScope.CapitulosTela(
     }
     if (falha.isNotEmpty()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(falha)
+            AvisoDeStatus(falha, erro = true)
             Botao("Abrir de novo") { falha = "" }
         }
         return
     }
     val html = remember(f.id, dados, escuro, recargas, edicoesSalvas) { runCatching { htmlDosCapitulos(f, estado, posicao, escuro, edicoes) }.getOrNull() }
     if (html == null) {
-        Text("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", Modifier.padding(18.dp))
+        AvisoDeStatus("Não consegui montar os capítulos com estes valores. A apresentação continua disponível.", erro = true, modifier = Modifier.padding(18.dp))
         return
     }
     key(html) {
@@ -245,13 +270,14 @@ private fun MaisOpcoes(cenarios: Comparador, aoPedir: (String) -> String?, aoEsc
     var pedido by rememberSaveable { mutableStateOf("") }
     var recusa by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TituloSecao("Outro formato")
         Campo("Peça outro formato", pedido, erro = recusa, apoio = "Ex.: transforme em resumo".takeIf { recusa == null }) {
             pedido = it
             recusa = null
         }
         Botao("Abrir neste formato") { recusa = aoPedir(pedido) }
         HorizontalDivider()
-        Text("Mudar só um prazo da comparação")
+        TituloSecao("Mudar só um prazo da comparação")
         cenarios.cenarios.forEach { c ->
             val prazo = c.estado.leitura.valores.getValue("prazo").texto
             BotaoSecundario("Mudar $prazo${if (c.editado) " (editado)" else ""}") { aoEscolher(c.id) }
@@ -279,16 +305,38 @@ private fun CondensadoDialogo(c: ConversaoNarrativa, aoVoltar: () -> Unit, aoFec
     )
 }
 
+private val mapaDeTextoSaver = mapSaver<SnapshotStateMap<String, String>>(
+    save = { it.toMap() },
+    restore = { salvo ->
+        mutableStateMapOf<String, String>().apply {
+            salvo.forEach { (k, v) -> if (v is String) put(k, v) }
+        }
+    }
+)
+
 /** Formulário dos controles de [estado]. Valor fora do limite fica no campo, com o motivo, e nada é aplicado. */
 @Composable
-private fun ValoresDosCapitulos(estado: EstadoCapitulos, explicacao: String, aoAplicar: (EstadoCapitulos) -> Unit, rotuloDesfazer: String?, aoDesfazer: () -> Unit, modifier: Modifier) {
+private fun ValoresDosCapitulos(
+    chave: String,
+    titulo: String,
+    estado: EstadoCapitulos,
+    explicacao: String,
+    aoAplicar: (EstadoCapitulos) -> Unit,
+    rotuloDesfazer: String?,
+    aoDesfazer: () -> Unit,
+    modifier: Modifier
+) {
     val campos = remember(estado) { Comparador(listOf(CenarioSimulado("atual", "Atual", estado))).simulador("atual") }
-    val textos = remember(estado) { mutableStateMapOf<String, String>().apply { campos.forEach { put(it.id, textoEditavel(it.valor)) } } }
-    val erros = remember(estado) { mutableStateMapOf<String, String>() }
+    val textos = rememberSaveable(chave, saver = mapaDeTextoSaver) {
+        mutableStateMapOf<String, String>().apply { campos.forEach { put(it.id, textoEditavel(it.valor)) } }
+    }
+    val erros = rememberSaveable(chave, saver = mapaDeTextoSaver) { mutableStateMapOf() }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TituloSecao(titulo)
         Text(explicacao)
         campos.forEach { c ->
-            Campo("${c.rotulo} (${c.unidade.simbolo})", textos.getValue(c.id), erro = erros[c.id], apoio = c.limites.takeIf { erros[c.id] == null }) {
+            val valorAtual = textos[c.id] ?: textoEditavel(c.valor)
+            Campo("${c.rotulo} (${c.unidade.simbolo})", valorAtual, erro = erros[c.id], apoio = c.limites.takeIf { erros[c.id] == null }) {
                 textos[c.id] = it
                 erros.remove(c.id)
             }
@@ -296,8 +344,9 @@ private fun ValoresDosCapitulos(estado: EstadoCapitulos, explicacao: String, aoA
         Botao("Aplicar") {
             erros.clear()
             val novo = campos.fold(estado) { e, c ->
-                if (textos.getValue(c.id) == textoEditavel(c.valor)) return@fold e
-                when (val r = e.definirTexto(c.id, textos.getValue(c.id))) {
+                val digitado = textos[c.id] ?: textoEditavel(c.valor)
+                if (digitado == textoEditavel(c.valor)) return@fold e
+                when (val r = e.definirTexto(c.id, digitado)) {
                     is Edicao.Aplicada -> r.estado
                     is Edicao.Negada -> {
                         erros[c.id] = r.motivo
