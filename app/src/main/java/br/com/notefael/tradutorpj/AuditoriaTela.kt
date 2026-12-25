@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -29,10 +28,15 @@ private const val FALHA_AO_ENTREGAR =
  * ([ocupado] ou [gravando]) os demais toques são ignorados: um pedido por vez, sem resultado de um pedido cair sobre outro.
  */
 @Composable
-fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunho: (Ficha) -> Unit) {
+fun AuditoriaTela(
+    ficha: Ficha,
+    coordenador: CoordenadorPesquisa,
+    persistirRascunho: suspend (Ficha) -> Unit = {},
+    aoCriarRascunho: (Ficha) -> Unit
+) {
     val vm = obterPesquisaAuditoriaViewModel()
     val estado = remember(vm, ficha.id, ficha.versao) { vm.auditoriaPara(ficha) }
-    SideEffect { estado.entregarRascunho = aoCriarRascunho }
+    DrenarRascunhosPendentes(vm, aoCriarRascunho)
 
     val controlesHabilitados = !estado.ocupado && !estado.gravando
 
@@ -204,7 +208,7 @@ fun AuditoriaTela(ficha: Ficha, coordenador: CoordenadorPesquisa, aoCriarRascunh
                     if (estado.gravando) "Gravando…" else "Gravar cópia como rascunho novo (não aprovado)",
                     enabled = recusa == null && controlesHabilitados
                 ) {
-                    vm.gravarCopia(ficha, coordenador, a, FALHA_AO_GRAVAR, FALHA_AO_ENTREGAR)
+                    vm.gravarCopia(ficha, coordenador, a, FALHA_AO_GRAVAR, FALHA_AO_ENTREGAR, persistirRascunho)
                 }
             }
         }
