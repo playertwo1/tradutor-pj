@@ -1,12 +1,9 @@
 package br.com.notefael.tradutorpj
 
-import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 
 /*
@@ -242,34 +239,14 @@ fun gerarPowerPoint(f: Ficha, cenario: Int? = null, fuso: ZoneId = ZoneId.system
 
 // ---- XML ----
 
-private const val CABECA = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
 private const val A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 private const val P = "http://schemas.openxmlformats.org/presentationml/2006/main"
-private const val R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-private const val PACOTE = "http://schemas.openxmlformats.org/package/2006"
 private const val TIPO_PPT = "application/vnd.openxmlformats-officedocument.presentationml"
-private const val NAMESPACES = "xmlns:a=\"$A\" xmlns:r=\"$R\" xmlns:p=\"$P\""
+private const val NAMESPACES = "xmlns:a=\"$A\" xmlns:r=\"$OOXML_NS_RELACOES\" xmlns:p=\"$P\""
 private const val GRUPO = "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"
 
-/** Remove o que o XML 1.0 não aceita. */
-private fun xmlSeguro(s: String): String {
-    val sb = StringBuilder()
-    s.codePoints().forEach { c ->
-        when {
-            c == '&'.code -> sb.append("&amp;")
-            c == '<'.code -> sb.append("&lt;")
-            c == '>'.code -> sb.append("&gt;")
-            c == '"'.code -> sb.append("&quot;")
-            c == '\t'.code || c == '\n'.code -> sb.appendCodePoint(c)
-            c < 0x20 || c in 0xD800..0xDFFF || c == 0xFFFE || c == 0xFFFF -> Unit
-            else -> sb.appendCodePoint(c)
-        }
-    }
-    return sb.toString()
-}
-
 private fun paragrafo(texto: String, tamanho: Int, negrito: Boolean = false, cor: String = "0F1F38") = "<a:p><a:r><a:rPr lang=\"pt-BR\" sz=\"$tamanho\" b=\"${if (negrito) 1 else 0}\">" +
-    "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></a:rPr><a:t>${xmlSeguro(texto)}</a:t></a:r></a:p>"
+    "<a:solidFill><a:srgbClr val=\"$cor\"/></a:solidFill></a:rPr><a:t>${escaparXml(texto)}</a:t></a:r></a:p>"
 
 private fun posicao(x: Int, y: Int, cx: Int, cy: Int) = "<a:off x=\"$x\" y=\"$y\"/><a:ext cx=\"$cx\" cy=\"$cy\"/>"
 
@@ -329,13 +306,9 @@ private fun xmlDoSlide(s: SlidePptx): String {
         is BlocoPptx.Tabela -> tabelaXml(4, c)
         is BlocoPptx.Grafico -> graficoXml(c)
     }
-    return "$CABECA<p:sld $NAMESPACES><p:cSld><p:spTree>$GRUPO$titulo$conteudo$rodape</p:spTree></p:cSld>" +
+    return "$XML_DECLARACAO<p:sld $NAMESPACES><p:cSld><p:spTree>$GRUPO$titulo$conteudo$rodape</p:spTree></p:cSld>" +
         "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
 }
-
-private fun relacoes(vararg alvos: Pair<String, String>) = "$CABECA<Relationships xmlns=\"$PACOTE/relationships\">" +
-    alvos.mapIndexed { i, (tipo, alvo) -> "<Relationship Id=\"rId${i + 1}\" Type=\"$R/$tipo\" Target=\"$alvo\"/>" }.joinToString("") +
-    "</Relationships>"
 
 private val PLACEHOLDER_TITULO =
     "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Título 1\"/><p:cNvSpPr/><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr>" +
@@ -344,13 +317,13 @@ private val PLACEHOLDER_TITULO =
         "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"pt-BR\"/></a:p></p:txBody></p:sp>"
 
 private val MESTRE =
-    "$CABECA<p:sldMaster $NAMESPACES><p:cSld><p:spTree>$GRUPO$PLACEHOLDER_TITULO</p:spTree></p:cSld>" +
+    "$XML_DECLARACAO<p:sldMaster $NAMESPACES><p:cSld><p:spTree>$GRUPO$PLACEHOLDER_TITULO</p:spTree></p:cSld>" +
         "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" " +
         "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/>" +
         "<p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst></p:sldMaster>"
 
 private val LEIAUTE =
-    "$CABECA<p:sldLayout $NAMESPACES type=\"titleOnly\" preserve=\"1\"><p:cSld name=\"Somente título\">" +
+    "$XML_DECLARACAO<p:sldLayout $NAMESPACES type=\"titleOnly\" preserve=\"1\"><p:cSld name=\"Somente título\">" +
         "<p:spTree>$GRUPO$PLACEHOLDER_TITULO</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"
 
 private val TEMA: String get() {
@@ -362,7 +335,7 @@ private val TEMA: String get() {
     val cheio = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>"
     val linha = "<a:ln w=\"9525\">$cheio</a:ln>"
     val efeito = "<a:effectStyle><a:effectLst/></a:effectStyle>"
-    return "$CABECA<a:theme xmlns:a=\"$A\" name=\"Tradutor PJ\"><a:themeElements><a:clrScheme name=\"Tradutor PJ\">$cores</a:clrScheme>" +
+    return "$XML_DECLARACAO<a:theme xmlns:a=\"$A\" name=\"Tradutor PJ\"><a:themeElements><a:clrScheme name=\"Tradutor PJ\">$cores</a:clrScheme>" +
         "<a:fontScheme name=\"Tradutor PJ\"><a:majorFont>$fonte</a:majorFont><a:minorFont>$fonte</a:minorFont></a:fontScheme>" +
         "<a:fmtScheme name=\"Tradutor PJ\"><a:fillStyleLst>${cheio.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${linha.repeat(3)}</a:lnStyleLst>" +
         "<a:effectStyleLst>${efeito.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${cheio.repeat(3)}</a:bgFillStyleLst></a:fmtScheme>" +
@@ -371,7 +344,7 @@ private val TEMA: String get() {
 
 private fun empacotarPptx(slides: List<String>): ByteArray {
     fun parte(nome: String, tipo: String) = "<Override PartName=\"/ppt/$nome.xml\" ContentType=\"$tipo+xml\"/>"
-    val tipos = "$CABECA<Types xmlns=\"$PACOTE/content-types\">" +
+    val tipos = "$XML_DECLARACAO<Types xmlns=\"$OOXML_NS_PACOTE/content-types\">" +
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         parte("presentation", "$TIPO_PPT.presentation.main") +
@@ -381,36 +354,29 @@ private fun empacotarPptx(slides: List<String>): ByteArray {
         slides.indices.joinToString("") { parte("slides/slide${it + 1}", "$TIPO_PPT.slide") } +
         "</Types>"
     // rId1 = mestre, rId2 = tema, rId3 em diante = slides.
-    val apresentacao = "$CABECA<p:presentation $NAMESPACES>" +
+    val apresentacao = "$XML_DECLARACAO<p:presentation $NAMESPACES>" +
         "<p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>" +
         slides.indices.joinToString("") { "<p:sldId id=\"${256 + it}\" r:id=\"rId${3 + it}\"/>" } +
         "</p:sldIdLst><p:sldSz cx=\"$LARGURA\" cy=\"$ALTURA\"/><p:notesSz cx=\"$ALTURA\" cy=\"9144000\"/></p:presentation>"
     val alvos = listOf("slideMaster" to "slideMasters/slideMaster1.xml", "theme" to "theme/theme1.xml") +
         slides.indices.map { "slide" to "slides/slide${it + 1}.xml" }
 
-    val saida = ByteArrayOutputStream()
-    ZipOutputStream(saida).use { zip ->
-        fun gravar(nome: String, conteudo: String) {
-            zip.putNextEntry(ZipEntry(nome))
-            zip.write(conteudo.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
+    return empacotarZipUtf8 { gravar ->
         gravar("[Content_Types].xml", tipos)
-        gravar("_rels/.rels", relacoes("officeDocument" to "ppt/presentation.xml"))
+        gravar("_rels/.rels", ooxmlRelacoes("officeDocument" to "ppt/presentation.xml"))
         gravar("ppt/presentation.xml", apresentacao)
-        gravar("ppt/_rels/presentation.xml.rels", relacoes(*alvos.toTypedArray()))
+        gravar("ppt/_rels/presentation.xml.rels", ooxmlRelacoes(alvos))
         gravar("ppt/slideMasters/slideMaster1.xml", MESTRE)
         gravar(
             "ppt/slideMasters/_rels/slideMaster1.xml.rels",
-            relacoes("slideLayout" to "../slideLayouts/slideLayout1.xml", "theme" to "../theme/theme1.xml")
+            ooxmlRelacoes("slideLayout" to "../slideLayouts/slideLayout1.xml", "theme" to "../theme/theme1.xml")
         )
         gravar("ppt/slideLayouts/slideLayout1.xml", LEIAUTE)
-        gravar("ppt/slideLayouts/_rels/slideLayout1.xml.rels", relacoes("slideMaster" to "../slideMasters/slideMaster1.xml"))
+        gravar("ppt/slideLayouts/_rels/slideLayout1.xml.rels", ooxmlRelacoes("slideMaster" to "../slideMasters/slideMaster1.xml"))
         gravar("ppt/theme/theme1.xml", TEMA)
         slides.forEachIndexed { i, s ->
             gravar("ppt/slides/slide${i + 1}.xml", s)
-            gravar("ppt/slides/_rels/slide${i + 1}.xml.rels", relacoes("slideLayout" to "../slideLayouts/slideLayout1.xml"))
+            gravar("ppt/slides/_rels/slide${i + 1}.xml.rels", ooxmlRelacoes("slideLayout" to "../slideLayouts/slideLayout1.xml"))
         }
     }
-    return saida.toByteArray()
 }
