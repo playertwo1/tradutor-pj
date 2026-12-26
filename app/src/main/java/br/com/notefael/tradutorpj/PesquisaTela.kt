@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -374,14 +375,19 @@ private fun TelaCheia(titulo: String, onFechar: () -> Unit, conteudo: @Composabl
     }
 }
 
-/** Título de seção usado pelas telas de pesquisa e auditoria. */
+/** Título de seção acessível com semântica de cabeçalho para TalkBack. */
 @Composable
-fun TituloSecao(texto: String) {
+fun TituloSecao(
+    texto: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.titleMedium,
+    fontWeight: FontWeight? = FontWeight.Bold
+) {
     Text(
         texto,
-        modifier = Modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
+        modifier = modifier.then(Modifier.semantics { heading() }),
+        style = style,
+        fontWeight = fontWeight
     )
 }
 

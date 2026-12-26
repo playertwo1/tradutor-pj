@@ -23,11 +23,14 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -64,6 +67,87 @@ class MainActivity : ComponentActivity() {
     acao: () -> Unit
 ) {
     TextButton(acao, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(16.dp)) { Text(t) }
+}
+
+@Composable fun LinhaComPrefixoDecorativo(
+    prefixo: String,
+    texto: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    espacamento: Dp = 10.dp
+) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(espacamento),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(prefixo, style = style, modifier = Modifier.clearAndSetSemantics {})
+        Text(texto, style = style)
+    }
+}
+
+@Composable fun BarraAcoesCartao(
+    modifier: Modifier = Modifier,
+    conteudo: @Composable FlowRowScope.() -> Unit
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = conteudo
+    )
+}
+
+@Composable
+internal fun TelaBoasVindas(
+    aoEntrarChatGpt: () -> Unit,
+    aoEntrarGemini: () -> Unit,
+    aoContinuarOffline: () -> Unit,
+    aoAbrirBibliotecaOffline: () -> Unit
+) {
+    Spacer(Modifier.height(20.dp))
+    Surface(color = Color(0xff0d3b7a), contentColor = Color.White, shape = RoundedCornerShape(28.dp)) {
+        Column(Modifier.fillMaxWidth().padding(26.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            LinhaComPrefixoDecorativo("▂ ▅ ▇", "Tradutor PJ", style = MaterialTheme.typography.titleLarge)
+            TituloSecao(
+                "Explique números com clareza na frente do cliente",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+    listOf(
+        "Peça por voz ou texto",
+        "Contas com memória de cálculo e fonte oficial",
+        "Biblioteca offline para reusar"
+    ).forEach { item ->
+        LinhaComPrefixoDecorativo("✓", item, Modifier.padding(6.dp))
+    }
+    Botao("Entrar com ChatGPT", acao = aoEntrarChatGpt)
+    BotaoSecundario("Entrar com Gemini", acao = aoEntrarGemini)
+    BotaoSecundario("Continuar offline", acao = aoContinuarOffline)
+    BotaoTerciario("Abrir biblioteca offline", acao = aoAbrirBibliotecaOffline)
+}
+
+@Composable
+internal fun CompositorInicio(
+    pedido: String,
+    ouvir: Boolean,
+    modo: String,
+    aoMudarPedido: (String) -> Unit,
+    aoTentarDitar: () -> Unit,
+    aoCancelarDitado: () -> Unit,
+    aoEscolherModo: (String) -> Unit,
+    aoConferir: () -> Unit
+) {
+    TituloSecao("Início", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    Campo(if (ouvir) "Transcrição ao vivo" else "Peça um explicador por voz ou texto", pedido, true, f = aoMudarPedido)
+    BotaoSecundario(if (ouvir) "Microfone ativo · Parar" else "Ditar pedido", acao = aoTentarDitar)
+    if (ouvir) BotaoTerciario("Cancelar ditado", acao = aoCancelarDitado)
+    Text("Modo preferido para novos pedidos")
+    Escolha(listOf(SELECAO_AUTOMATICA) + MODOS_PEDIDO, modo, aoEscolherModo)
+    Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.", style = MaterialTheme.typography.bodySmall)
+    Botao("Conferir pedido", acao = aoConferir)
 }
 
 @Composable fun Campo(
@@ -1632,50 +1716,46 @@ fun MainActivity.Aplicativo() {
                                 }
                                 when (tela) {
                                     TELA_BOAS_VINDAS -> {
-                                        Spacer(Modifier.height(20.dp))
-                                        Surface(color = Color(0xff0d3b7a), contentColor = Color.White, shape = RoundedCornerShape(28.dp)) {
-                                            Column(Modifier.fillMaxWidth().padding(26.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                                                Text("▂ ▅ ▇   Tradutor PJ", style = MaterialTheme.typography.titleLarge)
-                                                Text("Explique números com clareza na frente do cliente", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                                        TelaBoasVindas(
+                                            aoEntrarChatGpt = { login(GPT) },
+                                            aoEntrarGemini = { login(GEM) },
+                                            aoContinuarOffline = {
+                                                navegou = true
+                                                tela = TELA_INICIO
+                                            },
+                                            aoAbrirBibliotecaOffline = {
+                                                navegou = true
+                                                tela = TELA_BIBLIOTECA
                                             }
-                                        }
-                                        listOf("Peça por voz ou texto", "Contas com memória de cálculo e fonte oficial", "Biblioteca offline para reusar").forEach { Text("✓   $it", Modifier.padding(6.dp)) }
-                                        Botao("Entrar com ChatGPT") { login(GPT) }
-                                        OutlinedButton({ login(GEM) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Entrar com Gemini") }
-                                        Botao("Continuar offline") {
-                                            navegou = true
-                                            tela = TELA_INICIO
-                                        }
-                                        TextButton({
-                                            navegou = true
-                                            tela = TELA_BIBLIOTECA
-                                        }) { Text("Abrir biblioteca offline") }
+                                        )
                                     }
                                     TELA_INICIO -> {
-                                        Text("Início", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                                        Campo(if (ouvir)"Transcrição ao vivo" else "Peça um explicador por voz ou texto", pedido, true) { mudarPedido(it) }
-                                        Botao(if (ouvir)"Microfone ativo · Parar" else "Ditar pedido") { tentarDitar() }
-                                        if (ouvir)Botao("Cancelar ditado") { soltarDitado(FimCaptura.CANCELAR) }
-                                        Text("Modo preferido para novos pedidos")
-                                        Escolha(listOf(SELECAO_AUTOMATICA) + MODOS_PEDIDO, modo) {
-                                            modo = it
-                                            preferir(CHAVE_MODO, it)
-                                        }
-                                        Text("Automático escolhe pelo pedido. A preferência não é o modo desta conversa.", style = MaterialTheme.typography.bodySmall)
-                                        Botao("Conferir pedido") {
-                                            origem = TELA_INICIO
-                                            saindo.value = false
-                                            navegou = true
-                                            ficha = null
-                                            ajuste = ""
-                                            produto = ""
-                                            produtoManual = ""
-                                            manuais = emptyList()
-                                            revisaoId = ""
-                                            historicoAberto = false
-                                            limparTroca()
-                                            conferir()
-                                        }
+                                        CompositorInicio(
+                                            pedido = pedido,
+                                            ouvir = ouvir,
+                                            modo = modo,
+                                            aoMudarPedido = { mudarPedido(it) },
+                                            aoTentarDitar = { tentarDitar() },
+                                            aoCancelarDitado = { soltarDitado(FimCaptura.CANCELAR) },
+                                            aoEscolherModo = {
+                                                modo = it
+                                                preferir(CHAVE_MODO, it)
+                                            },
+                                            aoConferir = {
+                                                origem = TELA_INICIO
+                                                saindo.value = false
+                                                navegou = true
+                                                ficha = null
+                                                ajuste = ""
+                                                produto = ""
+                                                produtoManual = ""
+                                                manuais = emptyList()
+                                                revisaoId = ""
+                                                historicoAberto = false
+                                                limparTroca()
+                                                conferir()
+                                            }
+                                        )
                                         val secoes = lembrarSecoesInicio(lista, favoritos)
                                         val fichasPorId = remember(lista) { lista.associateBy { it.id } }
                                         val aoAbrirInicio: (CartaoInicio) -> Unit = remember(fichasPorId) { { item -> fichasPorId[item.id]?.let { abrirFicha(it, "Revisar", TELA_INICIO) } } }
@@ -2516,7 +2596,9 @@ fun MainActivity.Aplicativo() {
                                                 web?.let { compartilhar(ctx, f, it, false, i, modoExportacao, aoAbrir) { motivo -> erroCompartilhar = motivo } }
                                             },
                                             painelMp4 = { i, trocarFormato, envio ->
-                                                var capitulosVideo by remember(f.id) { mutableStateOf(CapituloVideo.entries.toSet()) }
+                                                var capitulosVideo by rememberSaveable(f.id, stateSaver = capitulosVideoSaver) {
+                                                    mutableStateOf(CapituloVideo.entries.toSet())
+                                                }
                                                 PainelVideoExport(ctx, f, web, i, capitulosVideo, { capitulosVideo = it }, envio) { rotulo ->
                                                     erroCompartilhar = ""
                                                     trocarFormato(rotulo)
