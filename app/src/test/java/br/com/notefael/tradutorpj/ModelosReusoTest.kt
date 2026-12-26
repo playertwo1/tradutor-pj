@@ -206,6 +206,118 @@ class ModelosReusoTest {
         assertTrue(r.dependencias.isEmpty())
     }
 
+    @Test fun indexarESugerirProduzemMesmaOrdemEPorquesQueCaminhoDireto() {
+        val v1 = legado().copy(id = "a-v1", versao = 1, data = 1_690_000_000_000)
+        val v2 = legado().copy(id = "a-v2", versao = 2, data = 1_700_000_000_000)
+        val hibrido = envelope().copy(id = "b", grupo = "grupo-b", data = 1_710_000_000_000)
+        val extraCampos = legado().copy(
+            id = "c",
+            grupo = "grupo-c",
+            data = 1_720_000_000_000,
+            dados = registro().put("lance", 25).put("reserva", 5).toString()
+        )
+        val rascunho = legado().copy(id = "d", grupo = "grupo-d", aprovada = false)
+        val outroProduto = legado().copy(id = "e", grupo = "grupo-e", produto = "Antecipação")
+        val corrompido = legado().copy(id = "f", grupo = "grupo-f", dados = "{json-invalido")
+        val fichas = listOf(v1, v2, hibrido, extraCampos, rascunho, outroProduto, corrompido)
+
+        assertTrue(indexarEstruturas(fichas, "   ", memoriaLigada = true).isEmpty())
+
+        val indexadas = indexarEstruturas(fichas, "Consórcio", memoriaLigada = true)
+        assertEquals(3, indexadas.size)
+        assertEquals(setOf("a-v2", "b", "c"), indexadas.map { it.origem.id }.toSet())
+
+        val pedidos = listOf(
+            PedidoDeReuso("Consórcio"),
+            PedidoDeReuso("Consórcio", setOf("valor", "prazo"), null),
+            PedidoDeReuso("Consórcio", setOf("lance", "reserva", "faturamentoMensal"), true),
+            PedidoDeReuso("Consórcio", setOf("lance", "reserva"), false)
+        )
+        for (pedido in pedidos) {
+            assertEquals(
+                sugerirEstruturas(fichas, pedido, memoriaLigada = true),
+                sugerirEstruturas(indexadas, pedido)
+            )
+        }
+
+        val indexadasGrupoAtual = indexarEstruturas(fichas, "Consórcio", memoriaLigada = false, grupoAtual = "grupo-b")
+        assertEquals(
+            sugerirEstruturas(fichas, PedidoDeReuso("Consórcio", setOf("faturamentoMensal")), false, "grupo-b"),
+            sugerirEstruturas(indexadasGrupoAtual, PedidoDeReuso("Consórcio", setOf("faturamentoMensal")))
+        )
+
+        // Paridade de painelDeModelos em todos os ramos de aviso.
+        assertEquals(
+            painelDeModelos(fichas, "", "valor", memoriaLigada = true),
+            painelDeModelos(indexadas, "", "valor", memoriaLigada = true)
+        )
+        assertEquals(
+            painelDeModelos(fichas, "Consórcio", "lance, prazo", memoriaLigada = true),
+            painelDeModelos(indexadas, "Consórcio", "lance, prazo", memoriaLigada = true)
+        )
+        val semResultados = indexarEstruturas(fichas, "Capital de Giro", memoriaLigada = true)
+        assertEquals(
+            painelDeModelos(fichas, "Capital de Giro", "valor", memoriaLigada = true),
+            painelDeModelos(semResultados, "Capital de Giro", "valor", memoriaLigada = true)
+        )
+        val semMemoria = indexarEstruturas(fichas, "Consórcio", memoriaLigada = false)
+        assertEquals(
+            painelDeModelos(fichas, "Consórcio", "valor", memoriaLigada = false),
+            painelDeModelos(semMemoria, "Consórcio", "valor", memoriaLigada = false)
+        )
+        val comIniciais = combinarComModelosIniciais(fichas)
+        val iniciaisIndexadas = indexarEstruturas(comIniciais, "Consórcio", memoriaLigada = false)
+        assertEquals(
+            painelDeModelos(comIniciais, "Consórcio", "valor", memoriaLigada = false),
+            painelDeModelos(iniciaisIndexadas, "Consórcio", "valor", memoriaLigada = false)
+        )
+    }
+
+    @Test fun benchmarkIndexadoVsDiretoEm50HibridosAprovados() {
+        val base = envelope()
+        val fichas = (1..50).map { i ->
+            val dados = JSONObject(base.dados)
+            dados.getJSONObject("visual").getJSONObject("dadosIniciais").put("campoExtra$i", i * 10)
+            base.copy(
+                id = "hib-$i",
+                grupo = "grupo-hib-$i",
+                data = 1_700_000_000_000L + i * 1_000L,
+                dados = dados.toString()
+            )
+        }
+        val consultas = listOf(
+            PedidoDeReuso("Consórcio", setOf("valor", "prazo", "campoExtra10"), true),
+            PedidoDeReuso("Consórcio", setOf("faturamentoMensal", "campoExtra25"), true),
+            PedidoDeReuso("Consórcio", setOf("valor", "taxa", "campoExtra50"), null),
+            PedidoDeReuso("Consórcio", setOf("prazo"), false),
+            PedidoDeReuso("Consórcio", setOf("valor", "prazo", "taxa", "faturamentoMensal"), true)
+        )
+
+        // Aquecimento
+        val indexadas = indexarEstruturas(fichas, "Consórcio", memoriaLigada = true)
+        assertEquals(50, indexadas.size)
+        sugerirEstruturas(fichas, consultas.first(), memoriaLigada = true)
+        sugerirEstruturas(indexadas, consultas.first())
+
+        val inicioDireto = System.nanoTime()
+        val resultadosDireto = consultas.map { sugerirEstruturas(fichas, it, memoriaLigada = true) }
+        val tempoDiretoNs = System.nanoTime() - inicioDireto
+
+        val inicioIndexado = System.nanoTime()
+        val resultadosIndexado = consultas.map { sugerirEstruturas(indexadas, it) }
+        val tempoIndexadoNs = System.nanoTime() - inicioIndexado
+
+        println(
+            "Benchmark 50 híbridos (${consultas.size} consultas): " +
+                "direto=${tempoDiretoNs / 1_000_000.0}ms, indexado=${tempoIndexadoNs / 1_000_000.0}ms"
+        )
+        assertEquals(resultadosDireto, resultadosIndexado)
+        assertTrue(
+            "Esperado caminho indexado (${tempoIndexadoNs}ns) mais rápido que direto (${tempoDiretoNs}ns)",
+            tempoIndexadoNs < tempoDiretoNs
+        )
+    }
+
     private companion object {
         const val JS = "// NOTA-SECRETA-A\nvar base=137911; var quem='Padaria Aurora Teste'; var u='http://exemplo'; " +
             "el('resultado').textContent=base+d.valor/* METADADO-A */;"

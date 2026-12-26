@@ -21,6 +21,9 @@ enum class CaminhoReuso { REUTILIZAR_ESTRUTURA, ADAPTAR_COPIA, DO_ZERO }
 /** O que se pretende montar. `hibrido` nulo aceita os dois formatos. */
 data class PedidoDeReuso(val produto: String, val campos: Set<String> = emptySet(), val hibrido: Boolean? = null)
 
+/** Metadados extraídos uma vez de uma ficha aprovada para ranquear sugestões sem reanalisar JSON. */
+data class EstruturaIndexada(val origem: Ficha, val campos: Set<String>, val hibrido: Boolean)
+
 data class EstruturaSugerida(val origem: Ficha, val campos: Set<String>, val hibrido: Boolean, val porques: List<String>)
 
 data class RevalidacaoReuso(val referencias: List<String>, val limites: List<String>, val dependencias: List<String>) {
@@ -56,32 +59,63 @@ private fun camposDaEstrutura(f: Ficha): Set<String> = JSONObject(f.dadosDoLeito
 }.toSortedSet()
 
 /**
+ * Filtra aprovados elegíveis (a última versão de cada atendimento) do `produto` e extrai campos e formato uma vez.
+ * Retorna vazio quando `produto` estiver em branco; registros com JSON malformado são ignorados silenciosamente.
+ */
+fun indexarEstruturas(
+    fichas: List<Ficha>,
+    produto: String,
+    memoriaLigada: Boolean,
+    grupoAtual: String? = null
+): List<EstruturaIndexada> {
+    if (produto.isBlank()) return emptyList()
+    return fichas.filter { it.aprovada && it.produto == produto && (memoriaLigada || it.grupo == grupoAtual || ehModeloInicial(it)) }
+        .groupBy { it.grupo }.values.map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
+        .mapNotNull { f ->
+            runCatching {
+                EstruturaIndexada(f, camposDaEstrutura(f), visualEmbutido(f.dados) != null)
+            }.getOrNull()
+        }
+}
+
+/** Ranqueia estruturas já indexadas para o `pedido`, reaproveitando a contagem de campos em comum. */
+fun sugerirEstruturas(indexadas: List<EstruturaIndexada>, pedido: PedidoDeReuso): List<EstruturaSugerida> = indexadas
+    .filter { it.origem.produto == pedido.produto }
+    .map { item ->
+        val f = item.origem
+        val campos = item.campos
+        val hibrido = item.hibrido
+        val comuns = campos.intersect(pedido.campos)
+        val porques = mutableListOf("Mesmo produto: ${f.produto}")
+        if (comuns.isNotEmpty()) {
+            porques += "Campos em comum: ${comuns.joinToString()}"
+        } else if (campos.isNotEmpty()) {
+            porques += "Campos da estrutura: ${campos.joinToString()}"
+        }
+        val formato = if (hibrido) "híbrido, com interação própria" else "padrão do app"
+        porques += if (pedido.hibrido == hibrido) "Mesmo formato pedido: $formato" else "Formato: $formato"
+        EstruturaSugerida(f, campos, hibrido, porques) to comuns.size
+    }
+    .sortedWith(
+        compareByDescending<Pair<EstruturaSugerida, Int>> { it.second }
+            .thenByDescending { it.first.hibrido == pedido.hibrido }
+            .thenByDescending { it.first.origem.data }
+    )
+    .map { it.first }
+
+/**
  * Só aprovados, a última versão de cada atendimento, do mesmo produto.
  * Com a memória desligada, apenas o próprio atendimento (`grupoAtual`); sem ele, nada.
  */
-fun sugerirEstruturas(fichas: List<Ficha>, pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null): List<EstruturaSugerida> = fichas.filter { it.aprovada && it.produto == pedido.produto && (memoriaLigada || it.grupo == grupoAtual || ehModeloInicial(it)) }
-    .groupBy { it.grupo }.values.map { grupo -> grupo.maxWith(compareBy<Ficha> { it.versao }.thenBy { it.data }) }
-    .mapNotNull { f ->
-        runCatching {
-            val campos = camposDaEstrutura(f)
-            val hibrido = visualEmbutido(f.dados) != null
-            val comuns = campos.intersect(pedido.campos)
-            val porques = mutableListOf("Mesmo produto: ${f.produto}")
-            if (comuns.isNotEmpty()) {
-                porques += "Campos em comum: ${comuns.joinToString()}"
-            } else if (campos.isNotEmpty()) {
-                porques += "Campos da estrutura: ${campos.joinToString()}"
-            }
-            val formato = if (hibrido) "híbrido, com interação própria" else "padrão do app"
-            porques += if (pedido.hibrido == hibrido) "Mesmo formato pedido: $formato" else "Formato: $formato"
-            EstruturaSugerida(f, campos, hibrido, porques)
-        }.getOrNull()
-    }
-    .sortedWith(
-        compareByDescending<EstruturaSugerida> { it.campos.intersect(pedido.campos).size }
-            .thenByDescending { it.hibrido == pedido.hibrido }
-            .thenByDescending { it.origem.data }
-    )
+fun sugerirEstruturas(
+    fichas: List<Ficha>,
+    pedido: PedidoDeReuso,
+    memoriaLigada: Boolean,
+    grupoAtual: String? = null
+): List<EstruturaSugerida> = sugerirEstruturas(
+    indexarEstruturas(fichas, pedido.produto, memoriaLigada, grupoAtual),
+    pedido
+)
 
 fun Biblioteca.sugerirEstruturas(pedido: PedidoDeReuso, memoriaLigada: Boolean, grupoAtual: String? = null) = sugerirEstruturas(dao.todas(), pedido, memoriaLigada, grupoAtual)
 
