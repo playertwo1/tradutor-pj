@@ -29,11 +29,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -128,6 +134,35 @@ private fun rotuloDoParametro(chave: String) = when (chave) {
 
 private data class Preparado(val registroId: String, val arquivos: List<File>, val mime: String)
 
+private val escolhaCentralSaver: Saver<EscolhaCentral, Any> = listSaver(
+    save = {
+        listOf(
+            ArrayList(it.ids.sorted()),
+            it.versao.name,
+            it.alcance.name,
+            ArrayList(it.parametros.sorted()),
+            it.formato.name,
+            it.tom.name
+        )
+    },
+    restore = { salvo ->
+        @Suppress("UNCHECKED_CAST")
+        EscolhaCentral(
+            ids = (salvo[0] as? List<String>)?.toSet() ?: setOf("original"),
+            versao = runCatching { VersaoMaterial.valueOf(salvo[1] as String) }.getOrDefault(VersaoMaterial.RESUMIDA),
+            alcance = runCatching { AlcanceHtml.valueOf(salvo[2] as String) }.getOrDefault(AlcanceHtml.CONGELADO),
+            parametros = (salvo[3] as? List<String>)?.toSet() ?: emptySet(),
+            formato = runCatching { FormatoCentral.valueOf(salvo[4] as String) }.getOrDefault(FormatoCentral.PDF),
+            tom = runCatching { TomMensagem.valueOf(salvo[5] as String) }.getOrDefault(TomMensagem.PROFISSIONAL)
+        )
+    }
+)
+
+private val comparacaoSaver: Saver<Pair<String, List<String>>?, Any> = listSaver(
+    save = { par -> if (par == null) emptyList() else listOf(par.first) + par.second },
+    restore = { salvo -> if (salvo.isEmpty()) null else salvo.first() to salvo.drop(1) }
+)
+
 @Composable
 private fun <T> Opcoes(itens: List<T>, rotulo: (T) -> String, marcado: (T) -> Boolean, aoToque: (T) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,7 +175,7 @@ private fun <T> Opcoes(itens: List<T>, rotulo: (T) -> String, marcado: (T) -> Bo
 @Composable
 private fun Secao(titulo: String, conteudo: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(titulo, style = MaterialTheme.typography.titleMedium)
+        Text(titulo, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         conteudo()
     }
 }
@@ -174,11 +209,13 @@ fun CentralCompartilhamento(
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
     val cenarios = listaDeCenarios.getOrDefault(emptyList())
     val pacote = remember(f.id, f.dados) { cenariosDeExportacao(f.produto, f.dados) }
-    var pacoteAtual by remember(f.id) {
+    var pacoteAtual by rememberSaveable(f.id) {
         mutableStateOf(pacote.getOrNull(runCatching { JSONObject(f.dadosDoLeitor()).optInt("selecionado", 0) }.getOrDefault(0)) ?: "")
     }
     val indicePacote = pacote.indexOf(pacoteAtual).takeIf { it >= 0 }
-    var escolha by remember(f.id) { mutableStateOf(EscolhaCentral(formato = formatoInicial(formatoAtual))) }
+    var escolha by rememberSaveable(f.id, stateSaver = escolhaCentralSaver) {
+        mutableStateOf(EscolhaCentral(formato = formatoInicial(formatoAtual)))
+    }
     var erro by remember(f.id) { mutableStateOf<String?>(null) }
     var pronto by remember(f.id) { mutableStateOf<Preparado?>(null) }
     var preparandoFormato by remember(f.id) { mutableStateOf<FormatoCentral?>(null) }
@@ -186,9 +223,10 @@ fun CentralCompartilhamento(
     val guardaPreparar = remember(f.id) { GuardaReentrada() }
     val guardaFolha = remember(f.id) { GuardaReentrada() }
     var copiado by remember(f.id) { mutableStateOf(false) }
-    var personalizado by remember(f.id) { mutableStateOf("") }
-    var textoMensagem by remember(f.id) { mutableStateOf("") }
-    var comparacao by remember(f.id) { mutableStateOf<Pair<String, List<String>>?>(null) }
+    var personalizado by rememberSaveable(f.id) { mutableStateOf("") }
+    var textoMensagem by rememberSaveable(f.id) { mutableStateOf("") }
+    var ultimaMensagemGerada by rememberSaveable(f.id) { mutableStateOf<String?>(null) }
+    var comparacao by rememberSaveable(f.id, stateSaver = comparacaoSaver) { mutableStateOf<Pair<String, List<String>>?>(null) }
     var versaoDoHistorico by remember(f.id) { mutableIntStateOf(0) }
     val historico by produceState(emptyList<RegistroPreparacao>(), f.id, versaoDoHistorico) {
         value = withContext(Dispatchers.IO) {
@@ -208,8 +246,12 @@ fun CentralCompartilhamento(
         material.mapCatching { textoDaMensagem(it, escolha.tom, personalizado) }
     }
     LaunchedEffect(mensagemGerada) {
-        textoMensagem = mensagemGerada.getOrDefault("")
-        copiado = false
+        val gerada = mensagemGerada.getOrDefault("")
+        if (gerada != ultimaMensagemGerada) {
+            textoMensagem = gerada
+            ultimaMensagemGerada = gerada
+            copiado = false
+        }
     }
 
     fun historicoFalhou(e: Throwable) {
@@ -323,7 +365,7 @@ fun CentralCompartilhamento(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Central de compartilhamento", style = MaterialTheme.typography.headlineSmall)
+        Text("Central de compartilhamento", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Text("Só o aprovado é enviado. A folha do Android abre apenas quando você toca; não há confirmação de recebimento.", style = MaterialTheme.typography.bodyMedium)
 
         if (estadoCapitulos != null) {
@@ -350,11 +392,12 @@ fun CentralCompartilhamento(
                     )
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "Formato ativo: ${formatoCapitulos.rotulo}",
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -464,7 +507,13 @@ fun CentralCompartilhamento(
                         guardar { registro }
                     }
                 }
-                if (copiado) Text("Texto copiado. Nada foi enviado.", style = MaterialTheme.typography.bodyMedium)
+                if (copiado) {
+                    Text(
+                        "Texto copiado. Nada foi enviado.",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
             else -> Secao("4. Arquivo") {
                 if (escolha.formato == FormatoCentral.PNG || escolha.formato == FormatoCentral.CARDS) {
@@ -535,7 +584,11 @@ fun CentralCompartilhamento(
                         }
                     }
                 } else {
-                    Text("Pronto: " + atual.arquivos.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Pronto: " + atual.arquivos.joinToString(", ") { it.name },
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Botao("Abrir folha do Android") {
                         depoisDeConferir {
                             runCatching { abrirFolhaArquivos(ctx, atual.arquivos, atual.mime) }
@@ -552,7 +605,13 @@ fun CentralCompartilhamento(
             }
         }
 
-        erro?.let { Text("Bloqueado: $it", color = MaterialTheme.colorScheme.error) }
+        erro?.let {
+            Text(
+                "Bloqueado: $it",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                color = MaterialTheme.colorScheme.error
+            )
+        }
 
         if (historico.isNotEmpty()) {
             Secao("Histórico de preparações") {
@@ -565,31 +624,43 @@ fun CentralCompartilhamento(
                         )
                         Text(r.cenarios.joinToString { it.nome }, style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton({ comparacao = r.id to runCatching { compararComAtual(r, f) }.getOrElse { listOf(it.message ?: "Não foi possível comparar.") } }) {
+                            TextButton(
+                                onClick = { comparacao = r.id to runCatching { compararComAtual(r, f) }.getOrElse { listOf(it.message ?: "Não foi possível comparar.") } },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Comparar com atual")
                             }
                             if (r.versaoMaterial != null) {
-                                TextButton({
-                                    runCatching { reproduzirPreparacao(r, f) }
-                                        .onSuccess { comparacao = r.id to listOf("Reproduzido com as premissas originais: ${it.cenarios.size} cenário(s). Revise antes de enviar.") }
-                                        .onFailure { comparacao = r.id to listOf(it.message ?: "Não foi possível reproduzir.") }
-                                }) { Text("Reproduzir") }
+                                TextButton(
+                                    onClick = {
+                                        runCatching { reproduzirPreparacao(r, f) }
+                                            .onSuccess { comparacao = r.id to listOf("Reproduzido com as premissas originais: ${it.cenarios.size} cenário(s). Revise antes de enviar.") }
+                                            .onFailure { comparacao = r.id to listOf(it.message ?: "Não foi possível reproduzir.") }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) { Text("Reproduzir") }
                             }
                             if (r.estado == EstadoPreparacao.PREPARADO || r.estado == EstadoPreparacao.FOLHA_ABERTA) {
-                                TextButton({
-                                    scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.CANCELADO) } } }
-                                            .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
-                                    }
-                                }) { Text("Cancelar") }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.CANCELADO) } } }
+                                                .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) { Text("Cancelar") }
                             }
                             if (r.estado == EstadoPreparacao.FOLHA_ABERTA) {
-                                TextButton({
-                                    scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.ENTREGA_DECLARADA) } } }
-                                            .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
-                                    }
-                                }) { Text("Declarar entrega") }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.ENTREGA_DECLARADA) } } }
+                                                .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) { Text("Declarar entrega") }
                             }
                         }
                         comparacao?.takeIf { it.first == r.id }?.let { (_, linhas) ->
