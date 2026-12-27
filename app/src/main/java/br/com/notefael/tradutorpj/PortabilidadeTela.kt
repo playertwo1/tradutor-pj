@@ -1,15 +1,21 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +31,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.util.Locale
@@ -114,40 +121,99 @@ fun formatarBytes(bytes: Long): String {
     }
 }
 
+data class ResumoEscopoBackup(
+    val aprovadosColecoesEFavoritos: Int = 0,
+    val rascunhos: Int = 0,
+    val materiaisEMemorias: Int = 0,
+    val regras: Int = 0,
+    val temMeuJeito: Boolean = false,
+    val meuJeitoAtivo: Boolean = false
+)
+
+/** Calcula os totais ao vivo dos 5 conjuntos incluídos no backup completo, excluindo conversas temporárias. */
+fun resumoEscopoBackup(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): ResumoEscopoBackup {
+    val permitidas = local.fichas.filter { it.grupo !in gruposTemporarios }
+    val aprovadas = permitidas.count { it.aprovada }
+    val rascunhos = permitidas.count { !it.aprovada }
+    val grupos = permitidas.map { it.grupo }.toSet()
+    val colecoes = local.colecoes.colecoes.count { c -> c.grupos.isEmpty() || c.grupos.any { it in grupos } }
+    val favoritos = (local.favoritos intersect grupos).size
+    val materiaisEMemorias = contarMateriaisExportaveis(local.conhecimento) + contarMemoriasExportaveis(local.conhecimento)
+    val regras = contarRegrasExportaveis(local.regras)
+    val temMeuJeito = local.meuJeito.amostra.isNotBlank()
+    return ResumoEscopoBackup(
+        aprovadosColecoesEFavoritos = aprovadas + colecoes + favoritos,
+        rascunhos = rascunhos,
+        materiaisEMemorias = materiaisEMemorias,
+        regras = regras,
+        temMeuJeito = temMeuJeito,
+        meuJeitoAtivo = temMeuJeito && local.meuJeito.ligado
+    )
+}
+
 data class ResumoPrevia(val titulo: String, val linhas: List<String>, val podeConfirmar: Boolean, val conflitos: Int)
 
 /** Texto da prévia. Só descreve; quem grava é [restaurarPortavel], depois da confirmação. */
 fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
     val a = previa.acervo
+    val conflitos = previa.totalConflitos
     val linhas = mutableListOf(
-        "Novos: ${a.novos.size} · Em conflito: ${a.conflitos.size} · Já existentes: ${a.duplicadas}",
-        "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}",
-        "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada."
+        "Novos: ${a.novos.size} · Em conflito: $conflitos · Já existentes: ${a.duplicadas}",
+        "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}"
     )
-    if (a.conflitos.isNotEmpty()) {
+    if (previa.incluiEspacoCompleto) {
+        linhas += "Rascunhos: ${previa.rascunhos} · Materiais: ${previa.materiais} · Memórias: ${previa.memorias}"
+        linhas += "Regras pessoais: ${previa.regras} · Meu jeito de escrever: ${if (previa.temMeuJeito) "incluído" else "não incluído"}"
+    }
+    linhas += "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada."
+    if (conflitos > 0) {
         linhas += "Conflitos ficam como estão, a menos que você marque substituir. Nada é apagado sem essa escolha."
     }
     if (a.rejeitados.isNotEmpty()) {
         linhas += "${a.rejeitados.size} registro(s) inválido(s). O pacote inteiro é recusado e nada será importado."
     }
-    return ResumoPrevia("Prévia da importação", linhas, previa.podeRestaurar, a.conflitos.size)
+    return ResumoPrevia("Prévia da importação", linhas, previa.podeRestaurar, conflitos)
 }
 
 fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
     ResultadoRestauracao.NaoConfirmada -> "Importação cancelada. Nada foi alterado."
-    is ResultadoRestauracao.Restaurada -> if (r.gravadas.isEmpty()) {
-        "Nenhum explicador novo. Os que já estavam aqui ficaram como estavam."
-    } else {
-        "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+    is ResultadoRestauracao.Restaurada -> {
+        val extras = buildList {
+            if (r.materiais > 0) add("${r.materiais} material(is)")
+            if (r.memorias > 0) add("${r.memorias} memória(s)")
+            if (r.regras > 0) add("${r.regras} regra(s)")
+            if (r.meuJeito) add("meu jeito de escrever")
+        }
+        when {
+            r.gravadas.isEmpty() && extras.isEmpty() ->
+                "Nenhum explicador novo. Os que já estavam aqui ficaram como estavam."
+            r.gravadas.isEmpty() ->
+                "Backup restaurado: ${extras.joinToString(", ")}."
+            extras.isEmpty() ->
+                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+            else ->
+                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão. Também restaurados: ${extras.joinToString(", ")}."
+        }
     }
     is ResultadoRestauracao.Falhou -> r.motivo
 }
 
 fun mensagemExportacao(r: ResultadoExportacao): String = when (r) {
-    is ResultadoExportacao.Exportada ->
-        "Biblioteca exportada: ${r.pacote.fichas} explicador(es) aprovado(s), " +
-            "${r.pacote.colecoes} coleção(ões), ${r.pacote.favoritos} favorito(s)." +
-            (if (r.pacote.recusadas > 0) " ${r.pacote.recusadas} ficaram de fora por não passarem na conferência." else "")
+    is ResultadoExportacao.Exportada -> {
+        val p = r.pacote
+        val partes = buildList {
+            if (p.fichas > 0) add("${p.fichas} explicador(es) aprovado(s)")
+            if (p.rascunhos > 0) add("${p.rascunhos} rascunho(s)")
+            if (p.colecoes > 0) add("${p.colecoes} coleção(ões)")
+            if (p.favoritos > 0) add("${p.favoritos} favorito(s)")
+            if (p.materiais > 0) add("${p.materiais} material(is)")
+            if (p.memorias > 0) add("${p.memorias} memória(s)")
+            if (p.regras > 0) add("${p.regras} regra(s)")
+            if (p.meuJeito) add("meu jeito de escrever")
+        }
+        "Backup completo exportado: ${partes.joinToString(", ")}." +
+            (if (p.recusadas > 0) " ${p.recusadas} ficaram de fora por não passarem na conferência." else "")
+    }
     is ResultadoExportacao.Falhou -> r.motivo
 }
 
@@ -186,6 +252,38 @@ fun AvisoDeStatus(
 }
 
 @Composable
+private fun LinhaResumoBackup(
+    rotulo: String,
+    valor: String,
+    corRotulo: Color = MaterialTheme.colorScheme.onSurface,
+    corValor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = rotulo,
+            style = MaterialTheme.typography.bodyMedium,
+            color = corRotulo,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = valor,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = corValor
+        )
+    }
+}
+
+private fun formatarContagem(quantidade: Int, singular: String, plural: String): String = "$quantidade ${if (quantidade == 1) singular else plural}"
+
+@Composable
 fun PortabilidadeTela(
     contexto: Context,
     bib: Biblioteca,
@@ -196,14 +294,19 @@ fun PortabilidadeTela(
     onImportar: () -> Unit,
     onConfirmar: (substituirConflitos: Boolean) -> Unit,
     onCancelar: () -> Unit,
-    medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp
+    medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp,
+    lerEscopo: (Context, Biblioteca) -> ResumoEscopoBackup = ::resumoEscopoDoApp,
+    corRascunho: Color = corDeRascunho(false)
 ) {
     var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
+    var escopo by remember { mutableStateOf(ResumoEscopoBackup()) }
     var medicaoFalhou by remember { mutableStateOf(false) }
     var tentativaMedicao by remember { mutableStateOf(0) }
-    // Mede de novo depois de cada exportação, importação ou nova tentativa manual.
+    // Mede e atualiza as contagens do backup depois de cada exportação, importação ou nova tentativa manual.
     LaunchedEffect(mensagem, tentativaMedicao) {
         medicaoFalhou = false
+        val lidoEscopo = withContext(Dispatchers.IO) { runCatching { lerEscopo(contexto, bib) }.getOrNull() }
+        if (lidoEscopo != null) escopo = lidoEscopo
         val r = withContext(Dispatchers.IO) { runCatching { medirEspaco(contexto, bib) } }
         medicao = r.getOrNull()
         medicaoFalhou = r.isFailure
@@ -213,20 +316,67 @@ fun PortabilidadeTela(
         if (previa == null) substituir = false
     }
     val controlesHabilitados = !fase.ocupada
+    val divisorCor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TituloSecao("Exportar e importar")
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    text = "Backup completo do espaço de trabalho",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                LinhaResumoBackup(
+                    rotulo = "Explicadores aprovados, coleções e favoritos",
+                    valor = formatarContagem(escopo.aprovadosColecoesEFavoritos, "item", "itens")
+                )
+                HorizontalDivider(color = divisorCor)
+                LinhaResumoBackup(
+                    rotulo = "Rascunhos em andamento",
+                    valor = formatarContagem(escopo.rascunhos, "rascunho", "rascunhos"),
+                    corRotulo = corRascunho,
+                    corValor = corRascunho
+                )
+                HorizontalDivider(color = divisorCor)
+                LinhaResumoBackup(
+                    rotulo = "Base de conhecimento e memórias",
+                    valor = formatarContagem(escopo.materiaisEMemorias, "material", "materiais")
+                )
+                HorizontalDivider(color = divisorCor)
+                LinhaResumoBackup(
+                    rotulo = "Regras pessoais",
+                    valor = formatarContagem(escopo.regras, "regra", "regras")
+                )
+                HorizontalDivider(color = divisorCor)
+                val statusJeito = when {
+                    escopo.meuJeitoAtivo -> "Ativo"
+                    escopo.temMeuJeito -> "Salvo"
+                    else -> "Não definido"
+                }
+                LinhaResumoBackup(
+                    rotulo = "Meu jeito de escrever",
+                    valor = statusJeito,
+                    corValor = if (escopo.meuJeitoAtivo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Text(
-            "O pacote leva só explicadores aprovados, coleções e favoritos. Na volta, tudo entra como rascunho.",
-            style = MaterialTheme.typography.bodySmall
+            text = "Ficam de fora apenas login, anexos binários e conversas temporárias. Na importação, explicadores entram como rascunho para revisão.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(
-            "Ficam de fora: rascunhos, anexos, materiais, memórias, regras pessoais, preferências, login e conversas temporárias. " +
-                "Eles só existem neste aparelho: desinstalar o app ou trocar de celular apaga.",
-            style = MaterialTheme.typography.bodySmall
-        )
-        BotaoSecundario("Exportar biblioteca", enabled = controlesHabilitados) { onExportar() }
-        BotaoSecundario("Importar biblioteca", enabled = controlesHabilitados) { onImportar() }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Botao("Exportar backup completo", enabled = controlesHabilitados) { onExportar() }
+            BotaoSecundario("Importar backup", enabled = controlesHabilitados) { onImportar() }
+        }
 
         val textoFase = fase.textoStatus
         if (textoFase != null) {
@@ -265,6 +415,8 @@ fun PortabilidadeTela(
             if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
             BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
         }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
         // Por último: a medição chega depois e cresce. Acima dos botões, empurraria o toque para fora deles.
         TituloSecao("Armazenamento")

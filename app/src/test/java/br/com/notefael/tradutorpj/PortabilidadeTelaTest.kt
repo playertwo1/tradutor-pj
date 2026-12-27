@@ -66,11 +66,19 @@ class PortabilidadeTelaTest {
         }
         override fun definir(preferencia: Preferencia) {
             escrever()
-            estado = if (preferencia.chave == CHAVE_COLECOES) {
-                estado.copy(colecoes = lerColecoes(preferencia.valor))
-            } else {
-                estado.copy(favoritos = lerFavoritos(preferencia.valor))
+            estado = when (preferencia.chave) {
+                CHAVE_COLECOES -> estado.copy(colecoes = lerColecoes(preferencia.valor))
+                CHAVE_REGRAS -> estado.copy(regras = EstadoRegras.deJson(preferencia.valor))
+                else -> estado.copy(favoritos = lerFavoritos(preferencia.valor))
             }
+        }
+        override fun prepararConhecimento(base: BaseConhecimento) {
+            escrever()
+            estado = estado.copy(conhecimento = base)
+        }
+        override fun prepararMeuJeito(jeito: MeuJeito) {
+            escrever()
+            estado = estado.copy(meuJeito = jeito)
         }
         override fun excluirAprovacao(grupo: String) = Unit
         override fun apagarCongelado(ficha: Ficha) {
@@ -101,27 +109,29 @@ class PortabilidadeTelaTest {
     @Test fun idaEVoltaConferemTotaisEEntramComoRascunhoSoDepoisDaConfirmacao() {
         val p = pacote()
         assertEquals(4, p.fichas)
+        assertEquals(1, p.rascunhos)
         val previa = previaRestauracao(p.texto, emptyList())
         val resumo = resumoDaPrevia(previa)
         assertTrue(resumo.podeConfirmar)
         assertEquals(0, resumo.conflitos)
-        assertTrue(resumo.linhas.first().contains("Novos: 4"))
+        assertTrue(resumo.linhas.first().contains("Novos: 5"))
+        assertTrue(resumo.linhas.any { it.contains("Rascunhos: 1") })
         assertEquals(2, previa.colecoes.size)
         assertEquals(2, previa.favoritos)
 
         val perfil = PerfilFalso()
         val r = restaurarPortavel(previa, perfil, confirmado = true)
         assertTrue(r is ResultadoRestauracao.Restaurada)
-        assertEquals("4 explicador(es) importado(s) como rascunho para revisão.", mensagemResultado(r))
-        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1, "outra" to 1), perfil.estado.fichas.map { it.id to it.versao }.toSet())
+        assertEquals("5 explicador(es) importado(s) como rascunho para revisão.", mensagemResultado(r))
+        assertEquals(setOf("a1" to 1, "a2" to 2, "b" to 1, "outra" to 1, "rascunho" to 1), perfil.estado.fichas.map { it.id to it.versao }.toSet())
         assertTrue(perfil.estado.fichas.none { it.aprovada })
         assertEquals(setOf("ga", "gr"), perfil.estado.favoritos)
         assertEquals(listOf(setOf("ga", "gr"), setOf("gr")), perfil.estado.colecoes.colecoes.map { it.grupos })
     }
 
-    @Test fun exportacaoNaoLevaRascunhoNemCredencial() {
+    @Test fun exportacaoIncluiRascunhoNaoTemporarioENaoLevaCredencial() {
         val texto = pacote().texto.lowercase()
-        assertFalse(texto.contains("rascunho"))
+        assertTrue(texto.contains("rascunho"))
         for (proibido in listOf("token", "senha", "password", "oauth", "credencial")) assertFalse(proibido, texto.contains(proibido))
     }
 
@@ -285,7 +295,7 @@ class PortabilidadeTelaTest {
 
         val perfil = PerfilFalso()
         assertTrue(restaurarPortavel(previaRestauracao(p.texto, emptyList()), perfil, confirmado = true) is ResultadoRestauracao.Restaurada)
-        assertEquals(setOf("a1", "a2", "b", "outra"), perfil.estado.fichas.map { it.id }.toSet())
+        assertEquals(setOf("a1", "a2", "b", "outra", "rascunho"), perfil.estado.fichas.map { it.id }.toSet())
         assertEquals(setOf("ga", "gr"), perfil.estado.favoritos)
         assertEquals(listOf("Comércio", "Mesa"), perfil.estado.colecoes.colecoes.map { it.nome })
         assertEquals(listOf(setOf("ga", "gr"), setOf("gr")), perfil.estado.colecoes.colecoes.map { it.grupos })
@@ -409,7 +419,7 @@ class PortabilidadeTelaTest {
             val perfil = PerfilFalso()
             val previa = previaRestauracao(lerPacote(ByteArrayInputStream(saida.toByteArray())), emptyList())
             assertTrue(restaurarPortavel(previa, perfil, confirmado = true) is ResultadoRestauracao.Restaurada)
-            assertEquals(setOf("a1", "a2", "b", "outra"), perfil.estado.fichas.map { it.id }.toSet())
+            assertEquals(setOf("a1", "a2", "b", "outra", "rascunho"), perfil.estado.fichas.map { it.id }.toSet())
             assertEquals(setOf("ga", "gr"), perfil.estado.favoritos)
             assertEquals(listOf("Comércio", "Mesa"), perfil.estado.colecoes.colecoes.map { it.nome })
         } finally {
@@ -440,15 +450,22 @@ class PortabilidadeTelaTest {
     }
 
     @Test fun bloqueiosDeAcervoVazioOuSemEspacoRecusamAntesDoSeletor() {
-        val semAprovados = prepararExportacaoDoAcervo(
-            AcervoLocal(listOf(ficha("r1", aprovada = false))),
+        val vazio = prepararExportacaoDoAcervo(
+            AcervoLocal(),
             gruposTemporarios = emptySet(),
             espacoLivre = Long.MAX_VALUE
         )
         assertEquals(
-            PreparoExportacao.Bloqueado("Não há explicador aprovado que possa ser exportado. Nada foi gravado."),
-            semAprovados
+            PreparoExportacao.Bloqueado("Não há dados no espaço de trabalho para exportar. Nada foi gravado."),
+            vazio
         )
+
+        val soRascunho = prepararExportacaoDoAcervo(
+            AcervoLocal(listOf(ficha("r1", aprovada = false))),
+            gruposTemporarios = emptySet(),
+            espacoLivre = Long.MAX_VALUE
+        )
+        assertTrue(soRascunho is PreparoExportacao.Pronto)
 
         val semEspaco = prepararExportacaoDoAcervo(
             origem,
@@ -613,7 +630,7 @@ class PortabilidadeTelaTest {
 
         assertEquals(1, restauracoesExecutadas)
         assertEquals(1, mensagens.size)
-        assertEquals("4 explicador(es) importado(s) como rascunho para revisão.", mensagens.single())
+        assertEquals("5 explicador(es) importado(s) como rascunho para revisão.", mensagens.single())
         assertEquals(FasePortabilidade.OCIOSA, controle.fase)
         assertFalse(controle.ocupada)
     }
@@ -648,7 +665,7 @@ class PortabilidadeTelaTest {
         restauracao.join()
 
         assertNull(previa)
-        assertEquals("4 explicador(es) importado(s) como rascunho para revisão.", mensagem)
+        assertEquals("5 explicador(es) importado(s) como rascunho para revisão.", mensagem)
         assertEquals(FasePortabilidade.OCIOSA, controle.fase)
 
         // Quando ocioso, cancelar uma nova prévia volta a funcionar normalmente.
