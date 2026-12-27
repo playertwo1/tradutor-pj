@@ -102,7 +102,9 @@ fun copiarTexto(ctx: Context, pedido: PedidoDeEnvio) {
 }
 
 /** M44.4 · A ficha como está gravada agora. Fora da thread principal, depois das gravações pendentes. */
-suspend fun relerDoAcervo(ctx: Context, id: String): Ficha? = Biblioteca.emOrdem { Biblioteca.doProcesso(ctx).dao.todas().firstOrNull { it.id == id } }
+suspend fun relerDoAcervo(ctx: Context, id: String): Ficha? = relerDoAcervo(id) { Biblioteca.doProcesso(ctx) }
+
+internal suspend fun relerDoAcervo(id: String, biblioteca: () -> Biblioteca): Ficha? = Biblioteca.emOrdem { biblioteca().dao.porId(id) }
 
 /** Lê o histórico. Arquivo ilegível lança erro: quem chama não sobrescreve o que não conseguiu ler. */
 fun lerPreparacoesOuFalhar(ctx: Context): List<RegistroPreparacao> {

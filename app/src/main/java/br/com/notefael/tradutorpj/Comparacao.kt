@@ -80,14 +80,41 @@ internal fun recusaDe(url: String): RecusaLink? {
     return null
 }
 
+internal data class CitacaoNormalizada(val citacao: Citacao, val textoSimples: String)
+
+internal fun normalizarCitacoes(dados: List<Citacao>): List<CitacaoNormalizada> = dados.map { CitacaoNormalizada(it, simples(it.texto)) }
+
+/** Escolhe o trecho mais aderente aos [termos] em [dados] já pré-normalizados, sem sair do aparelho. */
+internal fun trechoParaTermosNormalizados(dados: List<CitacaoNormalizada>, termos: Collection<String>): Citacao? {
+    val procurados = termos.map { simples(it).trim() }.filter { it.isNotEmpty() }
+    if (procurados.isEmpty()) return null
+    var melhor: Citacao? = null
+    var melhorPontos = 0
+    for (item in dados) {
+        val pontos = procurados.count { it in item.textoSimples }
+        if (pontos > melhorPontos) {
+            melhorPontos = pontos
+            melhor = item.citacao
+        }
+    }
+    return melhor
+}
+
 /** Escolhe o trecho mais aderente aos [termos] em [dados] já isolados, sem sair do aparelho. */
 internal fun trechoParaTermos(dados: List<Citacao>, termos: Collection<String>): Citacao? {
     val procurados = termos.map { simples(it).trim() }.filter { it.isNotEmpty() }
     if (procurados.isEmpty()) return null
-    return dados
-        .map { d -> d to procurados.count { it in simples(d.texto) } }
-        .filter { it.second > 0 }
-        .maxByOrNull { it.second }?.first
+    var melhor: Citacao? = null
+    var melhorPontos = 0
+    for (d in dados) {
+        val textoSimples = simples(d.texto)
+        val pontos = procurados.count { it in textoSimples }
+        if (pontos > melhorPontos) {
+            melhorPontos = pontos
+            melhor = d
+        }
+    }
+    return melhor
 }
 
 /** [termos]: o que o gerente quer achar. Servem só para escolher o trecho, não saem do aparelho. */
@@ -111,7 +138,11 @@ fun consultarLink(url: String, termos: Collection<String>, hoje: LocalDate, leit
     if (resposta.texto.isBlank()) return falhou(FalhaLink.VAZIA)
 
     val origem = destino.host.lowercase()
-    val trecho = trechoParaTermos(isolar(origem, origem, resposta.texto).dados, termos)
+    val trecho = if (termos.any { it.isNotBlank() }) {
+        trechoParaTermos(isolar(origem, origem, resposta.texto).dados, termos)
+    } else {
+        null
+    }
     return ResultadoLink.Lido(resposta.urlFinal, origem, classificar(resposta.urlFinal), hoje, trecho, resposta.texto)
 }
 
@@ -148,8 +179,10 @@ private val padroesDeInstrucao = listOf(
 
 private val fimDeTrecho = Regex("""(?<=[.!?])\s+(?=\p{Lu})|(?<=;)\s*""")
 
+private val regexAcentos = Regex("""\p{M}""")
+
 /** Minúsculas sem acento. Mantém o comprimento de texto já normalizado. */
-private fun simples(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("""\p{M}"""), "").lowercase()
+private fun simples(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(regexAcentos, "").lowercase()
 
 private val rotuloDeOrigem = Regex("""^\[[^]]*]\s*""")
 private val fimDeFrase = Regex("""[.!?;:]$""")
