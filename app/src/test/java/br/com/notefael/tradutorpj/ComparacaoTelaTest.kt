@@ -268,8 +268,6 @@ class ComparacaoTelaTest {
         tela.onAllNodes(hasText("Remover acesso a esta fonte") and hasClickAction())[0].performScrollTo().performClick()
         tela.onNode(hasText("Remover fonte") and hasClickAction()).performClick()
         tela.waitForIdle()
-        tela.onNode(hasText("Remover fonte") and hasClickAction()).performClick()
-        tela.waitForIdle()
 
         tocar("Comparar")
         tela.onNodeWithText("Prazo · Contradição dentro do mesmo documento").assertDoesNotExist()
