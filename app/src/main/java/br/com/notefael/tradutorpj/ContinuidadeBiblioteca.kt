@@ -27,6 +27,31 @@ data class PainelModelos(val sugestoes: List<EstruturaSugerida>, val aviso: Stri
 fun camposDoTexto(texto: String): Set<String> = texto.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
 /**
+ * M52.1 sobre estruturas já indexadas, evitando reanalisar JSON quando apenas os campos filtrados mudam.
+ */
+@JvmName("painelDeModelosIndexadas")
+fun painelDeModelos(
+    indexadas: List<EstruturaIndexada>,
+    produto: String,
+    camposTexto: String,
+    memoriaLigada: Boolean,
+    grupoAtual: String? = null
+): PainelModelos {
+    if (produto.isBlank()) return PainelModelos(emptyList(), "Escolha o produto para ver estruturas parecidas.")
+    val pedido = PedidoDeReuso(produto, camposDoTexto(camposTexto))
+    if (!memoriaLigada && grupoAtual == null) {
+        val iniciais = sugerirEstruturas(indexadas.filter { ehModeloInicial(it.origem) }, pedido)
+        if (iniciais.isEmpty()) {
+            return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
+        }
+        return PainelModelos(iniciais, "Memória desligada: exibindo apenas modelos iniciais ilustrativos.")
+    }
+    val sugestoes = sugerirEstruturas(indexadas, pedido)
+    val aviso = if (sugestoes.isEmpty()) "Nenhuma estrutura aprovada deste produto no acervo. Você pode criar do zero." else null
+    return PainelModelos(sugestoes, aviso)
+}
+
+/**
  * M52.1. Só aprovados e só do produto escolhido. Com a memória desligada nada de outro atendimento aparece,
  * mesmo que o acervo tenha estruturas parecidas (o `grupoAtual` é a única exceção, como em [sugerirEstruturas]).
  */
@@ -38,16 +63,13 @@ fun painelDeModelos(
     grupoAtual: String? = null
 ): PainelModelos {
     if (produto.isBlank()) return PainelModelos(emptyList(), "Escolha o produto para ver estruturas parecidas.")
-    if (!memoriaLigada && grupoAtual == null) {
-        val iniciais = sugerirEstruturas(fichas.filter(::ehModeloInicial), PedidoDeReuso(produto, camposDoTexto(camposTexto)), false, null)
-        if (iniciais.isEmpty()) {
-            return PainelModelos(emptyList(), "Memória desligada: nenhuma sugestão de outro atendimento. Você pode criar do zero.")
-        }
-        return PainelModelos(iniciais, "Memória desligada: exibindo apenas modelos iniciais ilustrativos.")
-    }
-    val sugestoes = sugerirEstruturas(fichas, PedidoDeReuso(produto, camposDoTexto(camposTexto)), memoriaLigada, grupoAtual)
-    val aviso = if (sugestoes.isEmpty()) "Nenhuma estrutura aprovada deste produto no acervo. Você pode criar do zero." else null
-    return PainelModelos(sugestoes, aviso)
+    return painelDeModelos(
+        indexarEstruturas(fichas, produto, memoriaLigada, grupoAtual),
+        produto,
+        camposTexto,
+        memoriaLigada,
+        grupoAtual
+    )
 }
 
 /** Produtos que têm ao menos um aprovado para servir de base, na ordem de aparição. */
