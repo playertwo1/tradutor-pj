@@ -10,7 +10,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
@@ -189,23 +188,23 @@ fun PainelDoModo(
     }
     if (pendente.isNotBlank() && pendente != efeito.modo) {
         Text("$pendente fica pendente. Até a confirmação continua ${efeito.modo}.")
-        TextButton(onClick = aoConfirmar) { Text("Confirmar modo $pendente") }
+        BotaoSecundario("Confirmar modo $pendente", acao = aoConfirmar)
     }
     if (efeito.plano.hipoteses.isNotEmpty()) {
-        Text("Hipóteses assumidas", fontWeight = FontWeight.Bold)
+        TituloSecao("Hipóteses assumidas")
         efeito.plano.hipoteses.forEach { Text("· $it") }
     }
     // M67.1: uma pergunta por vez.
     efeito.plano.perguntas.firstOrNull()?.let {
-        Text("Falta responder", fontWeight = FontWeight.Bold)
+        TituloSecao("Falta responder")
         Text("· ${perguntaNaTela(it, efeito.campos)}")
     }
     if (efeito.plano.questionario.isNotEmpty()) {
-        Text("Questionário", fontWeight = FontWeight.Bold)
+        TituloSecao("Questionário")
         efeito.plano.questionario.forEach { Text("· $it") }
     }
     if (efeito.plano.cenarios.isNotEmpty() || efeito.plano.rotulosCenarios.isNotEmpty()) {
-        Text("Cenários", fontWeight = FontWeight.Bold)
+        TituloSecao("Cenários")
         efeito.plano.cenarios.forEach { Text("· ${it.nome}") }
         efeito.plano.rotulosCenarios.forEach { Text("· $it") }
     }
@@ -238,7 +237,7 @@ fun ListaInicio(
 ) {
     for ((titulo, itens) in listOf("Rascunhos" to secoes.rascunhos, "Favoritos" to secoes.favoritos, "Aprovados" to secoes.aprovados)) {
         if (itens.isNotEmpty()) {
-            Text(titulo, fontWeight = FontWeight.Bold)
+            TituloSecao(titulo)
             for (item in itens) {
                 key("$titulo:${item.id}") {
                     val dataFormatada = remember(item.data) { rotuloData(item.data) }
@@ -253,11 +252,14 @@ fun ListaInicio(
                                 color = if (item.aprovada) MaterialTheme.colorScheme.primary else corRascunho,
                                 fontWeight = FontWeight.Bold
                             )
-                            TextButton(onClick = { aoFavorito(item) }) {
-                                Text(if (item.favorito) "Remover dos favoritos" else "Favoritar")
-                            }
-                            for (nome in atalhosDeApresentacao(item.aprovada)) {
-                                TextButton(onClick = { aoAtalho(item, nome) }) { Text(nome) }
+                            BarraAcoesCartao {
+                                BotaoTerciario(
+                                    if (item.favorito) "Remover dos favoritos" else "Favoritar",
+                                    modifier = Modifier
+                                ) { aoFavorito(item) }
+                                for (nome in atalhosDeApresentacao(item.aprovada)) {
+                                    BotaoTerciario(nome, modifier = Modifier) { aoAtalho(item, nome) }
+                                }
                             }
                         }
                     }

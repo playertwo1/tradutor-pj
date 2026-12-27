@@ -5,6 +5,7 @@ import android.webkit.WebView
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,8 +25,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -42,6 +49,13 @@ import org.json.JSONArray
  * M48 · Painel de exportação de vídeo MP4 na tela de compartilhamento (somente aprovado).
  * Preserva seleção de capítulos e cenário mesmo quando o codificador falha ou falta espaço.
  */
+
+internal val capitulosVideoSaver: Saver<Set<CapituloVideo>, Any> = listSaver(
+    save = { selecionados -> selecionados.map { it.name }.sorted() },
+    restore = { nomes ->
+        nomes.mapNotNull { nome -> runCatching { CapituloVideo.valueOf(nome) }.getOrNull() }.toSet()
+    }
+)
 
 @Composable
 fun PainelVideoExport(
@@ -77,6 +91,7 @@ fun PainelVideoExport(
     ) {
         Text(
             text = "Capítulos do vídeo",
+            modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -130,6 +145,7 @@ fun PainelVideoExport(
                     atual != null -> "${atual.percentual}% · Cena ${atual.cenaAtual} de ${atual.totalCenas}: ${atual.tituloCena}"
                     else -> "Preparando roteiro do vídeo..."
                 },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(
@@ -164,13 +180,24 @@ fun PainelVideoExport(
                         )
                         Text(
                             text = motivo,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                             style = MaterialTheme.typography.bodySmall
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { aoTrocarFormato("PDF") }) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            TextButton(
+                                onClick = { aoTrocarFormato("PDF") },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Compartilhar em PDF")
                             }
-                            TextButton(onClick = { aoTrocarFormato("HTML") }) {
+                            TextButton(
+                                onClick = { aoTrocarFormato("HTML") },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Compartilhar em HTML")
                             }
                         }
