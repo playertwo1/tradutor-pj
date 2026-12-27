@@ -98,7 +98,7 @@ fun ModelosTela(
                 BotaoSecundario("Ver modelos") { aberto = true }
                 return@Column
             }
-            val produtos = produtosComEstrutura(fichas)
+            val produtos = remember(fichas) { produtosComEstrutura(fichas) }
             val lerMemoria = memoria
             if (lerMemoria == null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -118,7 +118,10 @@ fun ModelosTela(
                     cliente = it
                     definirResumo(null)
                 }
-                val painel = painelDeModelos(fichas, produto, campos, lerMemoria)
+                val estruturas = remember(fichas, produto, lerMemoria) { indexarEstruturas(fichas, produto, lerMemoria) }
+                val painel = remember(estruturas, produto, campos, lerMemoria) {
+                    painelDeModelos(estruturas, produto, campos, lerMemoria)
+                }
                 painel.aviso?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 painel.sugestoes.forEach { s ->
                     Card(

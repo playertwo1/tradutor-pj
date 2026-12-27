@@ -385,4 +385,70 @@ class ModelosTelaTest {
                 .and(hasAnyDescendant(hasText("Rascunho criado")))
         ).assertExists()
     }
+
+    @Test fun digitarEmCamposOuClienteNaoReanalisaFichas() {
+        var leiturasDaLista = 0
+        val base = listOf(
+            origem,
+            origem.copy(
+                id = "b",
+                grupo = "grupo-b",
+                data = 1_710_000_000_000,
+                dados = JSONObject(registro.toString()).put("lance", 20).toString()
+            )
+        )
+        val fichasObservadas = object : List<Ficha> by base {
+            override fun iterator(): Iterator<Ficha> {
+                leiturasDaLista++
+                return base.iterator()
+            }
+        }
+        noFundo { base.forEach(bib.dao::gravar) }
+        tela.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ModelosTela(
+                        fichas = fichasObservadas,
+                        corRascunho = Color.Red,
+                        carregarMemoriaLigada = { true },
+                        criarCopia = { escolha, o, cliente ->
+                            withContext(fundo.asCoroutineDispatcher()) { bib.copiarComoRascunho(escolha, o, cliente) }
+                        },
+                        aoCriarDoZero = {},
+                        aoCriarRascunho = {},
+                        aoAbrirRascunho = {}
+                    )
+                }
+            }
+        }
+
+        tocar("Ver modelos")
+        tocar("Consórcio")
+        tela.onNodeWithText("• Campos da estrutura: lance, prazo, taxa, valor").assertExists()
+
+        val leiturasAposSelecionarProduto = leiturasDaLista
+        assertTrue("Esperava ao menos 2 leituras iniciais (produtos + indexação)", leiturasAposSelecionarProduto >= 2)
+
+        val campoCampos = tela.onAllNodes(hasSetTextAction())[0]
+        val campoCliente = tela.onAllNodes(hasSetTextAction())[1]
+
+        campoCampos.performScrollTo().performTextReplacement("lance")
+        tela.waitForIdle()
+        tela.onNodeWithText("• Campos em comum: lance").assertExists()
+
+        campoCampos.performScrollTo().performTextReplacement("lance, prazo")
+        tela.waitForIdle()
+        tela.onNodeWithText("• Campos em comum: lance, prazo").assertExists()
+
+        campoCliente.performScrollTo().performTextReplacement("Mercado")
+        tela.waitForIdle()
+        campoCliente.performScrollTo().performTextReplacement("Mercado Aurora")
+        tela.waitForIdle()
+
+        assertEquals(
+            "Digitar em campos ou cliente não deve reindexar nem reanalisar as fichas",
+            leiturasAposSelecionarProduto,
+            leiturasDaLista
+        )
+    }
 }
