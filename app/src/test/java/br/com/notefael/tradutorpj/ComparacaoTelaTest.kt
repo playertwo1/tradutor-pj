@@ -266,6 +266,7 @@ class ComparacaoTelaTest {
 
         tocar("Base")
         tela.onAllNodes(hasText("Remover acesso a esta fonte") and hasClickAction())[0].performScrollTo().performClick()
+        tela.onNode(hasText("Remover fonte") and hasClickAction()).performClick()
         tela.waitForIdle()
 
         tocar("Comparar")
