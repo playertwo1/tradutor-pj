@@ -219,11 +219,17 @@ internal val ALTURA_PREVIA_COMPARTILHAMENTO = 300.dp
 internal fun telaComLeitorFixo(tela: String, temFicha: Boolean): Boolean = temFicha && tela in listOf("Revisar", "Apresentar")
 internal fun telaCompartilharRolavel(tela: String, temFicha: Boolean): Boolean = temFicha && tela == "Compartilhar com o cliente"
 
+/** Persiste rascunho novo no Room do processo, sem reter a Activity nem o escopo de Compose. */
+private fun persistidorDeRascunho(bib: Biblioteca): suspend (Ficha) -> Unit = { item ->
+    if (!item.aprovada) Biblioteca.emOrdem { bib.dao.gravar(item) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainActivity.Aplicativo() {
     val ctx = this
     val bib = remember { Biblioteca.doProcesso(ctx) }
+    val persistirRascunho = remember(bib) { persistidorDeRascunho(bib) }
     val cofre = remember { Cofre(ctx) }
     val scope = rememberCoroutineScope()
     var tela by rememberSaveable { mutableStateOf(TELA_BOAS_VINDAS) }
@@ -1413,7 +1419,7 @@ fun MainActivity.Aplicativo() {
                                                 Text(p.riscos)
                                             }
                                         }
-                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre) { guardarLocal(it) }
+                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre, persistirRascunho = persistirRascunho) { guardarLocal(it) }
                                     }
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2157,7 +2163,7 @@ fun MainActivity.Aplicativo() {
                                                 Text(p.riscos)
                                             }
                                         }
-                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre) { guardarLocal(it) }
+                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre, persistirRascunho = persistirRascunho) { guardarLocal(it) }
                                     }
                                     var web by remember { mutableStateOf<WebViewIsolada?>(null) }
                                     val guardaAprovacao = remember(f.id) { GuardaReentrada() }
