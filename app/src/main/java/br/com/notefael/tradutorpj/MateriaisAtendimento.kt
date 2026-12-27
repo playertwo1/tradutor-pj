@@ -55,6 +55,7 @@ import java.io.InputStream
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1167,9 +1168,11 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
                     e.atualizar()
                     var revisao: RevisaoOcrAnexo? = null
                     try {
-                        revisao = runCatching {
-                            withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
-                        }.getOrNull()
+                        revisao = withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
+                    } catch (cancelado: CancellationException) {
+                        throw cancelado
+                    } catch (_: Exception) {
+                        // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
                     } finally {
                         withContext(NonCancellable) {
                             e.aplicarRevisaoOcr(id, revisao)
