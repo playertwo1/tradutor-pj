@@ -1,14 +1,11 @@
 package br.com.notefael.tradutorpj
 
-import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 
 /*
@@ -301,23 +298,6 @@ fun gerarExcel(f: Ficha, fuso: ZoneId = ZoneId.systemDefault()): ByteArray {
     return empacotar(listOf(resumo, entradas, abaCenarios, resultados, formulas, fontes, origens))
 }
 
-/** Remove o que o XML 1.0 não aceita. */
-private fun escaparXml(s: String): String {
-    val sb = StringBuilder()
-    s.codePoints().forEach { c ->
-        when {
-            c == '&'.code -> sb.append("&amp;")
-            c == '<'.code -> sb.append("&lt;")
-            c == '>'.code -> sb.append("&gt;")
-            c == '"'.code -> sb.append("&quot;")
-            c == '\t'.code || c == '\n'.code -> sb.appendCodePoint(c)
-            c < 0x20 || c in 0xD800..0xDFFF || c == 0xFFFE || c == 0xFFFF -> Unit
-            else -> sb.appendCodePoint(c)
-        }
-    }
-    return sb.toString()
-}
-
 /** Texto que um programa leria como fórmula (inclusive depois de salvar em CSV) ganha apóstrofo. */
 private fun textoSeguro(s: String): String {
     val inicio = s.trimStart()
@@ -333,9 +313,7 @@ private fun xmlDaCelula(c: CelulaXlsx, endereco: String): String {
     }
 }
 
-private const val XML = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
 private const val NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-private const val NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 private const val TIPO = "application/vnd.openxmlformats-officedocument.spreadsheetml"
 
 private fun xmlDaAba(aba: AbaXlsx): String {
@@ -349,7 +327,7 @@ private fun xmlDaAba(aba: AbaXlsx): String {
         "<dataValidations count=\"${aba.validacoes.size}\">${aba.validacoes.joinToString("")}</dataValidations>"
     }
     val impressao = escaparXml(aviso.replace("&", "&&"))
-    return "$XML<worksheet xmlns=\"$NS\"><sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><cols>$colunas</cols>" +
+    return "$XML_DECLARACAO<worksheet xmlns=\"$NS\"><sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><cols>$colunas</cols>" +
         "<sheetData>$linhas</sheetData>$validacoes" +
         "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.9\" bottom=\"0.9\" header=\"0.3\" footer=\"0.3\"/>" +
         "<pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>" +
@@ -361,7 +339,7 @@ private val ESTILOS_XLSX: String get() {
         "applyFont=\"1\" applyFill=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf>"
     // Ordem igual à dos índices: padrão, título, texto, três de edição, dinheiro, data, percentual, inteiro.
     val xfs = listOf(xf(0), xf(0, fonte = 1), xf(0), xf(4, fundo = 2), xf(1, fundo = 2), xf(164, fundo = 2), xf(4), xf(14), xf(164), xf(1))
-    return "$XML<styleSheet xmlns=\"$NS\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.00##%\"/></numFmts>" +
+    return "$XML_DECLARACAO<styleSheet xmlns=\"$NS\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.00##%\"/></numFmts>" +
         "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
         "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
         "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFF2B3\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
@@ -372,29 +350,22 @@ private val ESTILOS_XLSX: String get() {
 }
 
 private fun empacotar(abas: List<AbaXlsx>): ByteArray {
-    val tipos = "$XML<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+    val tipos = "$XML_DECLARACAO<Types xmlns=\"$OOXML_NS_PACOTE/content-types\">" +
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         "<Override PartName=\"/xl/workbook.xml\" ContentType=\"$TIPO.sheet.main+xml\"/>" +
         "<Override PartName=\"/xl/styles.xml\" ContentType=\"$TIPO.styles+xml\"/>" +
         abas.indices.joinToString("") { "<Override PartName=\"/xl/worksheets/sheet${it + 1}.xml\" ContentType=\"$TIPO.worksheet+xml\"/>" } +
         "</Types>"
-    val pacote = "http://schemas.openxmlformats.org/package/2006/relationships"
-    val raiz = "$XML<Relationships xmlns=\"$pacote\"><Relationship Id=\"rId1\" Type=\"$NS_REL/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
-    val rels = "$XML<Relationships xmlns=\"$pacote\">" +
-        abas.indices.joinToString("") { "<Relationship Id=\"rId${it + 1}\" Type=\"$NS_REL/worksheet\" Target=\"worksheets/sheet${it + 1}.xml\"/>" } +
-        "<Relationship Id=\"rId${abas.size + 1}\" Type=\"$NS_REL/styles\" Target=\"styles.xml\"/></Relationships>"
-    val livro = "$XML<workbook xmlns=\"$NS\" xmlns:r=\"$NS_REL\"><sheets>" +
+    val raiz = ooxmlRelacoes("officeDocument" to "xl/workbook.xml")
+    val rels = ooxmlRelacoes(
+        abas.indices.map { "worksheet" to "worksheets/sheet${it + 1}.xml" } + ("styles" to "styles.xml")
+    )
+    val livro = "$XML_DECLARACAO<workbook xmlns=\"$NS\" xmlns:r=\"$OOXML_NS_RELACOES\"><sheets>" +
         abas.mapIndexed { i, a -> "<sheet name=\"${a.nome}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>" }.joinToString("") +
         "</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>"
 
-    val saida = ByteArrayOutputStream()
-    ZipOutputStream(saida).use { zip ->
-        fun parte(nome: String, conteudo: String) {
-            zip.putNextEntry(ZipEntry(nome))
-            zip.write(conteudo.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
+    return empacotarZipUtf8 { parte ->
         parte("[Content_Types].xml", tipos)
         parte("_rels/.rels", raiz)
         parte("xl/workbook.xml", livro)
@@ -402,5 +373,4 @@ private fun empacotar(abas: List<AbaXlsx>): ByteArray {
         parte("xl/styles.xml", ESTILOS_XLSX)
         abas.forEachIndexed { i, a -> parte("xl/worksheets/sheet${i + 1}.xml", xmlDaAba(a)) }
     }
-    return saida.toByteArray()
 }
