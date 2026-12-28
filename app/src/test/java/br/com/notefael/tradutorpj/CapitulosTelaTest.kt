@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import android.content.pm.ActivityInfo
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
@@ -31,9 +32,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /** M37–M39 · Edição numérica dos capítulos. No Robolectric a WebView não carrega; a página é conferida no emulador. */
 @RunWith(RobolectricTestRunner::class)
@@ -280,5 +283,81 @@ class CapitulosTelaTest {
         tela.onNodeWithText("Não consegui montar os capítulos", substring = true)
             .assertExists()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun apresentacaoAprovadaLigaEDesligaFlagKeepScreenOn() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val window = activity.window
+        var telaAtual by mutableStateOf("Revisar")
+        var aprovada by mutableStateOf(true)
+        var ativo by mutableStateOf(true)
+
+        fun telaAcesa(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+
+        tela.setContent {
+            if (ativo) {
+                EfeitoManterTelaAcesa(window, manterTelaAcesa(telaAtual, aprovada))
+            }
+        }
+        tela.waitForIdle()
+        assertFalse(telaAcesa())
+
+        telaAtual = "Apresentar"
+        aprovada = false
+        tela.waitForIdle()
+        assertFalse(telaAcesa())
+
+        aprovada = true
+        tela.waitForIdle()
+        assertTrue(telaAcesa())
+
+        telaAtual = "Compartilhar com o cliente"
+        tela.waitForIdle()
+        assertFalse(telaAcesa())
+
+        telaAtual = "Apresentar"
+        tela.waitForIdle()
+        assertTrue(telaAcesa())
+
+        ativo = false
+        tela.waitForIdle()
+        assertFalse(telaAcesa())
+    }
+
+    @Test fun capitulosDialogoMantemTelaAcesaEnquantoAberto() {
+        var aberto by mutableStateOf(true)
+        tela.setContent {
+            MaterialTheme {
+                if (aberto) {
+                    CapitulosDialogo(
+                        f = f,
+                        dados = dados,
+                        escuro = false,
+                        posicao = posicao,
+                        aoMudar = { dados = it },
+                        aoFechar = { aberto = false }
+                    )
+                }
+            }
+        }
+        tela.waitForIdle()
+        val dialogo = ShadowDialog.getLatestDialog()
+        val dialogView = dialogo?.window?.decorView
+        assertTrue(dialogo != null && dialogo.isShowing)
+        assertTrue(algumaViewMantemTelaAcesa(dialogView!!))
+
+        aberto = false
+        tela.waitForIdle()
+        assertFalse(dialogo.isShowing)
+    }
+
+    private fun algumaViewMantemTelaAcesa(view: android.view.View): Boolean {
+        if (view.keepScreenOn) return true
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (algumaViewMantemTelaAcesa(view.getChildAt(i))) return true
+            }
+        }
+        return false
     }
 }

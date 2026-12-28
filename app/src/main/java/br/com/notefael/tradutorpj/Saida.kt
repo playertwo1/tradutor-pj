@@ -9,7 +9,6 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
-import org.json.JSONArray
 
 private const val LARGURA = 515
 private const val ALTURA = 660
@@ -60,22 +59,15 @@ fun compartilhar(
         return
     }
     f.verificar()
-    web.evaluateJavascript(
-        """(()=>{
-  const t=id=>el(id).textContent;
-  const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
-  return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
- })()"""
-    ) { raw ->
+    web.evaluateJavascript(SCRIPT_SNAPSHOT_TELA) { raw ->
         MainScope().launch {
             runCatching {
-                val dados = JSONArray(JSONArray("[$raw]").getString(0))
-                val capturado = dados.getString(0)
-                val exploracao = validarExportacao(f, capturado, modo)
-                val tela = if (exploracao != null && controlesLimitados(capturado, exploracao)) {
+                val snapshot = decodificarSnapshotTela(raw)
+                val exploracao = validarExportacao(f, snapshot.dadosJson, modo)
+                val tela = if (exploracao != null && controlesLimitados(snapshot.dadosJson, exploracao)) {
                     Tela()
                 } else {
-                    Tela(dados.getString(1), dados.getString(2), dados.getString(3), dados.getString(4), dados.getString(5))
+                    snapshot.tela
                 }
                 val arq = prepararArquivo(ctx, f, pdf, cenario, tela, exploracao = exploracao)
                 abrirFolhaCompartilhamento(ctx, arq, tipoMime(pdf))

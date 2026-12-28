@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.*
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.*
@@ -49,6 +51,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { Aplicativo() }
+    }
+}
+
+@Composable internal fun EfeitoManterTelaAcesa(window: Window, manterAcesa: Boolean) {
+    DisposableEffect(window, manterAcesa) {
+        if (manterAcesa) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }
 
@@ -1195,6 +1208,7 @@ fun MainActivity.Aplicativo() {
     }
     val aprovadaNaTela = aberta?.aprovada == true
     val apresentar = barrasDaTela(tela, aprovadaNaTela) == BarrasSistema.IMERSIVA
+    val manterAcesa = manterTelaAcesa(tela, aprovadaNaTela)
     val chrome = chromeDaApresentacao(tela, aprovadaNaTela)
     DisposableEffect(apresentar, escuro) {
         val bars = WindowInsetsControllerCompat(window, window.decorView)
@@ -1207,6 +1221,7 @@ fun MainActivity.Aplicativo() {
         }
         onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
     }
+    EfeitoManterTelaAcesa(window, manterAcesa)
     MaterialTheme(colorScheme = cores) {
         Surface(Modifier.fillMaxSize(), color = cores.background, contentColor = cores.onSurface) {
             val f = ficha
