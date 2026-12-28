@@ -33,7 +33,7 @@ fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String {
 }
 
 /** Mede o que o app ocupa, por categoria. Não apaga nada. */
-fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas())
+fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas() + bib.dao.lixeira())
 
 /** Lê o resumo ao vivo dos 5 conjuntos incluídos no backup completo. */
 fun resumoEscopoDoApp(contexto: Context, bib: Biblioteca): ResumoEscopoBackup = resumoEscopoBackup(

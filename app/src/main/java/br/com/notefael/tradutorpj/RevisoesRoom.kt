@@ -39,6 +39,12 @@ val MIGRACAO_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRACAO_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `Ficha` ADD COLUMN `excluidaEm` INTEGER")
+    }
+}
+
 class RepositorioRoom(private val dao: CatalogoRevisoes) : RepositorioRevisoes {
     override fun gravar(revisao: Revisao) = dao.gravar(RevisaoGravada(revisao.id, revisao.atendimentoId, revisao.numero, revisao.origemId, revisao.paraJson()))
 

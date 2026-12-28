@@ -223,4 +223,131 @@ class AcervoTest {
         ) { true }
         assertEquals(listOf("f-2"), (porData as ResultadoBusca.Itens).itens.map { it.atual.id })
     }
+
+    @Test fun migracaoVersao2Para3PreservaFichasPreferenciasRevisoesEAprovacoes() {
+        val arquivo = contexto.getDatabasePath("biblioteca.db").apply { parentFile!!.mkdirs() }
+        val revisaoJson = Revisao("r1", "g1", 1, null, Conteudo("Texto", emptyList(), mapOf("valor" to 1000.0), emptyList())).paraJson()
+        SQLiteDatabase.openOrCreateDatabase(arquivo, null).use { db ->
+            db.execSQL("CREATE TABLE `Ficha` (`id` TEXT NOT NULL, `grupo` TEXT NOT NULL, `produto` TEXT NOT NULL, `cliente` TEXT NOT NULL, `versao` INTEGER NOT NULL, `dados` TEXT NOT NULL, `data` INTEGER NOT NULL, `prompt` INTEGER NOT NULL, `modelo` INTEGER NOT NULL, `aprovada` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE `Preferencia` (`chave` TEXT NOT NULL, `valor` TEXT NOT NULL, PRIMARY KEY(`chave`))")
+            db.execSQL("CREATE TABLE `RevisaoGravada` (`id` TEXT NOT NULL, `atendimentoId` TEXT NOT NULL, `numero` INTEGER NOT NULL, `origemId` TEXT, `conteudo` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE `Aprovacao` (`atendimentoId` TEXT NOT NULL, `revisaoId` TEXT NOT NULL, PRIMARY KEY(`atendimentoId`))")
+            db.execSQL("INSERT INTO Ficha VALUES ('f1','g1','Consórcio','Padaria Aurora Ltda',1,'{}',10,10,9,1)")
+            db.execSQL("INSERT INTO Preferencia VALUES ('tema','Claro')")
+            db.execSQL("INSERT INTO RevisaoGravada VALUES ('r1','g1',1,NULL,?)", arrayOf(revisaoJson))
+            db.execSQL("INSERT INTO Aprovacao VALUES ('g1','r1')")
+            db.version = 2
+        }
+        noFundo { b ->
+            val f = b.dao.todas().single()
+            assertEquals("f1", f.id)
+            assertNull(f.excluidaEm)
+            assertTrue(b.dao.lixeira().isEmpty())
+            assertEquals(Preferencia("tema", "Claro"), b.dao.preferencias().single())
+            assertEquals(1, b.revisoes.listar("g1").size)
+            assertEquals("r1", b.revisoes.aprovada("g1"))
+        }
+    }
+
+    @Test fun lixeiraMoveTodasAsVersoesRestauraEApagaDefinitivamente() = noFundo { b ->
+        val v1 = ficha("v1", cliente = "Padaria Aurora Ltda", aprovada = true, versao = 1, grupo = "g-aurora")
+        val v2 = ficha("v2", cliente = "Padaria Aurora Ltda", aprovada = false, versao = 2, grupo = "g-aurora")
+        val ativa = ficha("a1", cliente = "Oficina Boreal", aprovada = true, versao = 1, grupo = "g-boreal")
+        b.salvar(v1)
+        b.dao.gravar(v2)
+        b.salvar(ativa)
+        val htmlOriginal = b.arquivo(v1).readText()
+        val historico = Historico(b.revisoes, "g-aurora") { "rev-1" }
+        val rev = historico.iniciar(Conteudo("Explicação inicial", emptyList(), mapOf("valor" to 1000.0), emptyList()))
+        historico.aprovar(rev.id)
+
+        val instante = 1_800_000_000_000L
+        assertTrue(b.excluirComConfirmacao("g-aurora", true, agora = instante))
+
+        // Sai da biblioteca ativa, busca e sugestões, mas preserva revisões, aprovação e HTML.
+        assertEquals(listOf("a1"), b.dao.todas().map { it.id })
+        assertEquals(ResultadoBusca.SemResultado, b.buscar(FiltroAcervo("Aurora")))
+        assertEquals(listOf("v2", "v1"), b.dao.lixeira().map { it.id })
+        assertTrue(b.dao.lixeira().all { it.excluidaEm == instante })
+        assertEquals(htmlOriginal, b.arquivo(v1).readText())
+        assertEquals("rev-1", b.revisoes.aprovada("g-aurora"))
+        assertEquals(1, b.revisoes.listar("g-aurora").size)
+
+        // Restaurar devolve todas as versões, histórico, aprovação e HTML.
+        assertTrue(b.restaurarDaLixeira("g-aurora"))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(setOf("v1", "v2", "a1"), b.dao.todas().map { it.id }.toSet())
+        assertTrue(b.dao.todas().all { it.excluidaEm == null })
+        assertEquals(htmlOriginal, b.arquivo(v1).readText())
+        assertEquals("rev-1", b.revisoes.aprovada("g-aurora"))
+
+        // Mover novamente e apagar definitivamente exige confirmação e remove tudo.
+        assertTrue(b.excluirComConfirmacao("g-aurora", true, agora = instante))
+        assertFalse(b.excluirDefinitivamenteComConfirmacao("g-aurora", false))
+        assertEquals(2, b.dao.lixeira().size)
+        assertTrue(b.arquivo(v1).exists())
+
+        assertTrue(b.excluirDefinitivamenteComConfirmacao("g-aurora", true))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertFalse(b.arquivo(v1).exists())
+        assertTrue(b.revisoes.listar("g-aurora").isEmpty())
+        assertNull(b.revisoes.aprovada("g-aurora"))
+    }
+
+    @Test fun esvaziarLixeiraEExpurgoDe30DiasRemovemArquivosERegistros() = noFundo { b ->
+        val antiga = ficha("antiga", cliente = "Cliente Antigo", aprovada = true, grupo = "g-antiga")
+        val recente = ficha("recente", cliente = "Cliente Recente", aprovada = true, grupo = "g-recente")
+        b.salvar(antiga)
+        b.salvar(recente)
+
+        val t0 = 1_800_000_000_000L
+        assertTrue(b.excluirComConfirmacao("g-antiga", true, agora = t0))
+        assertTrue(b.excluirComConfirmacao("g-recente", true, agora = t0 + 10 * MS_POR_DIA))
+
+        // Após 30 dias da antiga (20 dias da recente), carregarInicial expurga apenas a antiga.
+        val ativas = b.carregarInicial(agora = t0 + 30 * MS_POR_DIA)
+        assertTrue(ativas.isEmpty())
+        assertFalse(b.arquivo(antiga).exists())
+        assertTrue(b.arquivo(recente).exists())
+        assertEquals(listOf("recente"), b.dao.lixeira().map { it.id })
+
+        // Esvaziar lixeira exige confirmação e remove o restante.
+        assertEquals(0, b.esvaziarLixeiraComConfirmacao(false))
+        assertEquals(1, b.dao.lixeira().size)
+        assertEquals(1, b.esvaziarLixeiraComConfirmacao(true))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertFalse(b.arquivo(recente).exists())
+    }
+
+    @Test fun lixeiraFicaForaDoBackupPortavelEEClassificadaNoEspaco() = noFundo { b ->
+        val ativa = ficha("ativa", cliente = "Oficina Boreal", aprovada = true, grupo = "g-ativa")
+        val apagada = ficha("apagada", cliente = "Padaria Aurora", aprovada = true, grupo = "g-apagada")
+        b.salvar(ativa)
+        b.salvar(apagada)
+        b.dao.definir(Preferencia(CHAVE_FAVORITOS, gravarFavoritos(setOf("g-ativa", "g-apagada"))))
+        assertTrue(b.excluirComConfirmacao("g-apagada", true, agora = 1_800_000_000_000L))
+
+        val pacote = exportarPortavel(b.acervoLocal())
+        assertEquals(1, pacote.fichas)
+        assertEquals(1, pacote.favoritos)
+        assertTrue(pacote.texto.contains("Oficina Boreal"))
+        assertFalse(pacote.texto.contains("Padaria Aurora"))
+
+        val medicao = medirAreaDoApp(contexto, b)
+        val porCategoria = medicao.usos.associate { it.categoria to it.bytes }
+        assertTrue((porCategoria[CategoriaEspaco.LIXEIRA] ?: 0L) > 0L)
+        assertTrue((porCategoria[CategoriaEspaco.HTML_CONGELADO] ?: 0L) > 0L)
+        assertEquals(0L, porCategoria[CategoriaEspaco.OUTROS] ?: 0L)
+    }
+
+    @Test fun calculoDeDiasRestantesNaLixeira() {
+        val t0 = 1_800_000_000_000L
+        assertEquals(30, diasRestantesNaLixeira(t0, agora = t0))
+        assertEquals(29, diasRestantesNaLixeira(t0, agora = t0 + MS_POR_DIA))
+        assertEquals(1, diasRestantesNaLixeira(t0, agora = t0 + 29 * MS_POR_DIA))
+        assertEquals(0, diasRestantesNaLixeira(t0, agora = t0 + 30 * MS_POR_DIA))
+        assertEquals("Expira em 29 dias", rotuloExpiracaoLixeira(29))
+        assertEquals("Expira em 1 dia", rotuloExpiracaoLixeira(1))
+        assertEquals("Expira hoje", rotuloExpiracaoLixeira(0))
+    }
 }

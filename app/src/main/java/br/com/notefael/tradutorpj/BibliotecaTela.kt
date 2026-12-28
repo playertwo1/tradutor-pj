@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -317,6 +318,31 @@ private val IconePasta: ImageVector by lazy {
     }.build()
 }
 
+private val IconeInfo: ImageVector by lazy {
+    ImageVector.Builder("Info", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            reflectiveCurveToRelative(4.48f, 10f, 10f, 10f)
+            reflectiveCurveToRelative(10f, -4.48f, 10f, -10f)
+            reflectiveCurveTo(17.52f, 2f, 12f, 2f)
+            close()
+            moveTo(13f, 17f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(-6f)
+            horizontalLineToRelative(2f)
+            verticalLineToRelative(6f)
+            close()
+            moveTo(13f, 9f)
+            horizontalLineToRelative(-2f)
+            verticalLineTo(7f)
+            horizontalLineToRelative(2f)
+            verticalLineToRelative(2f)
+            close()
+        }
+    }.build()
+}
+
 private fun siglaProduto(produto: String): String = when {
     produto.startsWith("Consórcio", ignoreCase = true) -> "CS"
     produto.startsWith("SAC", ignoreCase = true) -> "SP"
@@ -326,6 +352,8 @@ private fun siglaProduto(produto: String): String = when {
 }
 
 private fun contagemExplicadores(quantidade: Int): String = if (quantidade == 1) "1 explicador" else "$quantidade explicadores"
+
+private fun contagemVersoes(quantidade: Int): String = if (quantidade == 1) "1 versão" else "$quantidade versões"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -348,7 +376,9 @@ fun BibliotecaConteudo(
     corRascunho: Color,
     ocupadoModeloInicial: Boolean = false,
     aoApresentarModeloInicial: ((Ficha) -> Unit)? = null,
-    aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null
+    aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null,
+    quantidadeLixeira: Int = 0,
+    aoAbrirLixeira: () -> Unit = {}
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
@@ -538,8 +568,18 @@ fun BibliotecaConteudo(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        TextButton(
+            onClick = aoAbrirLixeira,
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                if (quantidadeLixeira > 0) "Lixeira ($quantidadeLixeira)" else "Lixeira",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         TextButton(
             onClick = aoAbrirColecoes,
             modifier = Modifier.heightIn(min = 48.dp)
@@ -1405,6 +1445,257 @@ fun ColecoesConteudo(
             },
             dismissButton = {
                 TextButton(onClick = { renomearAlvoId = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LixeiraConteudo(
+    fichasNaLixeira: List<Ficha>,
+    corRascunho: Color,
+    escuro: Boolean = false,
+    agora: Long = System.currentTimeMillis(),
+    ocupado: Boolean = false,
+    aoRestaurar: (String) -> Unit,
+    aoApagarDefinitivamente: (String) -> Unit,
+    aoEsvaziarLixeira: () -> Unit
+) {
+    val cores = MaterialTheme.colorScheme
+    val itens = remember(fichasNaLixeira) { agruparLixeira(fichasNaLixeira) }
+    var confirmarExclusao by remember { mutableStateOf<ItemLixeira?>(null) }
+    var confirmarEsvaziar by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Lixeira",
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+        if (itens.isNotEmpty()) {
+            TextButton(
+                onClick = { confirmarEsvaziar = true },
+                enabled = !ocupado,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    "Esvaziar lixeira",
+                    color = cores.error,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = cores.secondaryContainer,
+        contentColor = cores.onSecondaryContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = IconeInfo,
+                contentDescription = null,
+                tint = cores.onSecondaryContainer
+            )
+            Text(
+                "Itens na lixeira são apagados definitivamente após 30 dias.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cores.onSecondaryContainer
+            )
+        }
+    }
+
+    if (itens.isEmpty()) {
+        Text(
+            "A lixeira está vazia.",
+            color = cores.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 20.dp)
+        )
+    } else {
+        val fundoAmbar = if (escuro) Color(0xFF452A08) else Color(0xFFFFE5CC)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itens.forEach { item ->
+                val atual = item.atual
+                val dias = diasRestantesNaLixeira(item.excluidaEm, agora)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = cores.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = cores.secondaryContainer,
+                                contentColor = cores.onSecondaryContainer
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        siglaProduto(atual.produto),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    atual.cliente,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${atual.produto} · ${contagemVersoes(item.versoes.size)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cores.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = fundoAmbar,
+                                    contentColor = corRascunho
+                                ) {
+                                    Text(
+                                        rotuloExpiracaoLixeira(dias),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { aoRestaurar(item.grupo) },
+                                enabled = !ocupado,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cores.secondaryContainer,
+                                    contentColor = cores.onSecondaryContainer
+                                )
+                            ) {
+                                Text("Restaurar", fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(
+                                onClick = { confirmarExclusao = item },
+                                enabled = !ocupado,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    "Apagar definitivamente",
+                                    color = cores.error,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val alvoExclusao = confirmarExclusao
+    if (alvoExclusao != null) {
+        AlertDialog(
+            onDismissRequest = { if (!ocupado) confirmarExclusao = null },
+            title = { Text("Apagar definitivamente?") },
+            text = {
+                Text(
+                    "Isso apagará ${alvoExclusao.atual.cliente} (${contagemVersoes(alvoExclusao.versoes.size)}) e todos os arquivos salvos. Essa ação não pode ser desfeita."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !ocupado,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        confirmarExclusao = null
+                        aoApagarDefinitivamente(alvoExclusao.grupo)
+                    }
+                ) {
+                    Text("Apagar definitivamente", color = cores.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !ocupado,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { confirmarExclusao = null }
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (confirmarEsvaziar) {
+        AlertDialog(
+            onDismissRequest = { if (!ocupado) confirmarEsvaziar = false },
+            title = { Text("Esvaziar lixeira?") },
+            text = {
+                Text(
+                    "Isso apagará definitivamente ${contagemExplicadores(itens.size)} da lixeira. Essa ação não pode ser desfeita."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !ocupado,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = {
+                        confirmarEsvaziar = false
+                        aoEsvaziarLixeira()
+                    }
+                ) {
+                    Text("Esvaziar lixeira", color = cores.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !ocupado,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { confirmarEsvaziar = false }
+                ) {
                     Text("Cancelar")
                 }
             }

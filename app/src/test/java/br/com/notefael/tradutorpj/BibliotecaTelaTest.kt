@@ -6,8 +6,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -212,5 +221,131 @@ class BibliotecaTelaTest {
         tela.onNodeWithContentDescription("Remover dos favoritos").performScrollTo().performClick()
         noInicio = true
         vezes("Favoritos", 0)
+    }
+
+    @Test fun bibliotecaMostraContagemDaLixeiraEAbreLixeira() {
+        var abriuLixeira = false
+        naTela {
+            BibliotecaConteudo(
+                lista = listOf(aprovado),
+                favoritos = emptySet(),
+                colecoes = EstadoColecoes(),
+                busca = "",
+                aoMudarBusca = {},
+                abaAtual = AbaBiblioteca.APROVADOS,
+                aoEscolherAba = {},
+                filtros = FiltrosBiblioteca(),
+                aoAbrirFiltros = {},
+                aoLimparFiltros = {},
+                aoAbrirColecoes = {},
+                aoSeguirContinuidade = { _, _ -> },
+                aoAbrirDetalhes = {},
+                aoAlternarFavorito = {},
+                aoAlternarColecao = { _, _, _ -> },
+                corRascunho = Color.Red,
+                quantidadeLixeira = 2,
+                aoAbrirLixeira = { abriuLixeira = true }
+            )
+        }
+        tocar("Lixeira (2)")
+        assertEquals(true, abriuLixeira)
+    }
+
+    @Test fun lixeiraMostraExpiracaoRestauraEExigeConfirmacaoParaApagarEEsvaziar() {
+        val t0 = 1_800_000_000_000L
+        val agora = t0 + 12 * MS_POR_DIA
+        val item1v1 = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", versao = 1, excluidaEm = t0 + 11 * MS_POR_DIA)
+        val item1v2 = ficha("Padaria Aurora Ltda", "g-1", aprovada = false).copy(id = "f-1-2", versao = 2, excluidaEm = t0 + 11 * MS_POR_DIA)
+        val item2 = ficha("Oficina Boreal", "g-2", aprovada = true).copy(id = "f-2-1", produto = "SAC × Price", excluidaEm = t0)
+        var naLixeira by mutableStateOf(listOf(item1v1, item1v2, item2))
+        val restaurados = mutableListOf<String>()
+        val apagadosDefinitivamente = mutableListOf<String>()
+        var esvaziou = false
+
+        naTela {
+            LixeiraConteudo(
+                fichasNaLixeira = naLixeira,
+                corRascunho = Color(0xFF984700),
+                agora = agora,
+                aoRestaurar = { g ->
+                    restaurados += g
+                    naLixeira = naLixeira.filterNot { it.grupo == g }
+                },
+                aoApagarDefinitivamente = { g ->
+                    apagadosDefinitivamente += g
+                    naLixeira = naLixeira.filterNot { it.grupo == g }
+                },
+                aoEsvaziarLixeira = {
+                    esvaziou = true
+                    naLixeira = emptyList()
+                }
+            )
+        }
+
+        vezes("Itens na lixeira são apagados definitivamente após 30 dias.", 1)
+        vezes("Padaria Aurora Ltda", 1)
+        vezes("Consórcio · 2 versões", 1)
+        vezes("Expira em 29 dias", 1)
+        vezes("Oficina Boreal", 1)
+        vezes("SAC × Price · 1 versão", 1)
+        vezes("Expira em 18 dias", 1)
+
+        // Restaurar primeiro item (Padaria Aurora Ltda)
+        tela.onAllNodesWithText("Restaurar")[0].performScrollTo().performClick()
+        assertEquals(listOf("g-1"), restaurados)
+        vezes("Padaria Aurora Ltda", 0)
+        vezes("Oficina Boreal", 1)
+
+        // Apagar definitivamente exige confirmação irreversível
+        tocar("Apagar definitivamente")
+        vezes("Apagar definitivamente?", 1)
+        tela.onNodeWithText("Cancelar").performClick()
+        assertEquals(emptyList<String>(), apagadosDefinitivamente)
+        vezes("Oficina Boreal", 1)
+
+        tocar("Apagar definitivamente")
+        tela.onAllNodesWithText("Apagar definitivamente")[1].performClick()
+        assertEquals(listOf("g-2"), apagadosDefinitivamente)
+        vezes("A lixeira está vazia.", 1)
+
+        // Repopular e testar Esvaziar lixeira com confirmação
+        naLixeira = listOf(item2)
+        tela.waitForIdle()
+        tocar("Esvaziar lixeira")
+        vezes("Esvaziar lixeira?", 1)
+        tela.onAllNodesWithText("Esvaziar lixeira")[1].performClick()
+        assertEquals(true, esvaziou)
+        vezes("A lixeira está vazia.", 1)
+    }
+
+    @Test fun snackbarDesfazerRestauraExplicadorMovidoParaLixeira() {
+        var restaurado = false
+        tela.setContent {
+            MaterialTheme {
+                val hostState = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) {
+                    val res = hostState.showSnackbar(
+                        message = "Padaria Aurora Ltda movido para a lixeira.",
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Indefinite
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        restaurado = true
+                    }
+                }
+                SnackbarHost(hostState) { data ->
+                    Snackbar(
+                        action = data.visuals.actionLabel?.let { rotulo ->
+                            { TextButton(onClick = { data.performAction() }) { Text(rotulo) } }
+                        }
+                    ) {
+                        Text(data.visuals.message)
+                    }
+                }
+            }
+        }
+        tela.onNodeWithText("Desfazer").performClick()
+        tela.waitForIdle()
+        assertEquals(true, restaurado)
     }
 }

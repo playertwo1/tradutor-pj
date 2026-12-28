@@ -53,6 +53,8 @@ class ConsultasBibliotecaTest {
             return real.todas()
         }
 
+        override fun lixeira(): List<Ficha> = real.lixeira()
+
         override fun porId(id: String): Ficha? {
             chamadasPorId.incrementAndGet()
             return real.porId(id)
@@ -67,6 +69,11 @@ class ConsultasBibliotecaTest {
             chamadasIdsDoGrupo.incrementAndGet()
             return real.idsDoGrupo(grupo)
         }
+
+        override fun moverParaLixeira(grupo: String, excluidaEm: Long): Int = real.moverParaLixeira(grupo, excluidaEm)
+        override fun restaurarDaLixeira(grupo: String): Int = real.restaurarDaLixeira(grupo)
+        override fun gruposExpiradosNaLixeira(limite: Long): List<String> = real.gruposExpiradosNaLixeira(limite)
+        override fun gruposNaLixeira(): List<String> = real.gruposNaLixeira()
 
         override fun gravar(item: Ficha) {
             chamadasGravar.incrementAndGet()
@@ -95,14 +102,14 @@ class ConsultasBibliotecaTest {
         fun leiturasCompletasSql(): Int = sqls.count { sql ->
             val normalizado = sql.trim()
             normalizado.startsWith("SELECT * FROM Ficha", ignoreCase = true) &&
-                !normalizado.contains(" WHERE ", ignoreCase = true)
+                (!normalizado.contains(" WHERE ", ignoreCase = true) || normalizado.contains("WHERE excluidaEm IS NULL", ignoreCase = true))
         }
     }
 
     private fun criarAmbiente(nomeBanco: String = "teste-${System.nanoTime()}.db"): AmbienteTeste {
         val sqls = CopyOnWriteArrayList<String>()
         val db = Room.databaseBuilder(contexto, Banco::class.java, nomeBanco)
-            .addMigrations(MIGRACAO_1_2)
+            .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3)
             .setQueryCallback(
                 RoomDatabase.QueryCallback { sql, _ -> sqls.add(sql) },
                 Executor { it.run() }
