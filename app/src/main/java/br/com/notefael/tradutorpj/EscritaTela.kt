@@ -139,7 +139,8 @@ fun AvisoDeEscrita(
 fun MeuJeitoDeEscrever(
     pasta: File,
     dispatcherIo: CoroutineDispatcher = Dispatchers.IO,
-    atrasoGravacaoMs: Long = 350L
+    atrasoGravacaoMs: Long = 350L,
+    aoAlterar: () -> Unit = {}
 ) {
     var carregando by remember(pasta) { mutableStateOf(true) }
     var jeito by remember(pasta) { mutableStateOf(MeuJeito()) }
@@ -149,11 +150,17 @@ fun MeuJeitoDeEscrever(
     var versaoTexto by remember(pasta) { mutableStateOf(0) }
     val escopo = rememberCoroutineScope()
     val pendenteAtual by rememberUpdatedState(pendente)
+    val aoAlterarAtual by rememberUpdatedState(aoAlterar)
 
     suspend fun persistir(alvo: MeuJeito) {
         val resultado = withContext(NonCancellable + dispatcherIo) { gravarMeuJeito(pasta, alvo) }
         if (pendente == alvo) pendente = null
-        erroGravacao = if (resultado.isFailure) "Não foi possível salvar sua amostra agora." else null
+        if (resultado.isSuccess) {
+            erroGravacao = null
+            aoAlterarAtual()
+        } else {
+            erroGravacao = "Não foi possível salvar sua amostra agora."
+        }
     }
 
     LaunchedEffect(pasta) {
@@ -176,7 +183,8 @@ fun MeuJeitoDeEscrever(
         } finally {
             val alvo = pendenteAtual
             if (alvo != null) {
-                withContext(NonCancellable + dispatcherIo) { gravarMeuJeito(pasta, alvo) }
+                val resultado = withContext(NonCancellable + dispatcherIo) { gravarMeuJeito(pasta, alvo) }
+                if (resultado.isSuccess) aoAlterarAtual()
             }
         }
     }
@@ -210,7 +218,7 @@ fun MeuJeitoDeEscrever(
                 Text("Usar nos próximos pedidos")
                 Checkbox(jeito.ligado, null, enabled = jeito.amostra.isNotBlank())
             }
-            Text("Ligado, esta amostra é enviada ao ChatGPT ou ao Gemini junto com o pedido. Ela fica só neste aparelho e fora do backup.")
+            Text("Ligado, esta amostra é enviada ao ChatGPT ou ao Gemini junto com o pedido. Ela fica fora do backup do Android e dos arquivos do cliente, mas entra no backup portável quando você exportar.")
             erroGravacao?.let { AvisoDeStatus(it, erro = true) }
             if (jeito.amostra.isNotEmpty()) {
                 TextButton({ confirmandoApagar = true }, Modifier.heightIn(min = 48.dp)) { Text("Apagar amostra") }

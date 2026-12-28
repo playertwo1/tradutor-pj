@@ -10,12 +10,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -25,11 +28,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -243,5 +249,178 @@ class PortabilidadeNaTelaTest {
         tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").assertIsOn()
         restauracao.emulateSavedInstanceStateRestore()
         tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").performScrollTo().assertIsOn()
+    }
+
+    @Test fun avisosDePrivacidadeNosAjustesAlinhadosComBackupPortavelV2() {
+        var caderno: CadernoDeRegras? = null
+        tela.setContent {
+            val escopo = rememberCoroutineScope()
+            val regras = remember {
+                CadernoDeRegras(
+                    escopo,
+                    { bib.dao.preferencias().firstOrNull { it.chave == CHAVE_REGRAS }?.valor },
+                    bib.dao::definir
+                ).also { caderno = it }
+            }
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MeuJeitoDeEscrever(app.noBackupFilesDir, atrasoGravacaoMs = 20L)
+                    MinhasRegras(regras)
+                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, {}, {})
+                }
+            }
+        }
+        runBlocking { caderno!!.carregar() }
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("Usar nos próximos pedidos").fetchSemanticsNodes().isNotEmpty()
+        }
+        tela.onNodeWithText(
+            "Ela fica fora do backup do Android e dos arquivos do cliente, mas entra no backup portável quando você exportar.",
+            substring = true
+        ).assertExists()
+        tela.onNodeWithText(
+            "Ficam fora dos arquivos do cliente e do backup do Android, mas entram no backup portável quando você exportar.",
+            substring = true
+        ).assertExists()
+        tela.onAllNodesWithText("fora do backup.", substring = true).assertCountEquals(0)
+        tela.onAllNodesWithText("fora do arquivo de backup da biblioteca", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun editarRegrasEAmostraNosAjustesAtualizaContagensDeBackupAoVivo() {
+        gravarMeuJeito(app.noBackupFilesDir, MeuJeito())
+        var caderno: CadernoDeRegras? = null
+        tela.setContent {
+            val escopo = rememberCoroutineScope()
+            val regras = remember {
+                CadernoDeRegras(
+                    escopo,
+                    { bib.dao.preferencias().firstOrNull { it.chave == CHAVE_REGRAS }?.valor },
+                    bib.dao::definir
+                ).also { caderno = it }
+            }
+            var revisaoMeuJeito by remember { mutableStateOf(0) }
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MeuJeitoDeEscrever(
+                        app.noBackupFilesDir,
+                        atrasoGravacaoMs = 20L,
+                        aoAlterar = { revisaoMeuJeito++ }
+                    )
+                    MinhasRegras(regras)
+                    PortabilidadeTela(
+                        app,
+                        bib,
+                        previa,
+                        mensagem,
+                        fase,
+                        {},
+                        {},
+                        {},
+                        {},
+                        revisaoEscopo = regras.estado to revisaoMeuJeito
+                    )
+                }
+            }
+        }
+        runBlocking { caderno!!.carregar() }
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("0 regras").fetchSemanticsNodes().isNotEmpty() &&
+                tela.onAllNodesWithText("Não definido").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Adicionar, editar e excluir regra atualiza "Regras pessoais" ao vivo.
+        tela.onNodeWithText("Nova regra").performScrollTo().performTextInput("Use frases curtas.")
+        tocar("Criar regra")
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("1 regra").fetchSemanticsNodes().isNotEmpty()
+        }
+        tocar("Editar")
+        tela.onNodeWithText("Editar regra").performScrollTo().performTextReplacement("Use frases bem curtas.")
+        tocar("Salvar regra")
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("1 regra").fetchSemanticsNodes().isNotEmpty()
+        }
+        tocar("Excluir")
+        tela.onNodeWithText("Excluir regra").performClick()
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("0 regras").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Salvar, ligar e apagar amostra atualiza "Meu jeito de escrever" ao vivo.
+        tela.onNodeWithText("Dois ou três parágrafos seus").performScrollTo().performTextInput("Escrevo direto ao ponto.")
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("Salvo").fetchSemanticsNodes().isNotEmpty()
+        }
+        tocar("Usar nos próximos pedidos")
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("Ativo").fetchSemanticsNodes().isNotEmpty()
+        }
+        tocar("Apagar amostra")
+        tela.onAllNodesWithText("Apagar amostra")[1].performClick()
+        tela.waitUntil(5_000) {
+            tela.onAllNodesWithText("Não definido").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun previaESubstituirSobrevivemARecriacaoViaViewModelELimpamAoCancelarOuConfirmar() {
+        conflito()
+        val previaInicial = previa!!
+        var vmCapturado: PortabilidadeViewModel? = null
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            val vm = obterPortabilidadeViewModel()
+            vmCapturado = vm
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PortabilidadeTela(
+                        app,
+                        bib,
+                        vm.previaPortavel,
+                        mensagem,
+                        fase,
+                        {},
+                        {},
+                        { substituir ->
+                            val p = vm.previaPortavel ?: return@PortabilidadeTela
+                            val r = noFundo { restaurarNaBiblioteca(bib, p, true, substituir) }
+                            vm.limparPrevia()
+                            mensagem = MensagemPortabilidade(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
+                        },
+                        {
+                            vm.limparPrevia()
+                            mensagem = MensagemPortabilidade(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
+                        },
+                        substituirConflitos = vm.substituirConflitos,
+                        onSubstituirConflitosChange = { vm.definirSubstituirConflitos(it) }
+                    )
+                }
+            }
+        }
+        tela.runOnUiThread { vmCapturado!!.definirPrevia(previaInicial) }
+        tela.waitForIdle()
+
+        tocar("Substituir os 1 registro(s) locais em conflito")
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").assertIsOn()
+
+        // Simula recriação da tela (rotação): o ViewModel da Activity preserva prévia e escolha.
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.onNodeWithText("Prévia da importação").performScrollTo().assertExists()
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").performScrollTo().assertIsOn()
+
+        // Cancelar limpa prévia e opção de substituição.
+        tocar("Cancelar importação")
+        assertNull(vmCapturado!!.previaPortavel)
+        assertFalse(vmCapturado!!.substituirConflitos)
+        tela.onAllNodesWithText("Prévia da importação").assertCountEquals(0)
+
+        // Carregar novamente, marcar substituir e confirmar aplica a substituição e limpa ambos.
+        tela.runOnUiThread { vmCapturado!!.definirPrevia(previaInicial) }
+        tela.waitForIdle()
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").performScrollTo().assertIsOff()
+        tocar("Substituir os 1 registro(s) locais em conflito")
+        tocar("Confirmar importação")
+        assertNull(vmCapturado!!.previaPortavel)
+        assertFalse(vmCapturado!!.substituirConflitos)
+        assertTrue(local().single().dados.contains("Texto do pacote"))
     }
 }
