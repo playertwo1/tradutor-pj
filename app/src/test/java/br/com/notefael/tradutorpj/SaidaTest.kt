@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -160,5 +161,70 @@ class SaidaTest {
         val f = consorcioAprovado()
         val explorado = explorar(f.dadosDoLeitor(), mapOf("lance" to 50.0))
         assertThrows(IllegalArgumentException::class.java) { validarExportacao(f, explorado, ModoExportacao.APROVADO) }
+    }
+
+    @Test fun decodificarSnapshotTelaValidoDuplamenteCodificado() {
+        val dadosJson = JSONObject().put("valor", 200000).put("prazo", 120).put("taxa", 16).toString()
+        val interno = JSONArray()
+            .put(dadosJson)
+            .put("Parcela estimada")
+            .put("R$ 1.966,67")
+            .put("Com fundo de reserva")
+            .put("200000 × 1,18 ÷ 120")
+            .put("Valor: R$ 200.000,00\nMeses: 120")
+            .toString()
+        val raw = JSONObject.quote(interno)
+
+        val snapshot = decodificarSnapshotTela(raw)
+        assertEquals(dadosJson, snapshot.dadosJson)
+        assertEquals(
+            Tela(
+                rotulo = "Parcela estimada",
+                resultado = "R$ 1.966,67",
+                extra = "Com fundo de reserva",
+                memoria = "200000 × 1,18 ÷ 120",
+                campos = "Valor: R$ 200.000,00\nMeses: 120"
+            ),
+            snapshot.tela
+        )
+    }
+
+    @Test fun decodificarSnapshotTelaPreservaAspasEscapadasEQuebrasDeLinhaNosCampos() {
+        val dadosJson = JSONObject().put("cliente", "Padaria \"Aurora\" Ltda").put("valor", 50000).toString()
+        val camposMultilinha = "Cliente: \"Aurora\"\nObservação: linha 1\\barra\nLinha 3"
+        val interno = JSONArray()
+            .put(dadosJson)
+            .put("Rótulo \"principal\"")
+            .put("R$ 50.000,00")
+            .put("Detalhe\nem duas linhas")
+            .put("Memória \"exata\"\npasso 2")
+            .put(camposMultilinha)
+            .toString()
+        val raw = JSONObject.quote(interno)
+
+        val snapshot = decodificarSnapshotTela(raw)
+        assertEquals(dadosJson, snapshot.dadosJson)
+        assertEquals("Rótulo \"principal\"", snapshot.tela.rotulo)
+        assertEquals("Detalhe\nem duas linhas", snapshot.tela.extra)
+        assertEquals("Memória \"exata\"\npasso 2", snapshot.tela.memoria)
+        assertEquals(camposMultilinha, snapshot.tela.campos)
+    }
+
+    @Test fun decodificarSnapshotTelaRecusaNullSemLancarIllegalArgumentException() {
+        listOf(null, "", "   ", "null", JSONObject.quote("null")).forEach { entrada ->
+            val erro = assertThrows(JSONException::class.java) { decodificarSnapshotTela(entrada) }
+            assertFalse(erro is IllegalArgumentException)
+        }
+    }
+
+    @Test fun decodificarSnapshotTelaRecusaArrayTruncadoOuJsonMalformado() {
+        val truncado = JSONObject.quote(JSONArray().put("{}").put("rotulo").put("resultado").toString())
+        val malformadoInterno = JSONObject.quote("[{\"valor\":1},\"incompleto")
+        val entradasInvalidas = listOf(truncado, malformadoInterno, "\"sem-fechamento", "{invalido}", "\"a\",\"b\"")
+
+        entradasInvalidas.forEach { entrada ->
+            val erro = assertThrows(JSONException::class.java) { decodificarSnapshotTela(entrada) }
+            assertFalse(erro is IllegalArgumentException)
+        }
     }
 }
