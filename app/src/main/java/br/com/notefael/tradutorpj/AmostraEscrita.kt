@@ -8,8 +8,8 @@ import org.json.JSONObject
 
 /*
  * M66 · "Meu jeito de escrever". A amostra é dado pessoal do gerente: fica num arquivo em `noBackupFilesDir`
- * (fora do backup do Android, do pacote portável e dos arquivos do cliente) e nunca vai para log.
- * Só entra no pedido ao provedor quando o gerente liga a opção.
+ * (fora do backup do Android e dos arquivos do cliente), entra no backup portável v2 quando exportado pelo
+ * gerente e nunca vai para log. Só entra no pedido ao provedor quando o gerente liga a opção.
  */
 
 const val MAXIMO_AMOSTRA = 1_500

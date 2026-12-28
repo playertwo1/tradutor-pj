@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.*
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.*
@@ -49,6 +51,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { Aplicativo() }
+    }
+}
+
+@Composable internal fun EfeitoManterTelaAcesa(window: Window, manterAcesa: Boolean) {
+    DisposableEffect(window, manterAcesa) {
+        if (manterAcesa) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }
 
@@ -375,7 +388,7 @@ fun MainActivity.Aplicativo() {
     val sessaoEstado = remember { mutableStateOf(SessaoDitado()) }
     var painelDitado by remember { mutableStateOf(PainelDitado("", "", "", "", "", emptyList(), emptyList())) }
     var manuais by rememberSaveable { mutableStateOf(emptyList<CampoConferido>()) } // campos editados à mão nesta conferência; sobrevivem à rotação e zeram ao conferir
-    var confirmar by remember { mutableStateOf(false) }
+    var confirmar by rememberSaveable { mutableStateOf(false) }
     var retomar by remember { mutableStateOf(false) }
     var conectado by remember { mutableStateOf(false) }
     var gemDesligado by remember { mutableStateOf(false) }
@@ -704,7 +717,10 @@ fun MainActivity.Aplicativo() {
             }.addOnFailureListener { falhou() }
         }
     }
-    var previaPortavel by remember { mutableStateOf<PreviaRestauracao?>(null) }
+    val portabilidadeVm = obterPortabilidadeViewModel()
+    val previaPortavel = portabilidadeVm.previaPortavel
+    val substituirConflitosPortavel = portabilidadeVm.substituirConflitos
+    var revisaoMeuJeito by rememberSaveable { mutableStateOf(0) }
     var mensagemPortavelTexto by rememberSaveable { mutableStateOf<String?>(null) }
     var mensagemPortavelErro by rememberSaveable { mutableStateOf(false) }
     fun definirMensagemPortavel(texto: String?, erro: Boolean = false) {
@@ -714,14 +730,37 @@ fun MainActivity.Aplicativo() {
     val mensagemPortavel = mensagemPortavelTexto?.let { MensagemPortabilidade(it, mensagemPortavelErro) }
     var fasePortavel by remember { mutableStateOf(FasePortabilidade.OCIOSA) }
     val controlePortavel = remember { ControlePortabilidade(aoMudarFase = { fasePortavel = it }) }
+    var entregaPortavel by remember { mutableStateOf<EntregaExportacaoPortavel?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            entregaPortavel?.limpar()
+            entregaPortavel = null
+        }
+    }
     val exportar = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val entrega = entregaPortavel
+        entregaPortavel = null
+        if (uri == null) {
+            entrega?.limpar()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
                 controlePortavel.executar(FasePortabilidade.EXPORTANDO) {
-                    val r = withContext(Dispatchers.IO) { runCatching { exportarBibliotecaPara(ctx, bib, uri) } }
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (entrega != null) {
+                                exportarEntregaPreparadaPara(ctx, bib, uri, entrega)
+                            } else {
+                                exportarBibliotecaPara(ctx, bib, uri)
+                            }
+                        }
+                    }
                     val resultado = r.getOrElse { ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.") }
                     definirMensagemPortavel(mensagemExportacao(resultado), erro = resultado is ResultadoExportacao.Falhou)
                 }
+            } finally {
+                entrega?.limpar()
             }
         }
     }
@@ -734,10 +773,10 @@ fun MainActivity.Aplicativo() {
             controlePortavel.executar(FasePortabilidade.LENDO_PREVIA) {
                 val r = withContext(Dispatchers.IO) { runCatching { lerPreviaDoArquivo(ctx, bib, uri) } }
                 r.onSuccess {
-                    previaPortavel = it
+                    portabilidadeVm.definirPrevia(it)
                     definirMensagemPortavel(null)
                 }.onFailure {
-                    previaPortavel = null
+                    portabilidadeVm.limparPrevia()
                     definirMensagemPortavel(mensagemFalhaLeitura(it), erro = true)
                 }
             }
@@ -745,12 +784,12 @@ fun MainActivity.Aplicativo() {
     }
     var recarregarPortavel by rememberSaveable { mutableStateOf(0) }
     fun confirmarPortabilidade(substituir: Boolean) {
-        val p = previaPortavel ?: return
+        val p = portabilidadeVm.previaPortavel ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             controlePortavel.executar(FasePortabilidade.RESTAURANDO) {
                 val r = withContext(Dispatchers.IO) { runCatching { restaurarNaBiblioteca(bib, p, true, substituir) } }
                     .getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
-                previaPortavel = null
+                portabilidadeVm.limparPrevia()
                 definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
                 if (r is ResultadoRestauracao.Restaurada) {
@@ -770,19 +809,37 @@ fun MainActivity.Aplicativo() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var abrirSeletor = false
             controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO) {
+                entregaPortavel?.limpar()
+                entregaPortavel = null
                 val preparo = withContext(Dispatchers.IO) {
                     runCatching { prepararExportacaoBiblioteca(ctx, bib) }
                         .getOrElse { PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
                 }
                 when (preparo) {
                     is PreparoExportacao.Pronto -> if (telaAtual.value == "Configurações") {
-                        definirMensagemPortavel(null)
-                        abrirSeletor = true
+                        val novaEntrega = withContext(Dispatchers.IO) {
+                            EntregaExportacaoPortavel.criar(preparo.pacote, ctx.cacheDir)
+                        }
+                        if (telaAtual.value == "Configurações") {
+                            entregaPortavel?.limpar()
+                            entregaPortavel = novaEntrega
+                            definirMensagemPortavel(null)
+                            abrirSeletor = true
+                        } else {
+                            novaEntrega.limpar()
+                        }
+                    } else {
+                        preparo.pacote.bytesUtf8Preparados = null
                     }
                     is PreparoExportacao.Bloqueado -> definirMensagemPortavel(preparo.motivo, erro = true)
                 }
             }
-            if (abrirSeletor)exportar.launch("Tradutor-PJ.json")
+            if (abrirSeletor) {
+                runCatching { exportar.launch("Tradutor-PJ.json") }.onFailure {
+                    entregaPortavel?.limpar()
+                    entregaPortavel = null
+                }
+            }
         }
     }
     fun soltarDitado(fim: FimCaptura) {
@@ -1144,6 +1201,7 @@ fun MainActivity.Aplicativo() {
     }
     val aprovadaNaTela = aberta?.aprovada == true
     val apresentar = barrasDaTela(tela, aprovadaNaTela) == BarrasSistema.IMERSIVA
+    val manterAcesa = manterTelaAcesa(tela, aprovadaNaTela)
     val chrome = chromeDaApresentacao(tela, aprovadaNaTela)
     DisposableEffect(apresentar, escuro) {
         val bars = WindowInsetsControllerCompat(window, window.decorView)
@@ -1156,6 +1214,7 @@ fun MainActivity.Aplicativo() {
         }
         onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
     }
+    EfeitoManterTelaAcesa(window, manterAcesa)
     MaterialTheme(colorScheme = cores) {
         Surface(Modifier.fillMaxSize(), color = cores.background, contentColor = cores.onSurface) {
             val f = ficha
@@ -2061,109 +2120,85 @@ fun MainActivity.Aplicativo() {
                                     }
                                     "Detalhe" -> if (f != null) {
                                         val versoesDoGrupo = lista.filter { it.grupo == f.grupo }
-                                        val qtdVersoes = versoesDoGrupo.size.coerceAtLeast(1)
-                                        Text(f.produto + " · " + f.cliente, style = MaterialTheme.typography.titleLarge)
-                                        Campo("Trocar cliente", cliente, erro = erroClienteDetalhe) {
-                                            cliente = it
-                                            erroClienteDetalhe = null
-                                        }
-                                        Botao(if (trocandoCliente) "Trocando cliente…" else "Trocar cliente", enabled = !trocandoCliente && !apagandoDetalhe) {
-                                            val erroValidacao = validarTrocaCliente(f.cliente, cliente)
-                                            if (erroValidacao != null) {
-                                                erroClienteDetalhe = erroValidacao
-                                                return@Botao
-                                            }
-                                            if (!guardaTrocarCliente.entrar()) return@Botao
-                                            val origemFicha = f
-                                            val nome = cliente
-                                            scope.launch {
-                                                try {
-                                                    runCatching {
-                                                        withContext(NonCancellable) {
-                                                            Biblioteca.emOrdem { bib.trocarCliente(origemFicha, nome) }
-                                                        }
-                                                    }
-                                                        .onSuccess { copia ->
-                                                            erroClienteDetalhe = null
-                                                            lista = atualizarListaComFicha(lista, copia.ficha)
-                                                            ficha = copia.ficha
-                                                            fichaId = copia.ficha.id
-                                                            cliente = copia.ficha.cliente
-                                                            saindo.value = false
-                                                            tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, false, "Revisar")
-                                                            if (copia.restos.isNotEmpty()) avisoCurto("Confira restos do nome anterior: " + copia.restos.joinToString())
-                                                        }
-                                                        .onFailure { avisoCurto(it.message ?: "Não foi possível trocar o cliente.") }
-                                                } finally {
-                                                    guardaTrocarCliente.liberar()
+                                        DetalheConteudo(
+                                            ficha = f,
+                                            versoesDoGrupo = versoesDoGrupo,
+                                            cliente = cliente,
+                                            erroCliente = erroClienteDetalhe,
+                                            trocandoCliente = trocandoCliente,
+                                            apagandoDetalhe = apagandoDetalhe,
+                                            confirmarApagar = confirmar,
+                                            aoMudarCliente = {
+                                                cliente = it
+                                                erroClienteDetalhe = null
+                                            },
+                                            aoTrocarCliente = {
+                                                val erroValidacao = validarTrocaCliente(f.cliente, cliente)
+                                                if (erroValidacao != null) {
+                                                    erroClienteDetalhe = erroValidacao
+                                                    return@DetalheConteudo
                                                 }
-                                            }
-                                        }
-                                        Botao("Abrir offline", enabled = !trocandoCliente && !apagandoDetalhe) {
-                                            definirFila(PassoFila.AbriuFicha(f.id))
-                                            saindo.value = false
-                                            ficha = f
-                                            fichaId = f.id
-                                            tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, f.aprovada, "Abrir offline")
-                                        }
-                                        Text("Versões")
-                                        versoesDoGrupo.forEach { v ->
-                                            TextButton({
-                                                definirFila(PassoFila.AbriuFicha(v.id))
-                                                saindo.value = false
-                                                ficha = v
-                                                fichaId = v.id
-                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, v.aprovada, "Abrir offline")
-                                            }) { Text((if (v.aprovada)"Aprovado" else "Rascunho") + " v" + v.versao + " · " + DateFormat.getDateInstance(DateFormat.MEDIUM, java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data))) }
-                                        }
-                                        TextButton({ confirmar = true }, enabled = !apagandoDetalhe && !trocandoCliente) {
-                                            Text(if (apagandoDetalhe) "Apagando…" else "Apagar explicador")
-                                        }
-                                        if (confirmar) {
-                                            AlertDialog(
-                                                onDismissRequest = { if (!apagandoDetalhe) confirmar = false },
-                                                title = { Text("Apagar todas as versões?") },
-                                                text = {
-                                                    Text(
-                                                        "Isso apagará permanentemente $qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${f.produto} para ${f.cliente}."
-                                                    )
-                                                },
-                                                confirmButton = {
-                                                    TextButton(
-                                                        enabled = !apagandoDetalhe,
-                                                        onClick = {
-                                                            if (!guardaApagarDetalhe.entrar()) return@TextButton
-                                                            confirmar = false
-                                                            val grupo = f.grupo
-                                                            scope.launch {
-                                                                try {
-                                                                    val resultado = runCatching {
-                                                                        withContext(NonCancellable) {
-                                                                            Biblioteca.emOrdem { bib.excluirComConfirmacao(grupo, true) }
-                                                                        }
-                                                                    }
-                                                                    resultado.onSuccess { apagou ->
-                                                                        if (apagou) {
-                                                                            lista = removerGrupoDaLista(lista, grupo)
-                                                                            tela = "Biblioteca"
-                                                                        } else {
-                                                                            avisoCurto("Não foi possível apagar o explicador.")
-                                                                        }
-                                                                    }.onFailure {
-                                                                        avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
-                                                                    }
-                                                                } finally {
-                                                                    guardaApagarDetalhe.liberar()
-                                                                }
+                                                if (!guardaTrocarCliente.entrar()) return@DetalheConteudo
+                                                val origemFicha = f
+                                                val nome = cliente
+                                                scope.launch {
+                                                    try {
+                                                        runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem { bib.trocarCliente(origemFicha, nome) }
                                                             }
                                                         }
-                                                    ) { Text("Apagar") }
-                                                },
-                                                dismissButton = {
-                                                    TextButton(onClick = { confirmar = false }, enabled = !apagandoDetalhe) { Text("Cancelar") }
+                                                            .onSuccess { copia ->
+                                                                erroClienteDetalhe = null
+                                                                lista = atualizarListaComFicha(lista, copia.ficha)
+                                                                ficha = copia.ficha
+                                                                fichaId = copia.ficha.id
+                                                                cliente = copia.ficha.cliente
+                                                                saindo.value = false
+                                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, false, "Revisar")
+                                                                if (copia.restos.isNotEmpty()) avisoCurto("Confira restos do nome anterior: " + copia.restos.joinToString())
+                                                            }
+                                                            .onFailure { avisoCurto(it.message ?: "Não foi possível trocar o cliente.") }
+                                                    } finally {
+                                                        guardaTrocarCliente.liberar()
+                                                    }
                                                 }
-                                            )
-                                        }
+                                            },
+                                            aoAbrirOffline = { alvo ->
+                                                definirFila(PassoFila.AbriuFicha(alvo.id))
+                                                saindo.value = false
+                                                ficha = alvo
+                                                fichaId = alvo.id
+                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, alvo.aprovada, "Abrir offline")
+                                            },
+                                            aoAlterarConfirmarApagar = { confirmar = it },
+                                            aoConfirmarApagar = {
+                                                if (!guardaApagarDetalhe.entrar()) return@DetalheConteudo
+                                                confirmar = false
+                                                val grupo = f.grupo
+                                                scope.launch {
+                                                    try {
+                                                        val resultado = runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem { bib.excluirComConfirmacao(grupo, true) }
+                                                            }
+                                                        }
+                                                        resultado.onSuccess { apagou ->
+                                                            if (apagou) {
+                                                                lista = removerGrupoDaLista(lista, grupo)
+                                                                tela = "Biblioteca"
+                                                            } else {
+                                                                avisoCurto("Não foi possível apagar o explicador.")
+                                                            }
+                                                        }.onFailure {
+                                                            avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
+                                                        }
+                                                    } finally {
+                                                        guardaApagarDetalhe.liberar()
+                                                    }
+                                                }
+                                            }
+                                        )
                                     }
                                     "Configurações" -> {
                                         AjustesContaEAparencia(
@@ -2195,7 +2230,9 @@ fun MainActivity.Aplicativo() {
                                                 preferir("formato", it)
                                             }
                                         )
-                                        key(recarregarPortavel) { MeuJeitoDeEscrever(ctx.noBackupFilesDir) }
+                                        key(recarregarPortavel) {
+                                            MeuJeitoDeEscrever(ctx.noBackupFilesDir, aoAlterar = { revisaoMeuJeito++ })
+                                        }
                                         MinhasRegras(regras)
                                         Text("Organização")
                                         OutlinedButton({
@@ -2209,11 +2246,14 @@ fun MainActivity.Aplicativo() {
                                             { substituir -> confirmarPortabilidade(substituir) },
                                             {
                                                 controlePortavel.executarCancelamento {
-                                                    previaPortavel = null
+                                                    portabilidadeVm.limparPrevia()
                                                     definirMensagemPortavel(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
                                                 }
                                             },
-                                            corRascunho = corRascunho
+                                            corRascunho = corRascunho,
+                                            revisaoEscopo = regras.estado to revisaoMeuJeito,
+                                            substituirConflitos = substituirConflitosPortavel,
+                                            onSubstituirConflitosChange = { portabilidadeVm.definirSubstituirConflitos(it) }
                                         )
                                         val versaoApp = remember(ctx) { versaoInstalada(ctx) }
                                         Text(rotuloVersaoApp(versaoApp))
@@ -2712,3 +2752,83 @@ private fun AjustesContaEAparencia(
 
 /** Chaves que fazem o painel "Revisão ativa" recarregar. */
 internal fun chavesDoPainel(tela: String, ficha: Ficha?): List<Any?> = listOf(tela, ficha?.id, ficha?.dados, ficha?.aprovada)
+
+@Composable
+internal fun DetalheConteudo(
+    ficha: Ficha,
+    versoesDoGrupo: List<Ficha>,
+    cliente: String,
+    erroCliente: String?,
+    trocandoCliente: Boolean,
+    apagandoDetalhe: Boolean,
+    confirmarApagar: Boolean,
+    aoMudarCliente: (String) -> Unit,
+    aoTrocarCliente: () -> Unit,
+    aoAbrirOffline: (Ficha) -> Unit,
+    aoAlterarConfirmarApagar: (Boolean) -> Unit,
+    aoConfirmarApagar: () -> Unit
+) {
+    val qtdVersoes = versoesDoGrupo.size.coerceAtLeast(1)
+    Text(
+        ficha.produto + " · " + ficha.cliente,
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLarge
+    )
+    Campo("Trocar cliente", cliente, erro = erroCliente, f = aoMudarCliente)
+    BotaoSecundario(
+        if (trocandoCliente) "Trocando cliente…" else "Trocar cliente",
+        enabled = !trocandoCliente && !apagandoDetalhe,
+        acao = aoTrocarCliente
+    )
+    Botao("Abrir offline", enabled = !trocandoCliente && !apagandoDetalhe) {
+        aoAbrirOffline(ficha)
+    }
+    TituloSecao("Versões")
+    versoesDoGrupo.forEach { v ->
+        TextButton(
+            onClick = { aoAbrirOffline(v) },
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                (if (v.aprovada) "Aprovado" else "Rascunho") +
+                    " v" + v.versao + " · " +
+                    DateFormat.getDateInstance(DateFormat.MEDIUM, java.util.Locale.forLanguageTag("pt-BR"))
+                        .format(java.util.Date(v.data))
+            )
+        }
+    }
+    TextButton(
+        onClick = { aoAlterarConfirmarApagar(true) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = !apagandoDetalhe && !trocandoCliente,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    ) {
+        Text(if (apagandoDetalhe) "Apagando…" else "Apagar explicador")
+    }
+    if (confirmarApagar) {
+        AlertDialog(
+            onDismissRequest = { if (!apagandoDetalhe) aoAlterarConfirmarApagar(false) },
+            title = { Text("Apagar todas as versões?") },
+            text = {
+                Text(
+                    "Isso apagará permanentemente $qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente}."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !apagandoDetalhe,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = aoConfirmarApagar
+                ) { Text("Apagar") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { aoAlterarConfirmarApagar(false) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    enabled = !apagandoDetalhe
+                ) { Text("Cancelar") }
+            }
+        )
+    }
+}

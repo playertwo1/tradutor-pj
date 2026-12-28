@@ -38,6 +38,9 @@ private val CHAVES_CENARIO = listOf("valor", "prazo", "taxa", "formula", "calcul
 /** Tela cheia só na rota Apresentar com versão aprovada (D7). */
 fun barrasDaTela(tela: String, aprovada: Boolean): BarrasSistema = if (tela == "Apresentar" && aprovada) BarrasSistema.IMERSIVA else BarrasSistema.VISIVEL
 
+/** Mantém a tela acesa só na apresentação de versão aprovada (D7). */
+fun manterTelaAcesa(tela: String, aprovada: Boolean): Boolean = barrasDaTela(tela, aprovada) == BarrasSistema.IMERSIVA
+
 /** Voltar devolve as barras do sistema. */
 fun barrasAposVoltar(): BarrasSistema = BarrasSistema.VISIVEL
 

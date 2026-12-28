@@ -3,6 +3,7 @@ package br.com.notefael.tradutorpj
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -519,5 +520,84 @@ class ConhecimentoTelaTest {
         } finally {
             pastaMateriais.deleteRecursively()
         }
+    }
+
+    @Test fun todosOsTitulosDeSecaoTemSemanticaDeCabecalho() {
+        val e = novoEstado()
+        abrir(e)
+        tocar("Novo material manual")
+
+        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        listOf(
+            "Base de conhecimento",
+            "Pesquisar",
+            "Materiais que esta conversa enxerga",
+            "Memória"
+        ).forEach { titulo ->
+            tela.onNodeWithText(titulo).performScrollTo().assert(heading)
+        }
+        tela.onNode(hasText("Cadastrar material") and !hasClickAction())
+            .performScrollTo()
+            .assert(heading)
+    }
+
+    @Test fun acoesDeMemoriaQuebramLinhaSemCortarEmLarguraEstreita() {
+        val e = novoEstado()
+        val larguraEstreita = 180.dp
+        tela.setContent {
+            MaterialTheme {
+                Column(
+                    Modifier
+                        .width(larguraEstreita)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    ConhecimentoTela(
+                        base = e.base,
+                        sessao = e.sessao,
+                        trechosEscolhidos = e.trechos,
+                        aoAlterarBase = { e.alterarBase(it) },
+                        aoAlternarTrecho = { e.alternarTrecho(it) },
+                        aoAlterarSessao = { e.alterarSessao(it) },
+                        aoRemoverFonte = { e.removerFonte(it) },
+                        dispatcherPesquisa = Dispatchers.Unconfined,
+                        atrasoPesquisaMs = 0L
+                    )
+                }
+            }
+        }
+
+        abrirNovaMemoria()
+        escrever("Nova memória deste atendimento", "Prefere lance fixo.")
+        tocar("Guardar memória")
+
+        val editarBounds = tela.onNode(hasText("Editar") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val desativarBounds = tela.onNode(hasText("Desativar") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val esquecerBounds = tela.onNode(hasText("Esquecer") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+
+        assertTrue(editarBounds.right <= larguraEstreita)
+        assertTrue(desativarBounds.right <= larguraEstreita)
+        assertTrue(esquecerBounds.right <= larguraEstreita)
+        assertTrue("Ações de memória devem quebrar linha em largura estreita", esquecerBounds.top >= editarBounds.bottom)
+
+        tocar("Editar")
+        val salvarBounds = tela.onNode(hasText("Salvar memória") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        val cancelarBounds = tela.onNode(hasText("Cancelar edição") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertTrue(salvarBounds.right <= larguraEstreita)
+        assertTrue(cancelarBounds.right <= larguraEstreita)
     }
 }

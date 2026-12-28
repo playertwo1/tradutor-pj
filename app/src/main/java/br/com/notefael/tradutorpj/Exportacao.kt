@@ -4,6 +4,7 @@ import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /*
@@ -262,6 +263,34 @@ fun tipoMime(pdf: Boolean) = if (pdf) "application/pdf" else "text/html"
 
 /** Textos calculados pelo leitor na tela. Vazios quando o pacote não os preenche. */
 data class Tela(val rotulo: String = "", val resultado: String = "", val extra: String = "", val memoria: String = "", val campos: String = "")
+
+internal const val SCRIPT_SNAPSHOT_TELA = """(()=>{
+  const t=id=>el(id).textContent;
+  const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
+  return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
+})()"""
+
+/** Dados e textos lidos da WebView no instante da exportação. */
+internal data class SnapshotTela(val dadosJson: String, val tela: Tela)
+
+/** Decodifica o retorno duplamente serializado de [SCRIPT_SNAPSHOT_TELA] vindo de `WebView.evaluateJavascript`. */
+internal fun decodificarSnapshotTela(raw: String?): SnapshotTela {
+    if (raw.isNullOrBlank()) throw JSONException("Snapshot da tela ausente.")
+    val embrulho = JSONArray("[$raw]")
+    if (embrulho.length() != 1 || embrulho.isNull(0)) throw JSONException("Snapshot da tela nulo.")
+    val dados = JSONArray(embrulho.getString(0))
+    if (dados.length() < 6) throw JSONException("Snapshot da tela incompleto.")
+    return SnapshotTela(
+        dadosJson = dados.getString(0),
+        tela = Tela(
+            rotulo = dados.getString(1),
+            resultado = dados.getString(2),
+            extra = dados.getString(3),
+            memoria = dados.getString(4),
+            campos = dados.getString(5)
+        )
+    )
+}
 
 data class Barra(val legenda: String, val valor: Double)
 data class Bloco(val rotulo: String, val valor: String = "", val barras: List<Barra> = emptyList())

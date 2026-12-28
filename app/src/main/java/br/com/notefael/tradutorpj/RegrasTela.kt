@@ -98,7 +98,7 @@ fun MinhasRegras(caderno: CadernoDeRegras) {
             Text("Carregando suas regras…", style = MaterialTheme.typography.bodySmall)
         }
         val estado = caderno.estado ?: return@Column
-        Text("Valem nos próximos pedidos à IA. Nenhuma muda números ou fontes, nem tira avisos, revisão ou aprovação. Ficam fora do arquivo de backup da biblioteca.")
+        Text("Valem nos próximos pedidos à IA. Nenhuma muda números ou fontes, nem tira avisos, revisão ou aprovação. Ficam fora dos arquivos do cliente e do backup do Android, mas entram no backup portável quando você exportar.")
         estado.sugestoes().forEach { s ->
             HorizontalDivider()
             Text("Sugestão: " + s.texto)
