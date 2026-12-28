@@ -139,6 +139,25 @@ class RepositorioMateriais(private val raiz: File) {
         mapa.keys().asSequence().map { it.toString() }.toSet()
     }
 
+    /**
+     * Indica se o arquivo local do atendimento já guarda anexos, linhas, trechos ou itens incluídos.
+     * Não cria nem altera arquivos; lança se o JSON salvo estiver ilegível ou divergente.
+     */
+    fun temConteudoNoAtendimento(atendimentoId: String): Boolean = noFundo {
+        val arquivo = arquivoAtendimento(atendimentoId)
+        val texto = lerTextoSync(arquivo) ?: return@noFundo false
+        val doc = JSONObject(texto)
+        require(doc.getInt("versao") == 1 && doc.getString("atendimentoId") == atendimentoId) { "Atendimento divergente" }
+        val anexos = lerAnexos(atendimentoId, doc.getJSONArray("anexos"))
+        val linhas = lerLinhas(doc.getJSONObject("linhas"))
+        val trechos = lerTrechos(doc.getJSONObject("trechos"))
+        val incluidos = lerIncluidos(doc.getJSONArray("incluidos"))
+        anexos.isNotEmpty() ||
+            linhas.values.any { it.isNotEmpty() } ||
+            trechos.values.any { it.isNotEmpty() } ||
+            incluidos.isNotEmpty()
+    }
+
     /** Grupo ao qual o atendimento foi ligado, ou nulo se ainda é rascunho. */
     fun grupoDo(atendimentoId: String): String? = noFundo {
         lerJsonSync(arquivoVinculos())?.optJSONObject("vinculos")?.optString(atendimentoId, "")?.takeIf { it.isNotEmpty() }

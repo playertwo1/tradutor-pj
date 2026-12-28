@@ -134,7 +134,8 @@ data class AcervoLocal(
     val meuJeitoIlegivel: Boolean = false,
     val atendimentoAtivo: String? = null,
     val atendimentosVinculados: Set<String> = emptySet(),
-    val vinculosIlegiveis: Boolean = false
+    val vinculosIlegiveis: Boolean = false,
+    val atendimentoAtivoTemConteudoLocal: Boolean = false
 )
 
 /** `recusadas` conta fichas (aprovadas ou rascunhos) fora de temporários que ficaram de fora na validação. */
@@ -413,7 +414,8 @@ private fun mesclarConhecimento(
     atendimentoDestino: String? = null,
     atendimentoOrigem: String? = null,
     atendimentosVinculados: Set<String> = emptySet(),
-    vinculosIlegiveis: Boolean = false
+    vinculosIlegiveis: Boolean = false,
+    atendimentoDestinoTemConteudoLocal: Boolean = false
 ): MesclaConhecimento {
     val destinoAtivo = atendimentoDestino?.takeIf { it.isNotBlank() }
     val origemAtiva = atendimentoOrigem?.takeIf { it.isNotBlank() }
@@ -442,8 +444,12 @@ private fun mesclarConhecimento(
                     }
                 }
             }
+            val destinoAtivoVazio = destinoAtivo !in atendimentosVinculados &&
+                !atendimentoDestinoTemConteudoLocal &&
+                local.porAtendimento[destinoAtivo].orEmpty().none { !it.temporario } &&
+                local.memoriasPorAtendimento[destinoAtivo].orEmpty().isEmpty()
             when {
-                sessoesComItensDaOrigem.isEmpty() -> destinoAtivo
+                sessoesComItensDaOrigem.isEmpty() -> if (destinoAtivoVazio) destinoAtivo else origemAtiva
                 sessoesComItensDaOrigem == setOf(destinoAtivo) -> destinoAtivo
                 sessoesComItensDaOrigem.size == 1 -> sessoesComItensDaOrigem.single()
                 else -> origemAtiva
@@ -593,7 +599,8 @@ fun previaRestauracao(texto: String, local: AcervoLocal): PreviaRestauracao {
             atendimentoDestino = local.atendimentoAtivo,
             atendimentoOrigem = conteudo.atendimentoAtivo,
             atendimentosVinculados = local.atendimentosVinculados,
-            vinculosIlegiveis = local.vinculosIlegiveis
+            vinculosIlegiveis = local.vinculosIlegiveis,
+            atendimentoDestinoTemConteudoLocal = local.atendimentoAtivoTemConteudoLocal
         )
     }
     val mesclaRegras = conteudo.regras?.let { mesclarRegras(local.regras, it, substituirConflitos = false) }
@@ -748,7 +755,8 @@ fun restaurarPortavel(
                     atendimentoDestino = local.atendimentoAtivo,
                     atendimentoOrigem = conteudo.atendimentoAtivo,
                     atendimentosVinculados = local.atendimentosVinculados,
-                    vinculosIlegiveis = local.vinculosIlegiveis
+                    vinculosIlegiveis = local.vinculosIlegiveis,
+                    atendimentoDestinoTemConteudoLocal = local.atendimentoAtivoTemConteudoLocal
                 )
             }
             val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos) }
@@ -919,6 +927,8 @@ private fun Biblioteca.acervoLocal(incluirLixeira: Boolean, criarRascunho: Boole
         if (criarRascunho) repo.rascunhoAtual() else repo.rascunhoExistente()
     }.getOrNull()
     val vinculosResultado = runCatching { repo.atendimentosVinculados() }
+    val atendimentoAtivoTemConteudoLocal = atendimentoAtivo != null &&
+        runCatching { repo.temConteudoNoAtendimento(atendimentoAtivo) }.getOrDefault(true)
 
     return AcervoLocal(
         fichas = if (incluirLixeira) dao.todas() + dao.lixeira() else dao.todas(),
@@ -933,6 +943,7 @@ private fun Biblioteca.acervoLocal(incluirLixeira: Boolean, criarRascunho: Boole
         meuJeitoIlegivel = jeitoLido == null,
         atendimentoAtivo = atendimentoAtivo,
         atendimentosVinculados = vinculosResultado.getOrDefault(emptySet()),
-        vinculosIlegiveis = vinculosResultado.isFailure
+        vinculosIlegiveis = vinculosResultado.isFailure,
+        atendimentoAtivoTemConteudoLocal = atendimentoAtivoTemConteudoLocal
     )
 }

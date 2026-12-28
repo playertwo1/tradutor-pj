@@ -1019,6 +1019,141 @@ class PortabilidadeTest {
         }
     }
 
+    @Test fun naoRemapeiaParaAtendimentoAtivoQuandoDestinoJaTemConteudoDeOutroCliente() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            // Backup de outro aparelho com atendimento X (cliente A) ativo.
+            val sessaoOrigemX = SessaoConhecimento("at-cliente-a-origem")
+            var baseOrigem = (
+                BaseConhecimento().cadastrar(
+                    sessaoOrigemX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOrigemX,
+                    "Cliente A prefere parcela fixa",
+                    fontes = listOf("m-cliente-a"),
+                    id = "mem-cliente-a"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            val pacoteA = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigemX.atendimentoId
+                )
+            )
+
+            noFundo { b ->
+                // Aparelho novo sem X, mas com Y já em uso para o cliente B (material e memória).
+                val atendimentoY = repo.rascunhoAtual()
+                assertNotEquals(sessaoOrigemX.atendimentoId, atendimentoY)
+                val sessaoY = SessaoConhecimento(atendimentoY)
+                var baseLocalB = (
+                    BaseConhecimento().cadastrar(
+                        sessaoY,
+                        MaterialNovo("Proposta cliente B", "Produtos", "Manual", "Condições exclusivas do cliente B"),
+                        noIndiceGlobal = false,
+                        id = "m-cliente-b"
+                    ) as ResultadoCadastro.Aceito
+                    ).base
+                baseLocalB = (
+                    baseLocalB.memorizar(
+                        sessaoY,
+                        "Cliente B prefere prazo curto",
+                        fontes = listOf("m-cliente-b"),
+                        id = "mem-cliente-b"
+                    ) as ResultadoMemoria.Gravada
+                    ).base
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = baseLocalB,
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = emptyList(),
+                        origemTemporaria = false
+                    )
+                )
+
+                val previa = previaRestauracao(pacoteA.texto, b.acervoLocal(incluirLixeira = true))
+                assertEquals(0, previa.conflitosConhecimento)
+                val res = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, res.materiais)
+                assertEquals(1, res.memorias)
+
+                val final = b.acervoLocal()
+                assertEquals(listOf("m-cliente-b"), final.conhecimento.materiais(sessaoY).map { it.id })
+                assertEquals(listOf("mem-cliente-b"), final.conhecimento.memorias(sessaoY).map { it.id })
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoOrigemX).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), final.conhecimento.memorias(sessaoOrigemX).map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun naoRemapeiaParaAtendimentoAtivoQuandoDestinoJaTemTrechosLocais() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            val sessaoOrigemX = SessaoConhecimento("at-cliente-a-trecho")
+            val baseOrigem = (
+                BaseConhecimento().cadastrar(
+                    sessaoOrigemX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            val pacoteA = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigemX.atendimentoId
+                )
+            )
+
+            noFundo { b ->
+                // Y sem materiais nem memórias na base, mas já com trecho incluído para o cliente B.
+                val atendimentoY = repo.rascunhoAtual()
+                val sessaoY = SessaoConhecimento(atendimentoY)
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = BaseConhecimento(),
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = listOf(TrechoIncluido("tr-b-1", "Anexo B", "Cláusula exclusiva do cliente B")),
+                        origemTemporaria = false
+                    )
+                )
+
+                val previa = previaRestauracao(pacoteA.texto, b.acervoLocal(incluirLixeira = true))
+                assertEquals(0, previa.conflitosConhecimento)
+                val res = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, res.materiais)
+
+                val final = b.acervoLocal()
+                assertTrue(final.conhecimento.materiais(sessaoY).isEmpty())
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoOrigemX).map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
     @Test fun restauracaoDeBackupDetectaConflitoComFichaNaLixeiraSemSobrescreverSilenciosamente() {
         val app = RuntimeEnvironment.getApplication()
         val arquivoBackup = File(app.cacheDir, "backup-conflito-lixeira.json")
