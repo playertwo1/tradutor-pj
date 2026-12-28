@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -32,7 +33,7 @@ internal fun CapitulosDialogo(
     aoCompartilhar: (() -> Unit)? = null
 ) {
     Dialog(onDismissRequest = aoFechar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().keepScreenOn()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 CapitulosTela(f, dados, escuro, posicao, aoMudar, aoFechar, edicoesSalvas, aoCompartilhar)
             }
