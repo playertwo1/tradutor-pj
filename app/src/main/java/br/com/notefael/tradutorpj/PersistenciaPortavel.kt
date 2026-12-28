@@ -180,7 +180,7 @@ fun exportarBibliotecaPara(
 fun lerPreviaDoArquivo(contexto: Context, bib: Biblioteca, uri: Uri): PreviaRestauracao {
     val texto = contexto.contentResolver.openInputStream(uri)?.use { lerPacote(it) }
         ?: throw IOException("Sem entrada de arquivo")
-    return previaRestauracao(texto, bib.acervoLocal())
+    return previaRestauracao(texto, bib.acervoLocal(incluirLixeira = true))
 }
 
 /** Só grava com [confirmado]; sem ele o resultado é NaoConfirmada e nada muda. */

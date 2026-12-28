@@ -760,8 +760,9 @@ fun MainActivity.Aplicativo() {
                 definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
                 if (r is ResultadoRestauracao.Restaurada) {
-                    val acervo = withContext(Dispatchers.IO) { bib.acervoLocal() }
+                    val (acervo, naLixeira) = withContext(Dispatchers.IO) { bib.acervoLocal() to bib.dao.lixeira() }
                     lista = acervo.fichas
+                    lixeira = naLixeira
                     favoritos = acervo.favoritos
                     colecoes = acervo.colecoes
                     colecoesIlegiveis = acervo.colecoesIlegiveis

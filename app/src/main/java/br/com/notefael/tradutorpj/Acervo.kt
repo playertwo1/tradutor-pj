@@ -237,7 +237,9 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     val conflitos = mutableListOf<Conflito>()
     val rejeitados = mutableListOf<Rejeitado>()
     var duplicadas = 0
-    val conhecidos = locais.mapNotNull { runCatching { chaveDeConteudo(it) }.getOrNull() }.toMutableSet()
+    val conhecidos = locais.filter { it.excluidaEm == null }
+        .mapNotNull { runCatching { chaveDeConteudo(it) }.getOrNull() }
+        .toMutableSet()
     val idsNovos = mutableSetOf<String>()
     val gruposTrocados = mutableMapOf<List<String>, String>()
     for (i in 0 until itens.length()) {
@@ -266,7 +268,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     return AnaliseAcervo(novos, duplicadas, conflitos, rejeitados)
 }
 
-fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(texto, dao.todas())
+fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(texto, dao.todas() + dao.lixeira())
 
 /**
  * Grava os itens novos como rascunho e devolve o que foi gravado, para revisão.
@@ -337,17 +339,14 @@ fun Biblioteca.excluirComConfirmacao(
 /** Restaura todas as versões do atendimento da lixeira para a biblioteca ativa. */
 fun Biblioteca.restaurarDaLixeira(grupo: String): Boolean = dao.restaurarDaLixeira(grupo) > 0
 
-/** Apaga definitivamente um grupo da lixeira (Room, revisões, aprovações e arquivos HTML) somente com confirmação. */
+/** Apaga definitivamente apenas as versões na lixeira de [grupo] somente com confirmação. */
 fun Biblioteca.excluirDefinitivamenteComConfirmacao(grupo: String, confirmado: Boolean): Boolean {
     if (!confirmado) return false
-    excluir(grupo)
-    return true
+    return excluirDaLixeira(grupo)
 }
 
-/** Esvazia toda a lixeira permanentemente somente com confirmação. Retorna quantos grupos foram removidos. */
+/** Esvazia toda a lixeira permanentemente somente com confirmação, preservando versões ativas. Retorna quantos grupos foram limpos. */
 fun Biblioteca.esvaziarLixeiraComConfirmacao(confirmado: Boolean): Int {
     if (!confirmado) return 0
-    val grupos = dao.gruposNaLixeira()
-    grupos.forEach { excluir(it) }
-    return grupos.size
+    return esvaziarLixeira()
 }

@@ -68,6 +68,24 @@ data class Preferencia(@PrimaryKey val chave: String, val valor: String)
     @Query("SELECT DISTINCT grupo FROM Ficha WHERE excluidaEm IS NOT NULL")
     fun gruposNaLixeira(): List<String>
 
+    @Query("SELECT id FROM Ficha WHERE grupo = :grupo AND excluidaEm IS NOT NULL")
+    fun idsNaLixeiraDoGrupo(grupo: String): List<String>
+
+    @Query("SELECT id FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
+    fun idsExpiradosNaLixeira(limite: Long): List<String>
+
+    @Query("SELECT id FROM Ficha WHERE excluidaEm IS NOT NULL")
+    fun idsNaLixeira(): List<String>
+
+    @Query("DELETE FROM Ficha WHERE grupo = :grupo AND excluidaEm IS NOT NULL")
+    fun excluirDaLixeira(grupo: String): Int
+
+    @Query("DELETE FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
+    fun excluirExpiradosDaLixeira(limite: Long): Int
+
+    @Query("DELETE FROM Ficha WHERE excluidaEm IS NOT NULL")
+    fun excluirTodaLixeira(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun gravar(item: Ficha)
 
@@ -104,11 +122,70 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
     }
     val revisoes = RepositorioRoom(db.revisoes())
 
-    /** Remove definitivamente grupos na lixeira há 30 dias ou mais. */
+    /** Remove definitivamente apenas versões na lixeira há 30 dias ou mais, preservando versões ativas ou não vencidas. */
     fun expurgarLixeiraExpirada(agora: Long = System.currentTimeMillis()): Int {
-        val expirados = dao.gruposExpiradosNaLixeira(agora - RETENCAO_LIXEIRA_MS)
-        expirados.forEach { excluir(it) }
-        return expirados.size
+        val limite = agora - RETENCAO_LIXEIRA_MS
+        var grupos = emptyList<String>()
+        var ids = emptyList<String>()
+        db.runInTransaction {
+            grupos = dao.gruposExpiradosNaLixeira(limite)
+            if (grupos.isEmpty()) return@runInTransaction
+            ids = dao.idsExpiradosNaLixeira(limite)
+            dao.excluirExpiradosDaLixeira(limite)
+            grupos.forEach { grupo ->
+                if (dao.idsDoGrupo(grupo).isEmpty()) {
+                    db.revisoes().excluir(grupo)
+                    db.revisoes().excluirAprovacao(grupo)
+                }
+            }
+        }
+        ids.forEach {
+            arquivoPorId(it).delete()
+            File(contexto.filesDir, nomeTemp(it)).delete()
+        }
+        return grupos.size
+    }
+
+    /** Remove definitivamente apenas as versões na lixeira de [grupo], preservando versões ativas. */
+    fun excluirDaLixeira(grupo: String): Boolean {
+        var ids = emptyList<String>()
+        db.runInTransaction {
+            ids = dao.idsNaLixeiraDoGrupo(grupo)
+            if (ids.isEmpty()) return@runInTransaction
+            dao.excluirDaLixeira(grupo)
+            if (dao.idsDoGrupo(grupo).isEmpty()) {
+                db.revisoes().excluir(grupo)
+                db.revisoes().excluirAprovacao(grupo)
+            }
+        }
+        ids.forEach {
+            arquivoPorId(it).delete()
+            File(contexto.filesDir, nomeTemp(it)).delete()
+        }
+        return ids.isNotEmpty()
+    }
+
+    /** Remove definitivamente todas as versões na lixeira, preservando versões ativas de grupos mistos. */
+    fun esvaziarLixeira(): Int {
+        var grupos = emptyList<String>()
+        var ids = emptyList<String>()
+        db.runInTransaction {
+            grupos = dao.gruposNaLixeira()
+            if (grupos.isEmpty()) return@runInTransaction
+            ids = dao.idsNaLixeira()
+            dao.excluirTodaLixeira()
+            grupos.forEach { grupo ->
+                if (dao.idsDoGrupo(grupo).isEmpty()) {
+                    db.revisoes().excluir(grupo)
+                    db.revisoes().excluirAprovacao(grupo)
+                }
+            }
+        }
+        ids.forEach {
+            arquivoPorId(it).delete()
+            File(contexto.filesDir, nomeTemp(it)).delete()
+        }
+        return grupos.size
     }
 
     /** Carrega a biblioteca uma única vez na abertura, expurga lixeira vencida e conclui pendências de arquivo local. */

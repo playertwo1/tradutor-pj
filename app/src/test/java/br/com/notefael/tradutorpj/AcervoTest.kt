@@ -137,6 +137,7 @@ class AcervoTest {
         assertTrue(b.analisarAcervo(texto).novos.isEmpty())
 
         b.excluirComConfirmacao(a.grupo, true)
+        b.excluirDefinitivamenteComConfirmacao(a.grupo, true)
         val gravadas = b.gravarImportacao(b.analisarAcervo(texto))
         assertEquals(listOf(a.copy(aprovada = false)), gravadas)
         assertFalse(b.arquivo(a).exists())
@@ -349,5 +350,83 @@ class AcervoTest {
         assertEquals("Expira em 29 dias", rotuloExpiracaoLixeira(29))
         assertEquals("Expira em 1 dia", rotuloExpiracaoLixeira(1))
         assertEquals("Expira hoje", rotuloExpiracaoLixeira(0))
+    }
+
+    @Test fun expurgoEExclusaoDefinitivaDaLixeiraPreservamVersoesAtivasDoMesmoGrupo() = noFundo { b ->
+        val t0 = 1_800_000_000_000L
+        val ativa = ficha("misto-v1", cliente = "Padaria Aurora", aprovada = true, versao = 1, grupo = "g-misto")
+        val expirada = ficha("misto-v2", cliente = "Padaria Aurora", aprovada = true, versao = 2, grupo = "g-misto")
+            .copy(excluidaEm = t0)
+        val recenteNaLixeira = ficha("misto-v3", cliente = "Padaria Aurora", aprovada = true, versao = 3, grupo = "g-misto")
+            .copy(excluidaEm = t0 + 15 * MS_POR_DIA)
+        b.salvar(ativa)
+        b.salvar(expirada)
+        b.salvar(recenteNaLixeira)
+
+        val histMisto = Historico(b.revisoes, "g-misto") { "rev-misto" }
+        val revMisto = histMisto.iniciar(Conteudo("Revisão preservada", emptyList(), mapOf("valor" to 1000.0), emptyList()))
+        histMisto.aprovar(revMisto.id)
+
+        // 1. Expurgo automático de 30 dias apaga apenas a versão vencida na lixeira.
+        val ativasPosExpurgo = b.carregarInicial(agora = t0 + 30 * MS_POR_DIA)
+        assertEquals(listOf("misto-v1"), ativasPosExpurgo.map { it.id })
+        assertEquals(listOf("misto-v3"), b.dao.lixeira().map { it.id })
+        assertTrue(b.arquivo(ativa).exists())
+        assertFalse(b.arquivo(expirada).exists())
+        assertTrue(b.arquivo(recenteNaLixeira).exists())
+        assertEquals("rev-misto", b.revisoes.aprovada("g-misto"))
+        assertEquals(1, b.revisoes.listar("g-misto").size)
+
+        // 2. Exclusão definitiva da lixeira apaga apenas a versão na lixeira, mantendo a ativa e revisões.
+        assertTrue(b.excluirDefinitivamenteComConfirmacao("g-misto", true))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(listOf("misto-v1"), b.dao.todas().map { it.id })
+        assertTrue(b.arquivo(ativa).exists())
+        assertFalse(b.arquivo(recenteNaLixeira).exists())
+        assertEquals("rev-misto", b.revisoes.aprovada("g-misto"))
+        assertEquals(1, b.revisoes.listar("g-misto").size)
+
+        // Chamar novamente sem itens na lixeira do grupo não apaga a versão ativa.
+        assertFalse(b.excluirDefinitivamenteComConfirmacao("g-misto", true))
+        assertEquals(listOf("misto-v1"), b.dao.todas().map { it.id })
+        assertTrue(b.arquivo(ativa).exists())
+
+        // 3. Esvaziar lixeira apaga versões na lixeira de grupo misto e grupo só-lixeira, preservando a ativa.
+        val outraNaLixeira = ficha("misto-v4", cliente = "Padaria Aurora", aprovada = true, versao = 4, grupo = "g-misto")
+            .copy(excluidaEm = t0 + 20 * MS_POR_DIA)
+        val soLixo = ficha("lixo-v1", cliente = "Oficina Boreal", aprovada = true, versao = 1, grupo = "g-so-lixo")
+            .copy(excluidaEm = t0 + 20 * MS_POR_DIA)
+        b.salvar(outraNaLixeira)
+        b.salvar(soLixo)
+        val histLixo = Historico(b.revisoes, "g-so-lixo") { "rev-lixo" }
+        histLixo.aprovar(histLixo.iniciar(Conteudo("Revisão apagada", emptyList(), mapOf("valor" to 500.0), emptyList())).id)
+
+        assertEquals(2, b.esvaziarLixeiraComConfirmacao(true))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(listOf("misto-v1"), b.dao.todas().map { it.id })
+        assertTrue(b.arquivo(ativa).exists())
+        assertFalse(b.arquivo(outraNaLixeira).exists())
+        assertFalse(b.arquivo(soLixo).exists())
+        assertEquals("rev-misto", b.revisoes.aprovada("g-misto"))
+        assertTrue(b.revisoes.listar("g-so-lixo").isEmpty())
+        assertNull(b.revisoes.aprovada("g-so-lixo"))
+    }
+
+    @Test fun analisarAcervoDetectaConflitoComFichaNaLixeira() = noFundo { b ->
+        val original = ficha("f-conflito", cliente = "Padaria Aurora", aprovada = true, grupo = "g-conflito")
+        b.salvar(original)
+        val exportado = acervoParaJson(listOf(original))
+        assertTrue(b.excluirComConfirmacao("g-conflito", true, agora = 1_800_000_000_000L))
+
+        val analise = b.analisarAcervo(exportado)
+        assertTrue(analise.novos.isEmpty())
+        assertEquals(0, analise.duplicadas)
+        assertEquals(listOf("f-conflito"), analise.conflitos.map { it.local.id })
+
+        // Sem confirmar substituição, a ficha na lixeira permanece intacta.
+        assertTrue(b.gravarImportacao(analise, confirmarSubstituicao = false).isEmpty())
+        assertTrue(b.dao.todas().isEmpty())
+        assertEquals(listOf("f-conflito"), b.dao.lixeira().map { it.id })
+        assertTrue(b.arquivo(original).exists())
     }
 }

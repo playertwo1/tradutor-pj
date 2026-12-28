@@ -757,7 +757,7 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     private var basePromovida = false
     private var jeitoPromovido = false
 
-    override fun ler() = acervoLocal()
+    override fun ler() = acervoLocal(incluirLixeira = true)
     override fun <T> transacao(acao: () -> T): T = db.runInTransaction(java.util.concurrent.Callable { acao() })
     override fun gravar(ficha: Ficha) = dao.gravar(ficha)
     override fun definir(preferencia: Preferencia) = dao.definir(preferencia)
@@ -802,7 +802,7 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     }
 }
 
-fun Biblioteca.acervoLocal(): AcervoLocal {
+fun Biblioteca.acervoLocal(incluirLixeira: Boolean = false): AcervoLocal {
     val preferencias = dao.preferencias().associate { it.chave to it.valor }
     val colecoes = lerColecoesOuNulo(preferencias[CHAVE_COLECOES])
     val regrasResultado = runCatching { EstadoRegras.deJson(preferencias[CHAVE_REGRAS]) }
@@ -822,7 +822,7 @@ fun Biblioteca.acervoLocal(): AcervoLocal {
     }
 
     return AcervoLocal(
-        fichas = dao.todas(),
+        fichas = if (incluirLixeira) dao.todas() + dao.lixeira() else dao.todas(),
         colecoes = colecoes ?: EstadoColecoes(),
         favoritos = lerFavoritos(preferencias[CHAVE_FAVORITOS]),
         colecoesIlegiveis = colecoes == null,

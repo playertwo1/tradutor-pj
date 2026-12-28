@@ -74,6 +74,12 @@ class ConsultasBibliotecaTest {
         override fun restaurarDaLixeira(grupo: String): Int = real.restaurarDaLixeira(grupo)
         override fun gruposExpiradosNaLixeira(limite: Long): List<String> = real.gruposExpiradosNaLixeira(limite)
         override fun gruposNaLixeira(): List<String> = real.gruposNaLixeira()
+        override fun idsNaLixeiraDoGrupo(grupo: String): List<String> = real.idsNaLixeiraDoGrupo(grupo)
+        override fun idsExpiradosNaLixeira(limite: Long): List<String> = real.idsExpiradosNaLixeira(limite)
+        override fun idsNaLixeira(): List<String> = real.idsNaLixeira()
+        override fun excluirDaLixeira(grupo: String): Int = real.excluirDaLixeira(grupo)
+        override fun excluirExpiradosDaLixeira(limite: Long): Int = real.excluirExpiradosDaLixeira(limite)
+        override fun excluirTodaLixeira(): Int = real.excluirTodaLixeira()
 
         override fun gravar(item: Ficha) {
             chamadasGravar.incrementAndGet()
