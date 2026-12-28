@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,10 +23,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +61,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
@@ -324,59 +335,89 @@ fun AnexosTela(
         }
     }
 
-    Text("Arquivos do atendimento", style = MaterialTheme.typography.titleMedium)
+    TituloSecao("Arquivos do atendimento")
     Text(
         "PDF, foto, texto, planilha ou Word. Cada arquivo fica só neste atendimento, volta ao reabrir e nada vai para a base geral.",
         style = MaterialTheme.typography.bodyMedium
     )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        FilledTonalButton(
-            onClick = { iniciarCapturaCamera(substituirId = null) },
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Icon(
-                imageVector = iconeCamera,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("Fotografar", maxLines = 2)
+    val escalaFonte = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val empilharBotoes = maxWidth < 340.dp || escalaFonte >= 1.5f
+        val botaoFotografar: @Composable (Modifier) -> Unit = { mod ->
+            FilledTonalButton(
+                onClick = { iniciarCapturaCamera(substituirId = null) },
+                modifier = mod.heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = iconeCamera,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Fotografar", maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
-        OutlinedButton(
-            onClick = { seletor.launch(TIPOS_SELECIONAVEIS) },
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Icon(
-                imageVector = iconeDocumento,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("Escolher arquivos", maxLines = 2)
+        val botaoEscolher: @Composable (Modifier) -> Unit = { mod ->
+            OutlinedButton(
+                onClick = { seletor.launch(TIPOS_SELECIONAVEIS) },
+                modifier = mod.heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = iconeDocumento,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Escolher arquivos", maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (empilharBotoes) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                botaoFotografar(Modifier.fillMaxWidth())
+                botaoEscolher(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                botaoFotografar(Modifier.weight(1f))
+                botaoEscolher(Modifier.weight(1f))
+            }
         }
     }
     avisoCamera?.let { aviso ->
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
         ) {
-            Text(
-                text = aviso,
+            Column(
                 modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = aviso,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                TextButton(
+                    onClick = { avisoCamera = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                ) {
+                    Text("Dispensar")
+                }
+            }
         }
     }
     val visiveis = itens.filter { it.estado != EstadoAnexo.Removido }
@@ -430,7 +471,9 @@ private fun CartaoAnexo(
             Text(rotuloEstado(anexo), style = MaterialTheme.typography.bodyMedium)
             if (revisaoOcr?.ilegivel == true) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -451,15 +494,17 @@ private fun CartaoAnexo(
             }
             val naoLidas = revisaoOcr?.paginasNaoLidas.orEmpty()
             if (naoLidas.isNotEmpty()) {
-                Text(
-                    "Sem texto lido em: ${naoLidas.joinToString { "pág. $it" }}. Confira no arquivo original antes de usar.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
+                AvisoDeStatus(
+                    texto = "Sem texto lido em: ${naoLidas.joinToString { "pág. $it" }}. Confira no arquivo original antes de usar.",
+                    erro = true
                 )
             }
             if (estado == EstadoAnexo.Recebido) BotaoSecundario("Ler arquivo") { aoLer(anexo.id) }
             if (estado == EstadoAnexo.Recebido || estado == EstadoAnexo.Processando) {
-                TextButton(onClick = { aoCancelar(anexo.id) }) { Text("Cancelar leitura") }
+                TextButton(
+                    onClick = { aoCancelar(anexo.id) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cancelar leitura") }
             }
             if (estado is EstadoAnexo.Falha && estado.motivo.podeRepetir && anexo.origem != OrigemAnexo.CAMERA) {
                 BotaoSecundario("Tentar de novo") { aoRepetir(anexo.id) }
@@ -478,11 +523,7 @@ private fun CartaoAnexo(
                 )
             }
             if (podeRefazerFoto) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                BarraAcoesCartao {
                     FilledTonalButton(
                         onClick = { aoRefazerFoto(anexo.id) },
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -505,7 +546,10 @@ private fun CartaoAnexo(
                     }
                 }
             } else {
-                TextButton(onClick = { aoRemover(anexo.id) }) { Text("Remover do atendimento") }
+                TextButton(
+                    onClick = { aoRemover(anexo.id) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Remover do atendimento") }
             }
         }
     }
@@ -548,6 +592,7 @@ private fun PreviaAnexo(
     if (texto.isNullOrBlank()) return
     val bloqueadoOcr = revisaoOcr?.bloqueadoParaEnvio == true
     val escopo = rememberCoroutineScope()
+    var numeroLinhaRecorteAberto by rememberSaveable(anexo.id) { mutableStateOf<Int?>(null) }
     var recorteAberto by remember(anexo.id) { mutableStateOf<EstadoRecorte?>(null) }
     var trabalhoRecorte by remember(anexo.id) { mutableStateOf<Job?>(null) }
     var versaoRequisicao by remember(anexo.id) { mutableIntStateOf(0) }
@@ -558,7 +603,7 @@ private fun PreviaAnexo(
         }
     }
 
-    fun fecharRecorte() {
+    fun limparRecorteEmMemoria() {
         versaoRequisicao += 1
         trabalhoRecorte?.cancel()
         trabalhoRecorte = null
@@ -567,8 +612,14 @@ private fun PreviaAnexo(
         liberarBitmap(bitmapAnterior)
     }
 
+    fun fecharRecorte() {
+        numeroLinhaRecorteAberto = null
+        limparRecorteEmMemoria()
+    }
+
     fun abrirRecorte(linha: LinhaExtraida, regiao: RegiaoOcr) {
         val loader = carregarRecorte ?: return
+        numeroLinhaRecorteAberto = linha.numero
         val requisicaoId = ++versaoRequisicao
         trabalhoRecorte?.cancel()
         val bitmapAnterior = (recorteAberto as? EstadoRecorte.Pronto)?.bitmap
@@ -601,9 +652,23 @@ private fun PreviaAnexo(
         }
     }
 
+    LaunchedEffect(anexo.id, numeroLinhaRecorteAberto, revisaoOcr, carregarRecorte) {
+        val numeroSalvo = numeroLinhaRecorteAberto ?: return@LaunchedEffect
+        if (recorteAberto?.linha?.numero == numeroSalvo) return@LaunchedEffect
+        val linhaSalva = revisaoOcr?.pendentes?.firstOrNull { it.numero == numeroSalvo }
+            ?: revisaoOcr?.linhas?.firstOrNull { it.numero == numeroSalvo }
+        val regiaoSalva = linhaSalva?.regiao
+        if (linhaSalva != null && regiaoSalva != null && carregarRecorte != null) {
+            abrirRecorte(linhaSalva, regiaoSalva)
+        } else {
+            numeroLinhaRecorteAberto = null
+            limparRecorteEmMemoria()
+        }
+    }
+
     DisposableEffect(anexo.id) {
         onDispose {
-            fecharRecorte()
+            limparRecorteEmMemoria()
         }
     }
 
@@ -625,7 +690,7 @@ private fun PreviaAnexo(
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 revisaoOcr.pendentes.forEach { linha ->
-                    var textoEditado by remember(anexo.id, linha.numero, linha.texto) { mutableStateOf(linha.texto) }
+                    var textoEditado by rememberSaveable(anexo.id, linha.numero, linha.texto) { mutableStateOf(linha.texto) }
                     val pct = ((linha.confianca ?: 0.0) * 100).toInt()
                     val destaqueNumero = if (contemNumeroFinanceiro(linha.texto)) " · Confira valor numérico" else ""
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -642,11 +707,7 @@ private fun PreviaAnexo(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = false
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        BarraAcoesCartao {
                             if (linha.regiao != null && carregarRecorte != null) {
                                 OutlinedButton(
                                     onClick = { abrirRecorte(linha, linha.regiao) },
@@ -687,22 +748,33 @@ private fun PreviaAnexo(
     if (linhasAbertas) {
         linhas.take(LINHAS_NA_TELA).forEachIndexed { indice, linha ->
             val numero = indice + 1
-            Surface(
-                onClick = { if (!bloqueadoOcr) aoAlternarLinha(anexo.id, numero) },
-                enabled = !bloqueadoOcr,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            val marcada = numero in escolhidas
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = marcada,
+                        enabled = !bloqueadoOcr,
+                        role = Role.Checkbox,
+                        onValueChange = { if (!bloqueadoOcr) aoAlternarLinha(anexo.id, numero) }
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = numero in escolhidas, onCheckedChange = null, enabled = !bloqueadoOcr)
-                    Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
-                }
+                Checkbox(checked = marcada, onCheckedChange = null, enabled = !bloqueadoOcr)
+                Text("$numero · ${linha.take(TAMANHO_LINHA_NA_TELA)}", style = MaterialTheme.typography.bodySmall)
             }
         }
         if (linhas.size > LINHAS_NA_TELA) {
             Text("Mostrando as primeiras $LINHAS_NA_TELA de ${linhas.size} linhas.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    TextButton(onClick = { aoGuardar(anexo) }, enabled = !bloqueadoOcr) {
+    TextButton(
+        onClick = { aoGuardar(anexo) },
+        enabled = !bloqueadoOcr,
+        modifier = Modifier.heightIn(min = 48.dp)
+    ) {
         Text("Guardar na base deste atendimento")
     }
 
@@ -744,7 +816,9 @@ private fun PreviaAnexo(
                         }
                         is EstadoRecorte.Erro -> {
                             Surface(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.errorContainer
                             ) {
@@ -762,6 +836,7 @@ private fun PreviaAnexo(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 "!",
+                                                modifier = Modifier.clearAndSetSemantics {},
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.error
