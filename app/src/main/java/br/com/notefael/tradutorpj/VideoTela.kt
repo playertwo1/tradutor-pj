@@ -43,7 +43,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 
 /*
  * M48 · Painel de exportação de vídeo MP4 na tela de compartilhamento (somente aprovado).
@@ -297,13 +296,7 @@ fun PainelVideoExport(
                         iniciarComTela(Tela())
                     }
                 } else {
-                    web.evaluateJavascript(
-                        """(()=>{
-                          const t=id=>el(id).textContent;
-                          const campos=Array.from(document.querySelectorAll('#campos span'),x=>x.textContent).join('\n');
-                          return JSON.stringify([JSON.stringify(d),t('rotulo'),t('resultado'),t('extra'),t('memoria'),campos])
-                        })()"""
-                    ) { raw ->
+                    web.evaluateJavascript(SCRIPT_SNAPSHOT_TELA) { raw ->
                         if (flagCancelado.get()) {
                             emAndamento = false
                             cancelando = false
@@ -313,17 +306,11 @@ fun PainelVideoExport(
                             return@evaluateJavascript
                         }
                         val tela = runCatching {
-                            val dados = JSONArray(JSONArray("[$raw]").getString(0))
-                            require(webViewJsonEquivalente(dados.getString(0), ficha.dadosDoLeitor())) {
+                            val snapshot = decodificarSnapshotTela(raw)
+                            require(webViewJsonEquivalente(snapshot.dadosJson, ficha.dadosDoLeitor())) {
                                 "Aprove as alterações antes de enviar."
                             }
-                            Tela(
-                                dados.getString(1),
-                                dados.getString(2),
-                                dados.getString(3),
-                                dados.getString(4),
-                                dados.getString(5)
-                            )
+                            snapshot.tela
                         }.getOrElse { e ->
                             emAndamento = false
                             cancelando = false
