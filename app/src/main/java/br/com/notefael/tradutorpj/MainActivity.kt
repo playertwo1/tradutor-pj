@@ -704,7 +704,10 @@ fun MainActivity.Aplicativo() {
             }.addOnFailureListener { falhou() }
         }
     }
-    var previaPortavel by remember { mutableStateOf<PreviaRestauracao?>(null) }
+    val portabilidadeVm = obterPortabilidadeViewModel()
+    val previaPortavel = portabilidadeVm.previaPortavel
+    val substituirConflitosPortavel = portabilidadeVm.substituirConflitos
+    var revisaoMeuJeito by rememberSaveable { mutableStateOf(0) }
     var mensagemPortavelTexto by rememberSaveable { mutableStateOf<String?>(null) }
     var mensagemPortavelErro by rememberSaveable { mutableStateOf(false) }
     fun definirMensagemPortavel(texto: String?, erro: Boolean = false) {
@@ -734,10 +737,10 @@ fun MainActivity.Aplicativo() {
             controlePortavel.executar(FasePortabilidade.LENDO_PREVIA) {
                 val r = withContext(Dispatchers.IO) { runCatching { lerPreviaDoArquivo(ctx, bib, uri) } }
                 r.onSuccess {
-                    previaPortavel = it
+                    portabilidadeVm.definirPrevia(it)
                     definirMensagemPortavel(null)
                 }.onFailure {
-                    previaPortavel = null
+                    portabilidadeVm.limparPrevia()
                     definirMensagemPortavel(mensagemFalhaLeitura(it), erro = true)
                 }
             }
@@ -745,12 +748,12 @@ fun MainActivity.Aplicativo() {
     }
     var recarregarPortavel by rememberSaveable { mutableStateOf(0) }
     fun confirmarPortabilidade(substituir: Boolean) {
-        val p = previaPortavel ?: return
+        val p = portabilidadeVm.previaPortavel ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             controlePortavel.executar(FasePortabilidade.RESTAURANDO) {
                 val r = withContext(Dispatchers.IO) { runCatching { restaurarNaBiblioteca(bib, p, true, substituir) } }
                     .getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
-                previaPortavel = null
+                portabilidadeVm.limparPrevia()
                 definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
                 if (r is ResultadoRestauracao.Restaurada) {
@@ -2192,7 +2195,9 @@ fun MainActivity.Aplicativo() {
                                                 preferir("formato", it)
                                             }
                                         )
-                                        key(recarregarPortavel) { MeuJeitoDeEscrever(ctx.noBackupFilesDir) }
+                                        key(recarregarPortavel) {
+                                            MeuJeitoDeEscrever(ctx.noBackupFilesDir, aoAlterar = { revisaoMeuJeito++ })
+                                        }
                                         MinhasRegras(regras)
                                         Text("Organização")
                                         OutlinedButton({
@@ -2206,11 +2211,14 @@ fun MainActivity.Aplicativo() {
                                             { substituir -> confirmarPortabilidade(substituir) },
                                             {
                                                 controlePortavel.executarCancelamento {
-                                                    previaPortavel = null
+                                                    portabilidadeVm.limparPrevia()
                                                     definirMensagemPortavel(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
                                                 }
                                             },
-                                            corRascunho = corRascunho
+                                            corRascunho = corRascunho,
+                                            revisaoEscopo = regras.estado to revisaoMeuJeito,
+                                            substituirConflitos = substituirConflitosPortavel,
+                                            onSubstituirConflitosChange = { portabilidadeVm.definirSubstituirConflitos(it) }
                                         )
                                         val versaoApp = remember(ctx) { versaoInstalada(ctx) }
                                         Text(rotuloVersaoApp(versaoApp))
