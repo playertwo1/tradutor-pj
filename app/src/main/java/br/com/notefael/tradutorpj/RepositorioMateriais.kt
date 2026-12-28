@@ -133,6 +133,12 @@ class RepositorioMateriais(private val raiz: File) {
         (0 until grupos.length()).mapTo(mutableSetOf()) { grupos.getString(it) }
     }
 
+    /** Atendimentos já ligados a um grupo em `vinculos.json`. Não cria nem altera arquivos. */
+    fun atendimentosVinculados(): Set<String> = noFundo {
+        val mapa = lerVinculosSync().optJSONObject("vinculos") ?: return@noFundo emptySet()
+        mapa.keys().asSequence().map { it.toString() }.toSet()
+    }
+
     /** Grupo ao qual o atendimento foi ligado, ou nulo se ainda é rascunho. */
     fun grupoDo(atendimentoId: String): String? = noFundo {
         lerJsonSync(arquivoVinculos())?.optJSONObject("vinculos")?.optString(atendimentoId, "")?.takeIf { it.isNotEmpty() }

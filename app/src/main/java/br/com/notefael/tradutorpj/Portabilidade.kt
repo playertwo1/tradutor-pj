@@ -126,7 +126,9 @@ data class AcervoLocal(
     val conhecimentoIlegivel: Boolean = false,
     val regrasIlegiveis: Boolean = false,
     val meuJeitoIlegivel: Boolean = false,
-    val atendimentoAtivo: String? = null
+    val atendimentoAtivo: String? = null,
+    val atendimentosVinculados: Set<String> = emptySet(),
+    val vinculosIlegiveis: Boolean = false
 )
 
 /** `recusadas` conta fichas (aprovadas ou rascunhos) fora de temporários que ficaram de fora na validação. */
@@ -403,11 +405,46 @@ private fun mesclarConhecimento(
     importada: BaseConhecimento,
     substituirConflitos: Boolean,
     atendimentoDestino: String? = null,
-    atendimentoOrigem: String? = null
+    atendimentoOrigem: String? = null,
+    atendimentosVinculados: Set<String> = emptySet(),
+    vinculosIlegiveis: Boolean = false
 ): MesclaConhecimento {
     val destinoAtivo = atendimentoDestino?.takeIf { it.isNotBlank() }
     val origemAtiva = atendimentoOrigem?.takeIf { it.isNotBlank() }
-    fun chaveDestino(atendimento: String): String = if (destinoAtivo != null && origemAtiva != null && atendimento == origemAtiva) destinoAtivo else atendimento
+    val alvoOrigemAtiva: String? = when {
+        origemAtiva == null || destinoAtivo == null -> null
+        origemAtiva == destinoAtivo -> destinoAtivo
+        vinculosIlegiveis -> origemAtiva
+        origemAtiva in local.porAtendimento ||
+            origemAtiva in local.memoriasPorAtendimento ||
+            origemAtiva in atendimentosVinculados -> origemAtiva
+        else -> {
+            val idsMateriaisOrigem = importada.porAtendimento[origemAtiva].orEmpty()
+                .filterNot { it.temporario }
+                .mapTo(mutableSetOf()) { it.id }
+            val idsMemoriasOrigem = importada.memoriasPorAtendimento[origemAtiva].orEmpty()
+                .mapTo(mutableSetOf()) { it.id }
+            val sessoesComItensDaOrigem = buildSet {
+                if (idsMateriaisOrigem.isNotEmpty()) {
+                    for ((chave, lista) in local.porAtendimento) {
+                        if (lista.any { !it.temporario && it.id in idsMateriaisOrigem }) add(chave)
+                    }
+                }
+                if (idsMemoriasOrigem.isNotEmpty()) {
+                    for ((chave, lista) in local.memoriasPorAtendimento) {
+                        if (lista.any { it.id in idsMemoriasOrigem }) add(chave)
+                    }
+                }
+            }
+            when {
+                sessoesComItensDaOrigem.isEmpty() -> destinoAtivo
+                sessoesComItensDaOrigem == setOf(destinoAtivo) -> destinoAtivo
+                sessoesComItensDaOrigem.size == 1 -> sessoesComItensDaOrigem.single()
+                else -> origemAtiva
+            }
+        }
+    }
+    fun chaveDestino(atendimento: String): String = if (alvoOrigemAtiva != null && atendimento == origemAtiva) alvoOrigemAtiva else atendimento
 
     val (global, matGlobal, confMatGlobal) = mesclarListaMateriais(local.global, importada.global, substituirConflitos)
     var totalMat = matGlobal
@@ -548,7 +585,9 @@ fun previaRestauracao(texto: String, local: AcervoLocal): PreviaRestauracao {
             importada = it,
             substituirConflitos = false,
             atendimentoDestino = local.atendimentoAtivo,
-            atendimentoOrigem = conteudo.atendimentoAtivo
+            atendimentoOrigem = conteudo.atendimentoAtivo,
+            atendimentosVinculados = local.atendimentosVinculados,
+            vinculosIlegiveis = local.vinculosIlegiveis
         )
     }
     val mesclaRegras = conteudo.regras?.let { mesclarRegras(local.regras, it, substituirConflitos = false) }
@@ -701,7 +740,9 @@ fun restaurarPortavel(
                     importada = it,
                     substituirConflitos = substituirConflitos,
                     atendimentoDestino = local.atendimentoAtivo,
-                    atendimentoOrigem = conteudo.atendimentoAtivo
+                    atendimentoOrigem = conteudo.atendimentoAtivo,
+                    atendimentosVinculados = local.atendimentosVinculados,
+                    vinculosIlegiveis = local.vinculosIlegiveis
                 )
             }
             val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos) }
@@ -867,10 +908,11 @@ private fun Biblioteca.acervoLocal(criarRascunho: Boolean): AcervoLocal {
         MeuJeito()
     }
 
+    val repo = repositorioDeMateriais(contexto)
     val atendimentoAtivo = runCatching {
-        val repo = repositorioDeMateriais(contexto)
         if (criarRascunho) repo.rascunhoAtual() else repo.rascunhoExistente()
     }.getOrNull()
+    val vinculosResultado = runCatching { repo.atendimentosVinculados() }
 
     return AcervoLocal(
         fichas = dao.todas(),
@@ -883,6 +925,8 @@ private fun Biblioteca.acervoLocal(criarRascunho: Boolean): AcervoLocal {
         conhecimentoIlegivel = baseResultado.isFailure,
         regrasIlegiveis = regrasResultado.isFailure,
         meuJeitoIlegivel = jeitoLido == null,
-        atendimentoAtivo = atendimentoAtivo
+        atendimentoAtivo = atendimentoAtivo,
+        atendimentosVinculados = vinculosResultado.getOrDefault(emptySet()),
+        vinculosIlegiveis = vinculosResultado.isFailure
     )
 }
