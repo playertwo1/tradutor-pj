@@ -2,7 +2,6 @@ package br.com.notefael.tradutorpj
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -84,7 +83,7 @@ fun ConhecimentoTela(
         }
     }
 
-    Text("Base de conhecimento", style = MaterialTheme.typography.titleMedium)
+    TituloSecao("Base de conhecimento")
     Text(base.persistencia(sessao).descricao, style = MaterialTheme.typography.bodyMedium)
     FilterChip(
         selected = sessao.temporaria,
@@ -102,7 +101,7 @@ fun ConhecimentoTela(
         }
     }
 
-    Text("Pesquisar", style = MaterialTheme.typography.titleSmall)
+    TituloSecao("Pesquisar", style = MaterialTheme.typography.titleSmall)
     Campo("Assunto", assunto) { assunto = it }
     var assuntoConsulta by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(assunto, atrasoPesquisaMs) {
@@ -144,7 +143,7 @@ fun ConhecimentoTela(
         }
     }
 
-    Text("Materiais que esta conversa enxerga", style = MaterialTheme.typography.titleSmall)
+    TituloSecao("Materiais que esta conversa enxerga", style = MaterialTheme.typography.titleSmall)
     if (materiais.isEmpty()) Text("Nenhum material cadastrado.", style = MaterialTheme.typography.bodyMedium)
     materiais.forEach { m ->
         val onde = if (m.atendimentoId == null) "global" else "deste atendimento"
@@ -165,7 +164,7 @@ fun ConhecimentoTela(
         cadastroAberto = !cadastroAberto
     }
     if (cadastroAberto) {
-        Text("Cadastrar material", style = MaterialTheme.typography.titleSmall)
+        TituloSecao("Cadastrar material", style = MaterialTheme.typography.titleSmall)
         Campo("Título", titulo) { titulo = it }
         Campo("Coleção", colecao) { colecao = it }
         Campo("Origem (órgão, documento, data)", origem) { origem = it }
@@ -209,13 +208,13 @@ fun ConhecimentoTela(
     }
     aviso?.let { AvisoDeStatus(it, erro = avisoErro) }
 
-    Text("Memória", style = MaterialTheme.typography.titleSmall)
+    TituloSecao("Memória", style = MaterialTheme.typography.titleSmall)
     if (memorias.isEmpty()) Text("Nenhuma memória guardada.", style = MaterialTheme.typography.bodyMedium)
     memorias.forEach { m ->
         Column {
             if (editando == m.id) {
                 Campo("Texto da memória", textoEditado, true) { textoEditado = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BarraAcoesCartao {
                     TextButton(
                         onClick = {
                             when (val r = base.editarMemoria(sessao, m.id, textoEditado)) {
@@ -245,7 +244,7 @@ fun ConhecimentoTela(
             } else {
                 Text(m.texto, style = MaterialTheme.typography.bodyMedium)
                 if (!m.ativa) Text("Desativada: não é usada.", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BarraAcoesCartao {
                     TextButton(
                         onClick = {
                             editando = m.id
