@@ -714,14 +714,37 @@ fun MainActivity.Aplicativo() {
     val mensagemPortavel = mensagemPortavelTexto?.let { MensagemPortabilidade(it, mensagemPortavelErro) }
     var fasePortavel by remember { mutableStateOf(FasePortabilidade.OCIOSA) }
     val controlePortavel = remember { ControlePortabilidade(aoMudarFase = { fasePortavel = it }) }
+    var entregaPortavel by remember { mutableStateOf<EntregaExportacaoPortavel?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            entregaPortavel?.limpar()
+            entregaPortavel = null
+        }
+    }
     val exportar = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val entrega = entregaPortavel
+        entregaPortavel = null
+        if (uri == null) {
+            entrega?.limpar()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
                 controlePortavel.executar(FasePortabilidade.EXPORTANDO) {
-                    val r = withContext(Dispatchers.IO) { runCatching { exportarBibliotecaPara(ctx, bib, uri) } }
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (entrega != null) {
+                                exportarEntregaPreparadaPara(ctx, bib, uri, entrega)
+                            } else {
+                                exportarBibliotecaPara(ctx, bib, uri)
+                            }
+                        }
+                    }
                     val resultado = r.getOrElse { ResultadoExportacao.Falhou("Falha ao exportar. Nada foi alterado no acervo.") }
                     definirMensagemPortavel(mensagemExportacao(resultado), erro = resultado is ResultadoExportacao.Falhou)
                 }
+            } finally {
+                entrega?.limpar()
             }
         }
     }
@@ -770,19 +793,37 @@ fun MainActivity.Aplicativo() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var abrirSeletor = false
             controlePortavel.executar(FasePortabilidade.PREPARANDO_EXPORTACAO) {
+                entregaPortavel?.limpar()
+                entregaPortavel = null
                 val preparo = withContext(Dispatchers.IO) {
                     runCatching { prepararExportacaoBiblioteca(ctx, bib) }
                         .getOrElse { PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
                 }
                 when (preparo) {
                     is PreparoExportacao.Pronto -> if (telaAtual.value == "Configurações") {
-                        definirMensagemPortavel(null)
-                        abrirSeletor = true
+                        val novaEntrega = withContext(Dispatchers.IO) {
+                            EntregaExportacaoPortavel.criar(preparo.pacote, ctx.cacheDir)
+                        }
+                        if (telaAtual.value == "Configurações") {
+                            entregaPortavel?.limpar()
+                            entregaPortavel = novaEntrega
+                            definirMensagemPortavel(null)
+                            abrirSeletor = true
+                        } else {
+                            novaEntrega.limpar()
+                        }
+                    } else {
+                        preparo.pacote.bytesUtf8Preparados = null
                     }
                     is PreparoExportacao.Bloqueado -> definirMensagemPortavel(preparo.motivo, erro = true)
                 }
             }
-            if (abrirSeletor)exportar.launch("Tradutor-PJ.json")
+            if (abrirSeletor) {
+                runCatching { exportar.launch("Tradutor-PJ.json") }.onFailure {
+                    entregaPortavel?.limpar()
+                    entregaPortavel = null
+                }
+            }
         }
     }
     fun soltarDitado(fim: FimCaptura) {

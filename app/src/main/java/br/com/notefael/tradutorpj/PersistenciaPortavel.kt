@@ -3,9 +3,11 @@ package br.com.notefael.tradutorpj
 import android.content.Context
 import android.net.Uri
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.UUID
 
 /*
  * M54 · Camada de arquivo da portabilidade. A lógica do pacote fica em Portabilidade.kt.
@@ -19,8 +21,9 @@ const val LIMITE_PACOTE_BYTES = 5_000_000
 const val MARGEM_ESPACO_BYTES = 1_048_576L
 const val MENSAGEM_ESPACO_FALHA = "Espaço insuficiente ou falha de escrita. O arquivo escolhido pode estar incompleto: apague-o e exporte de novo. O acervo do app não foi alterado."
 
-/** Lê o pacote com limite de tamanho. Nada é gravado. */
-fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String {
+private const val LIMIAR_CACHE_ENTREGA_BYTES = 512 * 1024
+
+internal fun lerPacoteBytes(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): ByteArray {
     val buffer = ByteArrayOutputStream()
     val bloco = ByteArray(8192)
     while (true) {
@@ -29,8 +32,11 @@ fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String {
         buffer.write(bloco, 0, n)
         require(buffer.size() <= limite) { "Arquivo grande demais" }
     }
-    return buffer.toString("UTF-8")
+    return buffer.toByteArray()
 }
+
+/** Lê o pacote com limite de tamanho. Nada é gravado. */
+fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String = lerPacoteBytes(entrada, limite).toString(Charsets.UTF_8)
 
 /** Mede o que o app ocupa, por categoria. Não apaga nada. */
 fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas())
@@ -87,15 +93,28 @@ fun montarPacoteDoAcervo(local: AcervoLocal, gruposTemporarios: Set<String>?): R
     runCatching { exportarPortavel(local, gruposTemporarios) }
 }
 
-private fun validarPacoteAntesDeAbrirDestino(pacote: PacotePortavel, espacoLivre: Long): String? {
-    val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
+private fun validarEstruturaPacotePreparado(pacote: PacotePortavel, bytes: ByteArray): Boolean {
+    if (bytes.isEmpty() || pacote.texto.isEmpty()) return false
+    return pacote.texto.startsWith("{") &&
+        pacote.texto.endsWith("}") &&
+        pacote.texto.contains("\"formato\":\"tradutor-pj-portavel\"") &&
+        pacote.texto.contains("\"esquema\":2") &&
+        pacote.texto.contains("\"inventario\":[")
+}
+
+private fun validarPacoteAntesDeAbrirDestino(pacote: PacotePortavel, bytes: ByteArray, espacoLivre: Long): String? {
     if (bytes.size > LIMITE_PACOTE_BYTES) {
         return "Acervo grande demais para um pacote. Nada foi gravado."
     }
     if (espacoLivre < bytes.size.toLong() * 2 + MARGEM_ESPACO_BYTES) {
         return "Espaço livre insuficiente para exportar. Nada foi gravado."
     }
-    if (runCatching { previaRestauracao(pacote.texto, emptyList()) }.isFailure) {
+    val integro = if (pacote.recemPreparado && pacote.bytesUtf8Preparados != null) {
+        validarEstruturaPacotePreparado(pacote, bytes)
+    } else {
+        runCatching { previaRestauracao(pacote.texto, emptyList()) }.isSuccess
+    }
+    if (!integro) {
         return "O pacote não passou na conferência. Nada foi gravado."
     }
     return null
@@ -112,7 +131,8 @@ fun prepararExportacaoDoAcervo(
 ): PreparoExportacao {
     val pacote = montarPacoteDoAcervo(local, gruposTemporarios)
         .getOrElse { return PreparoExportacao.Bloqueado(mensagemFalhaExportacao(it)) }
-    val bloqueio = validarPacoteAntesDeAbrirDestino(pacote, espacoLivre)
+    val bytes = pacote.bytesUtf8Preparados ?: pacote.texto.toByteArray(Charsets.UTF_8)
+    val bloqueio = validarPacoteAntesDeAbrirDestino(pacote, bytes, espacoLivre)
     return if (bloqueio != null) PreparoExportacao.Bloqueado(bloqueio) else PreparoExportacao.Pronto(pacote)
 }
 
@@ -129,6 +149,100 @@ fun prepararExportacaoBiblioteca(
 )
 
 /**
+ * Estado transitório dos bytes UTF-8 validados entre a preparação e o retorno do seletor SAF.
+ * Pacotes maiores que [LIMIAR_CACHE_ENTREGA_BYTES] podem ser despejados em arquivo temporário no `cacheDir`.
+ */
+internal class EntregaExportacaoPortavel private constructor(
+    private var pacote: PacotePortavel?,
+    private var bytesUtf8: ByteArray?,
+    internal var arquivoCache: File?
+) {
+    val ativa: Boolean
+        get() = pacote != null && (bytesUtf8 != null || arquivoCache?.isFile == true)
+
+    fun pacoteOuNulo(): PacotePortavel? = pacote
+
+    fun lerBytesOuNulo(): ByteArray? = bytesUtf8 ?: arquivoCache?.takeIf { it.isFile }?.let {
+        runCatching { it.readBytes() }.getOrNull()
+    }
+
+    fun limpar() {
+        pacote?.bytesUtf8Preparados = null
+        pacote = null
+        bytesUtf8 = null
+        arquivoCache?.delete()
+        arquivoCache = null
+    }
+
+    companion object {
+        fun criar(
+            pacote: PacotePortavel,
+            cacheDir: File? = null,
+            limiarCacheBytes: Int = LIMIAR_CACHE_ENTREGA_BYTES
+        ): EntregaExportacaoPortavel {
+            val bytes = pacote.bytesUtf8Preparados ?: pacote.texto.toByteArray(Charsets.UTF_8)
+            if (cacheDir != null && bytes.size > limiarCacheBytes) {
+                val temporario = File(cacheDir, "exportacao-portavel-${UUID.randomUUID()}.tmp")
+                val gravou = runCatching {
+                    cacheDir.mkdirs()
+                    temporario.outputStream().use { it.write(bytes) }
+                }.isSuccess
+                if (gravou) {
+                    pacote.bytesUtf8Preparados = null
+                    return EntregaExportacaoPortavel(pacote = pacote, bytesUtf8 = null, arquivoCache = temporario)
+                }
+                temporario.delete()
+            }
+            return EntregaExportacaoPortavel(pacote = pacote, bytesUtf8 = bytes, arquivoCache = null)
+        }
+    }
+}
+
+internal fun gravarBytesPreparadosSeguro(
+    pacote: PacotePortavel,
+    bytes: ByteArray,
+    abrirSaida: () -> OutputStream?,
+    relerBytes: () -> ByteArray?
+): ResultadoExportacao {
+    val saida = runCatching { abrirSaida() }.getOrNull()
+        ?: return ResultadoExportacao.Falhou("Não foi possível abrir o arquivo de destino. Nada foi gravado.")
+    try {
+        saida.use { it.write(bytes) }
+    } catch (e: IOException) {
+        return ResultadoExportacao.Falhou(MENSAGEM_ESPACO_FALHA)
+    }
+    val lido = runCatching { relerBytes() }.getOrNull()
+    return if (lido != null && lido.contentEquals(bytes)) {
+        ResultadoExportacao.Exportada(pacote)
+    } else {
+        ResultadoExportacao.Falhou("O arquivo gravado não confere com o pacote. Exporte de novo em outro local.")
+    }
+}
+
+internal fun exportarEntregaPreparadaPara(
+    contexto: Context,
+    bib: Biblioteca,
+    uri: Uri,
+    entrega: EntregaExportacaoPortavel
+): ResultadoExportacao = try {
+    val pacote = entrega.pacoteOuNulo()
+    val bytes = entrega.lerBytesOuNulo()
+    if (pacote == null || bytes == null) {
+        exportarBibliotecaPara(contexto, bib, uri)
+    } else {
+        val resolver = contexto.contentResolver
+        gravarBytesPreparadosSeguro(
+            pacote = pacote,
+            bytes = bytes,
+            abrirSaida = { resolver.openOutputStream(uri, "wt") },
+            relerBytes = { resolver.openInputStream(uri)?.use { lerPacoteBytes(it) } }
+        )
+    }
+} finally {
+    entrega.limpar()
+}
+
+/**
  * Grava [pacote] em [abrirSaida] só depois de conferir limite de bytes, espaço e integridade.
  * Se a gravação falhar, ou o que ficou no destino não for igual ao pacote, a exportação é informada como falha.
  * [espacoLivre] é o espaço conhecido do app; o destino escolhido pelo usuário não tem tamanho verificável aqui.
@@ -139,8 +253,8 @@ fun gravarPacoteSeguro(
     abrirSaida: () -> OutputStream?,
     reler: () -> String?
 ): ResultadoExportacao {
-    validarPacoteAntesDeAbrirDestino(pacote, espacoLivre)?.let { return ResultadoExportacao.Falhou(it) }
-    val bytes = pacote.texto.toByteArray(Charsets.UTF_8)
+    val bytes = pacote.bytesUtf8Preparados ?: pacote.texto.toByteArray(Charsets.UTF_8)
+    validarPacoteAntesDeAbrirDestino(pacote, bytes, espacoLivre)?.let { return ResultadoExportacao.Falhou(it) }
     val saida = runCatching { abrirSaida() }.getOrNull()
         ?: return ResultadoExportacao.Falhou("Não foi possível abrir o arquivo de destino. Nada foi gravado.")
     try {
