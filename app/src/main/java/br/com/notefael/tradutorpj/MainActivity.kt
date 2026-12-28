@@ -375,7 +375,7 @@ fun MainActivity.Aplicativo() {
     val sessaoEstado = remember { mutableStateOf(SessaoDitado()) }
     var painelDitado by remember { mutableStateOf(PainelDitado("", "", "", "", "", emptyList(), emptyList())) }
     var manuais by rememberSaveable { mutableStateOf(emptyList<CampoConferido>()) } // campos editados à mão nesta conferência; sobrevivem à rotação e zeram ao conferir
-    var confirmar by remember { mutableStateOf(false) }
+    var confirmar by rememberSaveable { mutableStateOf(false) }
     var retomar by remember { mutableStateOf(false) }
     var conectado by remember { mutableStateOf(false) }
     var gemDesligado by remember { mutableStateOf(false) }
@@ -2102,109 +2102,85 @@ fun MainActivity.Aplicativo() {
                                     }
                                     "Detalhe" -> if (f != null) {
                                         val versoesDoGrupo = lista.filter { it.grupo == f.grupo }
-                                        val qtdVersoes = versoesDoGrupo.size.coerceAtLeast(1)
-                                        Text(f.produto + " · " + f.cliente, style = MaterialTheme.typography.titleLarge)
-                                        Campo("Trocar cliente", cliente, erro = erroClienteDetalhe) {
-                                            cliente = it
-                                            erroClienteDetalhe = null
-                                        }
-                                        Botao(if (trocandoCliente) "Trocando cliente…" else "Trocar cliente", enabled = !trocandoCliente && !apagandoDetalhe) {
-                                            val erroValidacao = validarTrocaCliente(f.cliente, cliente)
-                                            if (erroValidacao != null) {
-                                                erroClienteDetalhe = erroValidacao
-                                                return@Botao
-                                            }
-                                            if (!guardaTrocarCliente.entrar()) return@Botao
-                                            val origemFicha = f
-                                            val nome = cliente
-                                            scope.launch {
-                                                try {
-                                                    runCatching {
-                                                        withContext(NonCancellable) {
-                                                            Biblioteca.emOrdem { bib.trocarCliente(origemFicha, nome) }
-                                                        }
-                                                    }
-                                                        .onSuccess { copia ->
-                                                            erroClienteDetalhe = null
-                                                            lista = atualizarListaComFicha(lista, copia.ficha)
-                                                            ficha = copia.ficha
-                                                            fichaId = copia.ficha.id
-                                                            cliente = copia.ficha.cliente
-                                                            saindo.value = false
-                                                            tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, false, "Revisar")
-                                                            if (copia.restos.isNotEmpty()) avisoCurto("Confira restos do nome anterior: " + copia.restos.joinToString())
-                                                        }
-                                                        .onFailure { avisoCurto(it.message ?: "Não foi possível trocar o cliente.") }
-                                                } finally {
-                                                    guardaTrocarCliente.liberar()
+                                        DetalheConteudo(
+                                            ficha = f,
+                                            versoesDoGrupo = versoesDoGrupo,
+                                            cliente = cliente,
+                                            erroCliente = erroClienteDetalhe,
+                                            trocandoCliente = trocandoCliente,
+                                            apagandoDetalhe = apagandoDetalhe,
+                                            confirmarApagar = confirmar,
+                                            aoMudarCliente = {
+                                                cliente = it
+                                                erroClienteDetalhe = null
+                                            },
+                                            aoTrocarCliente = {
+                                                val erroValidacao = validarTrocaCliente(f.cliente, cliente)
+                                                if (erroValidacao != null) {
+                                                    erroClienteDetalhe = erroValidacao
+                                                    return@DetalheConteudo
                                                 }
-                                            }
-                                        }
-                                        Botao("Abrir offline", enabled = !trocandoCliente && !apagandoDetalhe) {
-                                            definirFila(PassoFila.AbriuFicha(f.id))
-                                            saindo.value = false
-                                            ficha = f
-                                            fichaId = f.id
-                                            tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, f.aprovada, "Abrir offline")
-                                        }
-                                        Text("Versões")
-                                        versoesDoGrupo.forEach { v ->
-                                            TextButton({
-                                                definirFila(PassoFila.AbriuFicha(v.id))
-                                                saindo.value = false
-                                                ficha = v
-                                                fichaId = v.id
-                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, v.aprovada, "Abrir offline")
-                                            }) { Text((if (v.aprovada)"Aprovado" else "Rascunho") + " v" + v.versao + " · " + DateFormat.getDateInstance(DateFormat.MEDIUM, java.util.Locale.forLanguageTag("pt-BR")).format(java.util.Date(v.data))) }
-                                        }
-                                        TextButton({ confirmar = true }, enabled = !apagandoDetalhe && !trocandoCliente) {
-                                            Text(if (apagandoDetalhe) "Apagando…" else "Apagar explicador")
-                                        }
-                                        if (confirmar) {
-                                            AlertDialog(
-                                                onDismissRequest = { if (!apagandoDetalhe) confirmar = false },
-                                                title = { Text("Apagar todas as versões?") },
-                                                text = {
-                                                    Text(
-                                                        "Isso apagará permanentemente $qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${f.produto} para ${f.cliente}."
-                                                    )
-                                                },
-                                                confirmButton = {
-                                                    TextButton(
-                                                        enabled = !apagandoDetalhe,
-                                                        onClick = {
-                                                            if (!guardaApagarDetalhe.entrar()) return@TextButton
-                                                            confirmar = false
-                                                            val grupo = f.grupo
-                                                            scope.launch {
-                                                                try {
-                                                                    val resultado = runCatching {
-                                                                        withContext(NonCancellable) {
-                                                                            Biblioteca.emOrdem { bib.excluirComConfirmacao(grupo, true) }
-                                                                        }
-                                                                    }
-                                                                    resultado.onSuccess { apagou ->
-                                                                        if (apagou) {
-                                                                            lista = removerGrupoDaLista(lista, grupo)
-                                                                            tela = "Biblioteca"
-                                                                        } else {
-                                                                            avisoCurto("Não foi possível apagar o explicador.")
-                                                                        }
-                                                                    }.onFailure {
-                                                                        avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
-                                                                    }
-                                                                } finally {
-                                                                    guardaApagarDetalhe.liberar()
-                                                                }
+                                                if (!guardaTrocarCliente.entrar()) return@DetalheConteudo
+                                                val origemFicha = f
+                                                val nome = cliente
+                                                scope.launch {
+                                                    try {
+                                                        runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem { bib.trocarCliente(origemFicha, nome) }
                                                             }
                                                         }
-                                                    ) { Text("Apagar") }
-                                                },
-                                                dismissButton = {
-                                                    TextButton(onClick = { confirmar = false }, enabled = !apagandoDetalhe) { Text("Cancelar") }
+                                                            .onSuccess { copia ->
+                                                                erroClienteDetalhe = null
+                                                                lista = atualizarListaComFicha(lista, copia.ficha)
+                                                                ficha = copia.ficha
+                                                                fichaId = copia.ficha.id
+                                                                cliente = copia.ficha.cliente
+                                                                saindo.value = false
+                                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, false, "Revisar")
+                                                                if (copia.restos.isNotEmpty()) avisoCurto("Confira restos do nome anterior: " + copia.restos.joinToString())
+                                                            }
+                                                            .onFailure { avisoCurto(it.message ?: "Não foi possível trocar o cliente.") }
+                                                    } finally {
+                                                        guardaTrocarCliente.liberar()
+                                                    }
                                                 }
-                                            )
-                                        }
+                                            },
+                                            aoAbrirOffline = { alvo ->
+                                                definirFila(PassoFila.AbriuFicha(alvo.id))
+                                                saindo.value = false
+                                                ficha = alvo
+                                                fichaId = alvo.id
+                                                tela = telaDeAcesso(OrigemAcesso.BIBLIOTECA, alvo.aprovada, "Abrir offline")
+                                            },
+                                            aoAlterarConfirmarApagar = { confirmar = it },
+                                            aoConfirmarApagar = {
+                                                if (!guardaApagarDetalhe.entrar()) return@DetalheConteudo
+                                                confirmar = false
+                                                val grupo = f.grupo
+                                                scope.launch {
+                                                    try {
+                                                        val resultado = runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem { bib.excluirComConfirmacao(grupo, true) }
+                                                            }
+                                                        }
+                                                        resultado.onSuccess { apagou ->
+                                                            if (apagou) {
+                                                                lista = removerGrupoDaLista(lista, grupo)
+                                                                tela = "Biblioteca"
+                                                            } else {
+                                                                avisoCurto("Não foi possível apagar o explicador.")
+                                                            }
+                                                        }.onFailure {
+                                                            avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
+                                                        }
+                                                    } finally {
+                                                        guardaApagarDetalhe.liberar()
+                                                    }
+                                                }
+                                            }
+                                        )
                                     }
                                     "Configurações" -> {
                                         AjustesContaEAparencia(
@@ -2758,3 +2734,83 @@ private fun AjustesContaEAparencia(
 
 /** Chaves que fazem o painel "Revisão ativa" recarregar. */
 internal fun chavesDoPainel(tela: String, ficha: Ficha?): List<Any?> = listOf(tela, ficha?.id, ficha?.dados, ficha?.aprovada)
+
+@Composable
+internal fun DetalheConteudo(
+    ficha: Ficha,
+    versoesDoGrupo: List<Ficha>,
+    cliente: String,
+    erroCliente: String?,
+    trocandoCliente: Boolean,
+    apagandoDetalhe: Boolean,
+    confirmarApagar: Boolean,
+    aoMudarCliente: (String) -> Unit,
+    aoTrocarCliente: () -> Unit,
+    aoAbrirOffline: (Ficha) -> Unit,
+    aoAlterarConfirmarApagar: (Boolean) -> Unit,
+    aoConfirmarApagar: () -> Unit
+) {
+    val qtdVersoes = versoesDoGrupo.size.coerceAtLeast(1)
+    Text(
+        ficha.produto + " · " + ficha.cliente,
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLarge
+    )
+    Campo("Trocar cliente", cliente, erro = erroCliente, f = aoMudarCliente)
+    BotaoSecundario(
+        if (trocandoCliente) "Trocando cliente…" else "Trocar cliente",
+        enabled = !trocandoCliente && !apagandoDetalhe,
+        acao = aoTrocarCliente
+    )
+    Botao("Abrir offline", enabled = !trocandoCliente && !apagandoDetalhe) {
+        aoAbrirOffline(ficha)
+    }
+    TituloSecao("Versões")
+    versoesDoGrupo.forEach { v ->
+        TextButton(
+            onClick = { aoAbrirOffline(v) },
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                (if (v.aprovada) "Aprovado" else "Rascunho") +
+                    " v" + v.versao + " · " +
+                    DateFormat.getDateInstance(DateFormat.MEDIUM, java.util.Locale.forLanguageTag("pt-BR"))
+                        .format(java.util.Date(v.data))
+            )
+        }
+    }
+    TextButton(
+        onClick = { aoAlterarConfirmarApagar(true) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = !apagandoDetalhe && !trocandoCliente,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    ) {
+        Text(if (apagandoDetalhe) "Apagando…" else "Apagar explicador")
+    }
+    if (confirmarApagar) {
+        AlertDialog(
+            onDismissRequest = { if (!apagandoDetalhe) aoAlterarConfirmarApagar(false) },
+            title = { Text("Apagar todas as versões?") },
+            text = {
+                Text(
+                    "Isso apagará permanentemente $qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente}."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !apagandoDetalhe,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = aoConfirmarApagar
+                ) { Text("Apagar") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { aoAlterarConfirmarApagar(false) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    enabled = !apagandoDetalhe
+                ) { Text("Cancelar") }
+            }
+        )
+    }
+}
