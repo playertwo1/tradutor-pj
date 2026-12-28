@@ -178,7 +178,7 @@ data class ResumoEscopoBackup(
 
 /** Calcula os totais ao vivo dos 5 conjuntos incluídos no backup completo, excluindo conversas temporárias. */
 fun resumoEscopoBackup(local: AcervoLocal, gruposTemporarios: Set<String> = emptySet()): ResumoEscopoBackup {
-    val permitidas = local.fichas.filter { it.grupo !in gruposTemporarios }
+    val permitidas = local.fichas.filter { it.excluidaEm == null && it.grupo !in gruposTemporarios }
     val aprovadas = permitidas.count { it.aprovada }
     val rascunhos = permitidas.count { !it.aprovada }
     val grupos = permitidas.map { it.grupo }.toSet()

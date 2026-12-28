@@ -232,6 +232,10 @@ class AprovacaoTest {
         assertTrue(File(contexto.filesDir, nomeTemp(f.id)).exists())
         assertTrue(b.excluirComConfirmacao(f.grupo, true))
         assertTrue(b.dao.todas().none { it.grupo == f.grupo })
+        assertEquals(1, b.dao.lixeira().count { it.grupo == f.grupo })
+        assertTrue(b.arquivo(f).exists())
+        assertTrue(b.excluirDefinitivamenteComConfirmacao(f.grupo, true))
+        assertTrue(b.dao.lixeira().none { it.grupo == f.grupo })
         assertFalse(b.arquivo(f).exists())
         assertFalse(File(contexto.filesDir, nomeTemp(f.id)).exists())
     }
