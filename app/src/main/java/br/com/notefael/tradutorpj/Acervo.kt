@@ -179,14 +179,22 @@ private fun canonico(v: Any?): String = when (v) {
     else -> v.toString()
 }
 
+internal fun fichaParaJson(f: Ficha): JSONObject = JSONObject()
+    .put("id", f.id)
+    .put("grupo", f.grupo)
+    .put("cliente", f.cliente)
+    .put("produto", f.produto)
+    .put("versao", f.versao)
+    .put("dados", f.dados)
+    .put("data", f.data)
+    .put("prompt", f.prompt)
+    .put("modelo", f.modelo)
+
 /** Só aprovados (D7) por padrão. Com [incluirRascunhos], inclui rascunhos para o backup portável. A soma detecta arquivo truncado ou editado; não é assinatura. */
 fun acervoParaJson(fichas: List<Ficha>, incluirRascunhos: Boolean = false): String {
     val itens = JSONArray()
     fichas.filter { it.excluidaEm == null && (incluirRascunhos || it.aprovada) }.forEach { f ->
-        itens.put(
-            JSONObject().put("id", f.id).put("grupo", f.grupo).put("cliente", f.cliente).put("produto", f.produto)
-                .put("versao", f.versao).put("dados", f.dados).put("data", f.data).put("prompt", f.prompt).put("modelo", f.modelo)
-        )
+        itens.put(fichaParaJson(f))
     }
     return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256Hex(canonico(itens))).put("itens", itens).toString()
 }
@@ -202,19 +210,27 @@ data class AnaliseAcervo(val novos: List<Ficha>, val duplicadas: Int, val confli
 
 private val idSeguro = Regex("[A-Za-z0-9-]{1,64}")
 
+internal fun validarFichaImportada(f: Ficha) {
+    require(f.id.matches(idSeguro) && f.grupo.matches(idSeguro)) { "Identificador inválido" }
+    require(f.versao >= 1 && f.cliente.length <= 120 && f.produto.isNotBlank() && f.produto.length <= 80) { "Campo inválido" }
+    val leitura = PacoteHibrido.ler(f.dados)
+    if (leitura is PacoteHibrido.Leitura.Legado) validar(leitura.dados.optJSONObject("dados") ?: leitura.dados)
+}
+
+internal fun fichaValidaParaImportacao(f: Ficha): Boolean = runCatching {
+    validarFichaImportada(if (f.id.isEmpty()) f.copy(id = "0") else f)
+}.isSuccess
+
 private fun fichaImportada(o: JSONObject): Ficha {
     // O id vira nome de arquivo: nada de separadores de caminho.
     val id = o.optString("id").ifEmpty { UUID.randomUUID().toString() }
     val grupo = o.getString("grupo")
-    require(id.matches(idSeguro) && grupo.matches(idSeguro)) { "Identificador inválido" }
     val f = Ficha(
         id = id, grupo = grupo, cliente = o.getString("cliente"), produto = o.getString("produto"),
         versao = o.getInt("versao"), dados = o.getString("dados"), data = o.getLong("data"),
         prompt = o.optInt("prompt", 1), modelo = o.optInt("modelo", 1), aprovada = false
     )
-    require(f.versao >= 1 && f.cliente.length <= 120 && f.produto.isNotBlank() && f.produto.length <= 80) { "Campo inválido" }
-    if (PacoteHibrido.ler(f.dados) is PacoteHibrido.Leitura.Legado) validar(JSONObject(f.dados).let { it.optJSONObject("dados") ?: it })
-    require(!fichaIlegivel(f)) { "Dados ilegíveis" }
+    validarFichaImportada(f)
     return f
 }
 

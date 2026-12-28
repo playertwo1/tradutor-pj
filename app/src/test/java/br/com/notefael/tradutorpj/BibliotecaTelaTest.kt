@@ -20,8 +20,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,9 +37,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -347,5 +357,170 @@ class BibliotecaTelaTest {
         tela.onNodeWithText("Desfazer").performClick()
         tela.waitForIdle()
         assertEquals(true, restaurado)
+    }
+
+    @Test fun abasVaziasSemBuscaMostramMensagemEspecifica() {
+        var itensTela by mutableStateOf(listOf(aprovado))
+        naTela { Biblio(itensTela) }
+
+        tocar(AbaBiblioteca.RASCUNHOS.rotulo)
+        vezes("Nenhum rascunho no momento.", 1)
+        vezes("Nenhum explicador encontrado para essa busca.", 0)
+
+        tocar(AbaBiblioteca.REVER.rotulo)
+        vezes("Nenhum explicador para rever no momento.", 1)
+        vezes("Nenhum explicador encontrado para essa busca.", 0)
+
+        itensTela = listOf(antigo)
+        tocar(AbaBiblioteca.APROVADOS.rotulo)
+        vezes("Nenhum aprovado atualizado no momento. Explicadores com fontes antigas ficam na aba Rever.", 1)
+        vezes("Nenhum explicador encontrado para essa busca.", 0)
+
+        itensTela = listOf(rascunho)
+        vezes("Nenhum aprovado ainda. Rascunhos ficam na aba Rascunhos ou no Início.", 1)
+        vezes("Nenhum explicador encontrado para essa busca.", 0)
+    }
+
+    @Test fun botaoLimparBuscaNaBibliotecaLimpaTextoETemAlvo48dp() {
+        naTela { Biblio(listOf(aprovado)) }
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(0)
+
+        tela.onNode(hasSetTextAction()).performTextReplacement("inexistente")
+        tela.waitForIdle()
+        vezes("Nenhum explicador encontrado para essa busca.", 1)
+        tela.onNodeWithContentDescription("Limpar busca")
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .performClick()
+        tela.waitForIdle()
+
+        assertEquals("", busca)
+        vezes("Padaria Fictícia", 1)
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(0)
+    }
+
+    @Test fun colecoesFavoritosERecentesDiferenciamBuscaSemResultadoEUsamLimparBusca() {
+        var itensTela by mutableStateOf(listOf(aprovado))
+        favoritos = setOf(aprovado.grupo)
+        naTela { Colecoes(itensTela) }
+
+        tela.onAllNodesWithText("Favoritos")[0].performClick()
+        tela.waitForIdle()
+        vezes("Padaria Fictícia", 1)
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(0)
+
+        tela.onNode(hasSetTextAction()).performTextReplacement("inexistente")
+        tela.waitForIdle()
+        vezes("Nenhum explicador encontrado para essa busca.", 1)
+        vezes("Nenhum explicador favoritado.", 0)
+
+        tela.onNodeWithContentDescription("Limpar busca")
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .performClick()
+        tela.waitForIdle()
+        vezes("Padaria Fictícia", 1)
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(0)
+
+        favoritos = emptySet()
+        tela.waitForIdle()
+        vezes("Nenhum explicador favoritado.", 1)
+
+        tocar("Recentes")
+        vezes("Padaria Fictícia", 1)
+        tela.onNode(hasSetTextAction()).performTextReplacement("inexistente")
+        tela.waitForIdle()
+        vezes("Nenhum explicador encontrado para essa busca.", 1)
+        vezes("Nenhum explicador recente.", 0)
+
+        tela.onNodeWithContentDescription("Limpar busca").performClick()
+        tela.waitForIdle()
+        vezes("Padaria Fictícia", 1)
+
+        itensTela = emptyList()
+        tela.waitForIdle()
+        vezes("Nenhum explicador recente.", 1)
+    }
+
+    @Test fun folhaFiltrosPreservaRascunhoECalendarioNaRestauracaoETemHeadingEAlvo48dp() {
+        duasColecoes("g-a")
+        var aplicados: FiltrosBiblioteca? = null
+        val restauracao = StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                FolhaFiltrosBiblioteca(
+                    filtrosAtuais = FiltrosBiblioteca(),
+                    colecoes = colecoes,
+                    aoAplicar = { aplicados = it },
+                    aoLimpar = {},
+                    aoFechar = {}
+                )
+            }
+        }
+
+        tela.onNodeWithText("Filtrar biblioteca")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        tela.onNodeWithText("Consórcio").performScrollTo().performClick()
+        tela.onNodeWithText("Somente favoritos").performScrollTo().performClick()
+        tela.onNodeWithText("Visitas").performScrollTo().performClick()
+        tela.onNodeWithText("Selecionar data").performScrollTo().performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Confirmar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("Cancelar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.waitForIdle()
+
+        // DatePickerDialog permanece aberto após restauração de estado.
+        tela.onNodeWithText("Confirmar").assertIsDisplayed()
+        tela.onNodeWithText("Cancelar").performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Aplicar filtros").performClick()
+        tela.waitForIdle()
+
+        assertEquals(
+            FiltrosBiblioteca(
+                produto = "Consórcio",
+                desdeTexto = "",
+                somenteFavoritos = true,
+                colecaoId = "c1"
+            ),
+            aplicados
+        )
+    }
+
+    @Test fun filtrosBibliotecaSaverPreservaCamposPreenchidosENulos() {
+        val vazio = FiltrosBiblioteca()
+        val preenchido = FiltrosBiblioteca(
+            produto = "Capital de giro",
+            desdeTexto = "15/03/2026",
+            somenteFavoritos = true,
+            colecaoId = "col-1"
+        )
+        val escopo = androidx.compose.runtime.saveable.SaverScope { true }
+        val salvoVazio = with(filtrosBibliotecaSaver) { escopo.save(vazio) }
+        val salvoPreenchido = with(filtrosBibliotecaSaver) { escopo.save(preenchido) }
+
+        assertEquals(vazio, filtrosBibliotecaSaver.restore(salvoVazio!!))
+        assertEquals(preenchido, filtrosBibliotecaSaver.restore(salvoPreenchido!!))
+        assertTrue(salvoVazio is List<*>)
+    }
+
+    @Test fun dialogosDeColecoesTemAlvoMinimo48dp() {
+        val bibliotecaKt = File("src/main/java/br/com/notefael/tradutorpj/BibliotecaTela.kt").readText()
+        val trechoDialogos = bibliotecaKt
+            .substringAfter("if (abrirDialogoCriar)")
+            .substringBefore("fun LixeiraConteudo(")
+        val ocorrencias48dp = Regex("Modifier\\.heightIn\\(min = 48\\.dp\\)")
+            .findAll(trechoDialogos)
+            .count()
+        assertEquals(
+            "Os quatro TextButtons dos diálogos de criar e renomear coleção devem ter altura mínima de 48.dp",
+            4,
+            ocorrencias48dp
+        )
     }
 }
