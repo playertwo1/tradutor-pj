@@ -39,7 +39,7 @@ internal fun lerPacoteBytes(entrada: InputStream, limite: Int = LIMITE_PACOTE_BY
 fun lerPacote(entrada: InputStream, limite: Int = LIMITE_PACOTE_BYTES): String = lerPacoteBytes(entrada, limite).toString(Charsets.UTF_8)
 
 /** Mede o que o app ocupa, por categoria. Não apaga nada. */
-fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas())
+fun medirAreaDoApp(contexto: Context, bib: Biblioteca): MedicaoEspaco = medirEspaco(listagemDoApp(contexto), bib.dao.todas() + bib.dao.lixeira())
 
 /** Lê o resumo ao vivo dos 5 conjuntos incluídos no backup completo. */
 fun resumoEscopoDoApp(contexto: Context, bib: Biblioteca): ResumoEscopoBackup = resumoEscopoBackup(
@@ -294,7 +294,7 @@ fun exportarBibliotecaPara(
 fun lerPreviaDoArquivo(contexto: Context, bib: Biblioteca, uri: Uri): PreviaRestauracao {
     val texto = contexto.contentResolver.openInputStream(uri)?.use { lerPacote(it) }
         ?: throw IOException("Sem entrada de arquivo")
-    return previaRestauracao(texto, bib.acervoLocal())
+    return previaRestauracao(texto, bib.acervoLocal(incluirLixeira = true))
 }
 
 /** Só grava com [confirmado]; sem ele o resultado é NaoConfirmada e nada muda. */

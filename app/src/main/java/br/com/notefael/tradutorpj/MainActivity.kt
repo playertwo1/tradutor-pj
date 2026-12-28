@@ -334,6 +334,10 @@ fun MainActivity.Aplicativo() {
     var tema by remember { mutableStateOf("Sistema") }
     var formato by remember { mutableStateOf("PDF") }
     var lista by remember { mutableStateOf(listOf<Ficha>()) }
+    var lixeira by remember { mutableStateOf(listOf<Ficha>()) }
+    var operandoLixeira by remember { mutableStateOf(false) }
+    val guardaLixeira = remember { GuardaReentrada { operandoLixeira = it } }
+    val snackbarHostState = remember { SnackbarHostState() }
     var fila by remember { mutableStateOf(listOf<Ficha>()) }
     var ficha by remember { mutableStateOf<Ficha?>(null) }
     val pedidoEstado = rememberSaveable { mutableStateOf("") }
@@ -604,7 +608,9 @@ fun MainActivity.Aplicativo() {
         colecoesIlegiveis = colecoesLidas == null
         colecoes = colecoesLidas ?: EstadoColecoes()
         conectado = cofre.ativo(prov)
-        lista = withContext(Dispatchers.IO) { bib.carregarInicial() }
+        val carregadas = withContext(Dispatchers.IO) { bib.carregarInicial() to bib.dao.lixeira() }
+        lista = carregadas.first
+        lixeira = carregadas.second
         if (!jaRestaurou) {
             if (!navegou) {
                 modo = modoPersistido(prefs[CHAVE_MODO])
@@ -793,8 +799,9 @@ fun MainActivity.Aplicativo() {
                 definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
                 if (r is ResultadoRestauracao.Restaurada) {
-                    val acervo = withContext(Dispatchers.IO) { bib.acervoLocal() }
+                    val (acervo, naLixeira) = withContext(Dispatchers.IO) { bib.acervoLocal() to bib.dao.lixeira() }
                     lista = acervo.fichas
+                    lixeira = naLixeira
                     favoritos = acervo.favoritos
                     colecoes = acervo.colecoes
                     colecoesIlegiveis = acervo.colecoesIlegiveis
@@ -1770,7 +1777,7 @@ fun MainActivity.Aplicativo() {
                                     etiquetaTeste()
                                     sairDaTela()
                                 }
-                                if (!apresentar && tela != TELA_INICIO && tela != TELA_BOAS_VINDAS && tela != TELA_BIBLIOTECA && tela != TELA_COLECOES) {
+                                if (!apresentar && tela != TELA_INICIO && tela != TELA_BOAS_VINDAS && tela != TELA_BIBLIOTECA && tela != TELA_COLECOES && tela != TELA_LIXEIRA) {
                                     Text(
                                         when (tela) {
                                             "Revisar" -> f?.produto ?: ""
@@ -1901,7 +1908,13 @@ fun MainActivity.Aplicativo() {
                                             corRascunho = corRascunho,
                                             ocupadoModeloInicial = duplicandoModelo,
                                             aoApresentarModeloInicial = { modelo -> abrirModeloInicial(modelo, TELA_BIBLIOTECA) },
-                                            aoDuplicarModeloInicial = { modelo -> duplicarModeloInicial(modelo, TELA_BIBLIOTECA) }
+                                            aoDuplicarModeloInicial = { modelo -> duplicarModeloInicial(modelo, TELA_BIBLIOTECA) },
+                                            quantidadeLixeira = remember(lixeira) { agruparLixeira(lixeira).size },
+                                            aoAbrirLixeira = {
+                                                origem = TELA_BIBLIOTECA
+                                                navegou = true
+                                                tela = TELA_LIXEIRA
+                                            }
                                         )
                                         if (folhaFiltrosAberta) {
                                             FolhaFiltrosBiblioteca(
@@ -1973,6 +1986,92 @@ fun MainActivity.Aplicativo() {
                                             abrirDialogoCriar = criarColecaoAberto,
                                             aoFecharDialogoCriar = { criarColecaoAberto = false },
                                             colecoesIlegiveis = colecoesIlegiveis
+                                        )
+                                    }
+                                    TELA_LIXEIRA -> {
+                                        LixeiraConteudo(
+                                            fichasNaLixeira = lixeira,
+                                            corRascunho = corRascunho,
+                                            escuro = escuro,
+                                            ocupado = operandoLixeira,
+                                            aoRestaurar = { grupo ->
+                                                if (!guardaLixeira.entrar()) return@LixeiraConteudo
+                                                scope.launch {
+                                                    try {
+                                                        val resultado = runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem {
+                                                                    val ok = bib.restaurarDaLixeira(grupo)
+                                                                    Triple(ok, bib.dao.todas(), bib.dao.lixeira())
+                                                                }
+                                                            }
+                                                        }
+                                                        resultado.onSuccess { (ok, ativas, naLixeira) ->
+                                                            lista = ativas
+                                                            lixeira = naLixeira
+                                                            if (ok) {
+                                                                avisoCurto("Explicador restaurado para a biblioteca.")
+                                                            } else {
+                                                                avisoCurto("Não foi possível restaurar o explicador.")
+                                                            }
+                                                        }.onFailure {
+                                                            avisoCurto(it.message ?: "Não foi possível restaurar o explicador.")
+                                                        }
+                                                    } finally {
+                                                        guardaLixeira.liberar()
+                                                    }
+                                                }
+                                            },
+                                            aoApagarDefinitivamente = { grupo ->
+                                                if (!guardaLixeira.entrar()) return@LixeiraConteudo
+                                                scope.launch {
+                                                    try {
+                                                        val resultado = runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem {
+                                                                    val ok = bib.excluirDefinitivamenteComConfirmacao(grupo, true)
+                                                                    ok to bib.dao.lixeira()
+                                                                }
+                                                            }
+                                                        }
+                                                        resultado.onSuccess { (ok, naLixeira) ->
+                                                            lixeira = naLixeira
+                                                            if (ok) {
+                                                                avisoCurto("Explicador apagado definitivamente.")
+                                                            } else {
+                                                                avisoCurto("Não foi possível apagar o explicador.")
+                                                            }
+                                                        }.onFailure {
+                                                            avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
+                                                        }
+                                                    } finally {
+                                                        guardaLixeira.liberar()
+                                                    }
+                                                }
+                                            },
+                                            aoEsvaziarLixeira = {
+                                                if (!guardaLixeira.entrar()) return@LixeiraConteudo
+                                                scope.launch {
+                                                    try {
+                                                        val resultado = runCatching {
+                                                            withContext(NonCancellable) {
+                                                                Biblioteca.emOrdem {
+                                                                    val removidos = bib.esvaziarLixeiraComConfirmacao(true)
+                                                                    removidos to bib.dao.lixeira()
+                                                                }
+                                                            }
+                                                        }
+                                                        resultado.onSuccess { (_, naLixeira) ->
+                                                            lixeira = naLixeira
+                                                            avisoCurto("Lixeira esvaziada.")
+                                                        }.onFailure {
+                                                            avisoCurto(it.message ?: "Não foi possível esvaziar a lixeira.")
+                                                        }
+                                                    } finally {
+                                                        guardaLixeira.liberar()
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
                                     "Novo explicador" -> {
@@ -2176,25 +2275,59 @@ fun MainActivity.Aplicativo() {
                                                 if (!guardaApagarDetalhe.entrar()) return@DetalheConteudo
                                                 confirmar = false
                                                 val grupo = f.grupo
+                                                val clienteMovido = f.cliente
                                                 scope.launch {
+                                                    var moveuParaLixeira = false
                                                     try {
                                                         val resultado = runCatching {
                                                             withContext(NonCancellable) {
-                                                                Biblioteca.emOrdem { bib.excluirComConfirmacao(grupo, true) }
+                                                                Biblioteca.emOrdem {
+                                                                    val ok = bib.excluirComConfirmacao(grupo, true)
+                                                                    ok to bib.dao.lixeira()
+                                                                }
                                                             }
                                                         }
-                                                        resultado.onSuccess { apagou ->
+                                                        resultado.onSuccess { (apagou, naLixeira) ->
                                                             if (apagou) {
+                                                                moveuParaLixeira = true
                                                                 lista = removerGrupoDaLista(lista, grupo)
-                                                                tela = "Biblioteca"
+                                                                lixeira = naLixeira
+                                                                tela = TELA_BIBLIOTECA
                                                             } else {
-                                                                avisoCurto("Não foi possível apagar o explicador.")
+                                                                avisoCurto("Não foi possível mover o explicador para a lixeira.")
                                                             }
                                                         }.onFailure {
-                                                            avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
+                                                            avisoCurto(it.message ?: "Não foi possível mover o explicador para a lixeira.")
                                                         }
                                                     } finally {
                                                         guardaApagarDetalhe.liberar()
+                                                    }
+                                                    if (moveuParaLixeira) {
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            val acao = snackbarHostState.showSnackbar(
+                                                                message = "$clienteMovido movido para a lixeira.",
+                                                                actionLabel = "Desfazer",
+                                                                duration = SnackbarDuration.Long
+                                                            )
+                                                            if (acao == SnackbarResult.ActionPerformed) {
+                                                                runCatching {
+                                                                    withContext(NonCancellable) {
+                                                                        Biblioteca.emOrdem {
+                                                                            val ok = bib.restaurarDaLixeira(grupo)
+                                                                            Triple(ok, bib.dao.todas(), bib.dao.lixeira())
+                                                                        }
+                                                                    }
+                                                                }.onSuccess { (ok, ativas, naLixeira) ->
+                                                                    if (ok) {
+                                                                        lista = ativas
+                                                                        lixeira = naLixeira
+                                                                    }
+                                                                }.onFailure {
+                                                                    avisoCurto(it.message ?: "Não foi possível desfazer a exclusão.")
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2716,6 +2849,27 @@ fun MainActivity.Aplicativo() {
                             }
                         }
                     }
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = if (tela == TELA_BIBLIOTECA) 80.dp else 16.dp)
+                    ) { data ->
+                        Snackbar(
+                            action = data.visuals.actionLabel?.let { rotulo ->
+                                {
+                                    TextButton(
+                                        onClick = { data.performAction() },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text(rotulo, color = cores.inversePrimary, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(data.visuals.message)
+                        }
+                    }
                 }
                 if (abas) {
                     BarraPrincipal(tela) {
@@ -2808,10 +2962,10 @@ internal fun DetalheConteudo(
     if (confirmarApagar) {
         AlertDialog(
             onDismissRequest = { if (!apagandoDetalhe) aoAlterarConfirmarApagar(false) },
-            title = { Text("Apagar todas as versões?") },
+            title = { Text("Mover para a lixeira?") },
             text = {
                 Text(
-                    "Isso apagará permanentemente $qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente}."
+                    "$qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente} ficará na lixeira por 30 dias antes da remoção definitiva."
                 )
             },
             confirmButton = {

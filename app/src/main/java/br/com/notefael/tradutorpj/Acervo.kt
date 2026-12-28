@@ -45,13 +45,14 @@ private fun indice(f: Ficha) = semAcentos(
 
 /** Todas as palavras do texto precisam aparecer em produto, cliente, versão ou data. Sem acento nem caixa. */
 fun buscarAcervo(fichas: List<Ficha>, filtro: FiltroAcervo, temArquivo: (Ficha) -> Boolean): ResultadoBusca {
-    if (fichas.isEmpty()) return ResultadoBusca.AcervoVazio
+    val ativas = fichas.filter { it.excluidaEm == null }
+    if (ativas.isEmpty()) return ResultadoBusca.AcervoVazio
     val palavras = if (filtro.texto.isBlank()) {
         emptyList()
     } else {
         semAcentos(filtro.texto).split(REGEX_ESPACOS).filter { it.isNotEmpty() }
     }
-    val itens = fichas.filter { f ->
+    val itens = ativas.filter { f ->
         (filtro.produto == null || f.produto == filtro.produto) &&
             (filtro.estado == EstadoAcervo.TODOS || f.aprovada == (filtro.estado == EstadoAcervo.APROVADO)) &&
             (palavras.isEmpty() || indice(f).let { i -> palavras.all { it in i } })
@@ -192,7 +193,7 @@ internal fun fichaParaJson(f: Ficha): JSONObject = JSONObject()
 /** Só aprovados (D7) por padrão. Com [incluirRascunhos], inclui rascunhos para o backup portável. A soma detecta arquivo truncado ou editado; não é assinatura. */
 fun acervoParaJson(fichas: List<Ficha>, incluirRascunhos: Boolean = false): String {
     val itens = JSONArray()
-    fichas.filter { incluirRascunhos || it.aprovada }.forEach { f ->
+    fichas.filter { it.excluidaEm == null && (incluirRascunhos || it.aprovada) }.forEach { f ->
         itens.put(fichaParaJson(f))
     }
     return JSONObject().put("formato", FORMATO_ACERVO).put("versao", 1).put("sha256", sha256Hex(canonico(itens))).put("itens", itens).toString()
@@ -252,7 +253,9 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     val conflitos = mutableListOf<Conflito>()
     val rejeitados = mutableListOf<Rejeitado>()
     var duplicadas = 0
-    val conhecidos = locais.mapNotNull { runCatching { chaveDeConteudo(it) }.getOrNull() }.toMutableSet()
+    val conhecidos = locais.filter { it.excluidaEm == null }
+        .mapNotNull { runCatching { chaveDeConteudo(it) }.getOrNull() }
+        .toMutableSet()
     val idsNovos = mutableSetOf<String>()
     val gruposTrocados = mutableMapOf<List<String>, String>()
     for (i in 0 until itens.length()) {
@@ -281,7 +284,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
     return AnaliseAcervo(novos, duplicadas, conflitos, rejeitados)
 }
 
-fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(texto, dao.todas())
+fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(texto, dao.todas() + dao.lixeira())
 
 /**
  * Grava os itens novos como rascunho e devolve o que foi gravado, para revisão.
@@ -298,13 +301,68 @@ fun Biblioteca.gravarImportacao(analise: AnaliseAcervo, confirmarSubstituicao: B
             .filter { g -> todas.none { it.grupo == g && it.aprovada } }
             .forEach { db.revisoes().excluirAprovacao(it) }
     }
-    substitutas.forEach { arquivo(it).delete() }
+    gravadas.forEach { arquivo(it).delete() }
     return gravadas
 }
 
-/** Apaga todas as versões do atendimento somente com confirmação explícita. Sem ela, nada muda. */
-fun Biblioteca.excluirComConfirmacao(grupo: String, confirmado: Boolean): Boolean {
+const val DIAS_RETENCAO_LIXEIRA = 30
+const val MS_POR_DIA = 24L * 60L * 60L * 1000L
+const val RETENCAO_LIXEIRA_MS = DIAS_RETENCAO_LIXEIRA * MS_POR_DIA
+
+/** Grupo de versões na lixeira, ordenado da versão mais recente para a mais antiga. */
+data class ItemLixeira(
+    val grupo: String,
+    val versoes: List<Ficha>,
+    val excluidaEm: Long
+) {
+    val atual: Ficha get() = versoes.first()
+}
+
+/** Agrupa fichas da lixeira por atendimento, da exclusão mais recente para a mais antiga. */
+fun agruparLixeira(fichas: List<Ficha>): List<ItemLixeira> = fichas
+    .filter { it.excluidaEm != null }
+    .groupBy { it.grupo }
+    .map { (grupo, versoesGrupo) ->
+        val ordenadas = versoesGrupo.sortedWith(compareByDescending<Ficha> { it.versao }.thenByDescending { it.data })
+        val excluidaEm = versoesGrupo.maxOf { it.excluidaEm!! }
+        ItemLixeira(grupo = grupo, versoes = ordenadas, excluidaEm = excluidaEm)
+    }
+    .sortedByDescending { it.excluidaEm }
+
+/** Dias restantes até a remoção definitiva (0 quando já venceu ou vence hoje). */
+fun diasRestantesNaLixeira(excluidaEm: Long, agora: Long = System.currentTimeMillis()): Int {
+    val restanteMs = (excluidaEm + RETENCAO_LIXEIRA_MS - agora).coerceAtLeast(0L)
+    if (restanteMs == 0L) return 0
+    return ((restanteMs + MS_POR_DIA - 1L) / MS_POR_DIA).toInt().coerceAtMost(DIAS_RETENCAO_LIXEIRA)
+}
+
+fun rotuloExpiracaoLixeira(diasRestantes: Int): String = when {
+    diasRestantes <= 0 -> "Expira hoje"
+    diasRestantes == 1 -> "Expira em 1 dia"
+    else -> "Expira em $diasRestantes dias"
+}
+
+/** Move todas as versões do atendimento para a lixeira somente com confirmação explícita. Sem ela, nada muda. */
+fun Biblioteca.excluirComConfirmacao(
+    grupo: String,
+    confirmado: Boolean,
+    agora: Long = System.currentTimeMillis()
+): Boolean {
     if (!confirmado) return false
-    excluir(grupo)
-    return true
+    return dao.moverParaLixeira(grupo, agora) > 0
+}
+
+/** Restaura todas as versões do atendimento da lixeira para a biblioteca ativa. */
+fun Biblioteca.restaurarDaLixeira(grupo: String): Boolean = dao.restaurarDaLixeira(grupo) > 0
+
+/** Apaga definitivamente apenas as versões na lixeira de [grupo] somente com confirmação. */
+fun Biblioteca.excluirDefinitivamenteComConfirmacao(grupo: String, confirmado: Boolean): Boolean {
+    if (!confirmado) return false
+    return excluirDaLixeira(grupo)
+}
+
+/** Esvazia toda a lixeira permanentemente somente com confirmação, preservando versões ativas. Retorna quantos grupos foram limpos. */
+fun Biblioteca.esvaziarLixeiraComConfirmacao(confirmado: Boolean): Int {
+    if (!confirmado) return 0
+    return esvaziarLixeira()
 }

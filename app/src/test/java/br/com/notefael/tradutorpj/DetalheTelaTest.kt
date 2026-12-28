@@ -109,14 +109,14 @@ class DetalheTelaTest {
             .performClick()
         tela.waitForIdle()
 
-        tela.onNodeWithText("Apagar todas as versões?").assertIsDisplayed()
+        tela.onNodeWithText("Mover para a lixeira?").assertIsDisplayed()
         tela.onNodeWithText("Apagar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         tela.onNodeWithText("Cancelar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         restauracao.emulateSavedInstanceStateRestore()
         tela.waitForIdle()
 
-        tela.onNodeWithText("Apagar todas as versões?").assertIsDisplayed()
+        tela.onNodeWithText("Mover para a lixeira?").assertIsDisplayed()
         tela.onNodeWithText("Apagar").assertIsDisplayed()
         tela.onNodeWithText("Cancelar").assertIsDisplayed()
     }

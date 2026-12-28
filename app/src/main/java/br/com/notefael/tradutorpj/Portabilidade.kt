@@ -21,6 +21,7 @@ fun interface ListagemArquivos {
 enum class CategoriaEspaco(val rotulo: String, val recriavel: Boolean, val explicacao: String) {
     HTML_CONGELADO("Explicadores aprovados", false, "Cópia congelada na aprovação. Não é gerada de novo igual."),
     VERSOES("Versões anteriores", false, "Histórico aprovado de cada atendimento. Não é gerado de novo igual."),
+    LIXEIRA("Lixeira", false, "Explicadores na lixeira mantidos por até 30 dias antes da remoção definitiva."),
     DOCUMENTOS("Documentos e anexos", false, "Cópias dos arquivos anexados. Só voltam anexando outra vez."),
     MATERIAIS("Materiais e memórias", false, "Base de conhecimento, memórias, vínculos dos atendimentos e seu jeito de escrever. Só existem neste aparelho."),
     MIDIA("Imagens, áudio e vídeo", false, "Não são recriados pelo app."),
@@ -48,7 +49,12 @@ fun medirEspaco(listagem: ListagemArquivos, fichas: List<Ficha>): MedicaoEspaco 
     val nomes = arquivos.map { it.caminho.replace('\\', '/').substringAfterLast('/') }.toSet()
     val porId = fichas.associateBy { it.id }
     val ultima = fichas.groupBy { it.grupo }.mapValues { g -> g.value.maxOf { it.versao } }
-    fun doHtml(f: Ficha?) = if (f != null && f.versao < ultima.getValue(f.grupo)) CategoriaEspaco.VERSOES else CategoriaEspaco.HTML_CONGELADO
+    fun doHtml(f: Ficha?) = when {
+        f == null -> CategoriaEspaco.HTML_CONGELADO
+        f.excluidaEm != null -> CategoriaEspaco.LIXEIRA
+        f.versao < ultima.getValue(f.grupo) -> CategoriaEspaco.VERSOES
+        else -> CategoriaEspaco.HTML_CONGELADO
+    }
 
     fun categoria(caminho: String): CategoriaEspaco {
         val partes = caminho.replace('\\', '/').split('/')
@@ -180,7 +186,7 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
     require(!local.regrasIlegiveis) { AVISO_REGRAS_ILEGIVEIS_BACKUP }
     require(!local.meuJeitoIlegivel) { AVISO_MEU_JEITO_ILEGIVEL }
 
-    val permitidas = local.fichas.filter { it.grupo !in gruposTemporarios }
+    val permitidas = local.fichas.filter { it.excluidaEm == null && it.grupo !in gruposTemporarios }
     // A própria regra de importação decide: o que seria recusado lá não sai daqui.
     val validas = permitidas.filter(::fichaValidaParaImportacao)
     val aprovadas = validas.filter { it.aprovada }
@@ -842,7 +848,7 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     private var basePromovida = false
     private var jeitoPromovido = false
 
-    override fun ler() = acervoLocal(criarRascunho = true)
+    override fun ler() = acervoLocal(incluirLixeira = true, criarRascunho = true)
     override fun <T> transacao(acao: () -> T): T = db.runInTransaction(java.util.concurrent.Callable { acao() })
     override fun gravar(ficha: Ficha) = dao.gravar(ficha)
     override fun definir(preferencia: Preferencia) = dao.definir(preferencia)
@@ -887,9 +893,9 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     }
 }
 
-fun Biblioteca.acervoLocal(): AcervoLocal = acervoLocal(criarRascunho = false)
+fun Biblioteca.acervoLocal(incluirLixeira: Boolean = false): AcervoLocal = acervoLocal(incluirLixeira = incluirLixeira, criarRascunho = false)
 
-private fun Biblioteca.acervoLocal(criarRascunho: Boolean): AcervoLocal {
+private fun Biblioteca.acervoLocal(incluirLixeira: Boolean, criarRascunho: Boolean): AcervoLocal {
     val preferencias = dao.preferencias().associate { it.chave to it.valor }
     val colecoes = lerColecoesOuNulo(preferencias[CHAVE_COLECOES])
     val regrasResultado = runCatching { EstadoRegras.deJson(preferencias[CHAVE_REGRAS]) }
@@ -915,7 +921,7 @@ private fun Biblioteca.acervoLocal(criarRascunho: Boolean): AcervoLocal {
     val vinculosResultado = runCatching { repo.atendimentosVinculados() }
 
     return AcervoLocal(
-        fichas = dao.todas(),
+        fichas = if (incluirLixeira) dao.todas() + dao.lixeira() else dao.todas(),
         colecoes = colecoes ?: EstadoColecoes(),
         favoritos = lerFavoritos(preferencias[CHAVE_FAVORITOS]),
         colecoesIlegiveis = colecoes == null,

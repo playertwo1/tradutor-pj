@@ -24,6 +24,7 @@ const val TELA_BOAS_VINDAS = "Boas-vindas"
 const val TELA_INICIO = "Início"
 const val TELA_BIBLIOTECA = "Biblioteca"
 const val TELA_COLECOES = "Coleções"
+const val TELA_LIXEIRA = "Lixeira"
 
 /** O rótulo da navegação é Ajustes; a tela já se chama Configurações. */
 const val TELA_AJUSTES = "Configurações"
@@ -149,7 +150,7 @@ fun voltarSemCopia(atual: Retomada, retomarErro: Boolean, temAjuste: Boolean): R
             if (atual.origem == TELA_INICIO) TELA_INICIO else "Novo explicador"
         "Gerando", "Erro" -> if (temAjuste) "Ajustar pedido" else "Confira antes de gerar"
         "Apresentar", "Compartilhar com o cliente", "Ajustar pedido" -> "Revisar"
-        "Novo explicador", "Detalhe", "Revisar", TELA_COLECOES ->
+        "Novo explicador", "Detalhe", "Revisar", TELA_COLECOES, TELA_LIXEIRA ->
             if (atual.origem in ABAS_PRINCIPAIS) atual.origem else TELA_BIBLIOTECA
         else -> if (atual.tela in ABAS_PRINCIPAIS) atual.tela else TELA_BIBLIOTECA
     }
