@@ -101,6 +101,7 @@ private const val TIPO_FAVORITOS = "favoritos"
 private const val TIPO_CONHECIMENTO = "conhecimento"
 private const val TIPO_REGRAS = "regras"
 private const val TIPO_MEU_JEITO = "meu-jeito"
+private const val TIPO_ATENDIMENTO_ATIVO = "atendimento-ativo"
 
 /** Motivos internos da recusa de restauração. */
 private const val MOTIVO_COLECOES_ILEGIVEIS = "colecoes-ilegiveis"
@@ -124,7 +125,8 @@ data class AcervoLocal(
     val meuJeito: MeuJeito = MeuJeito(),
     val conhecimentoIlegivel: Boolean = false,
     val regrasIlegiveis: Boolean = false,
-    val meuJeitoIlegivel: Boolean = false
+    val meuJeitoIlegivel: Boolean = false,
+    val atendimentoAtivo: String? = null
 )
 
 /** `recusadas` conta fichas (aprovadas ou rascunhos) fora de temporários que ficaram de fora na validação. */
@@ -205,13 +207,19 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
             .map { itemDoPacote(tipo, it.getString("id"), it.toString()) }
     }
 
+    val atendimentoAtivo = local.atendimentoAtivo?.takeIf { it.isNotBlank() }
     val itens = serializarFichas(aprovadas, TIPO_FICHA) +
         serializarFichas(rascunhos, TIPO_RASCUNHO) +
         itemDoPacote(TIPO_COLECOES, TIPO_COLECOES, gravarColecoes(colecoes)) +
         itemDoPacote(TIPO_FAVORITOS, TIPO_FAVORITOS, gravarFavoritos(favoritos)) +
         itemDoPacote(TIPO_CONHECIMENTO, TIPO_CONHECIMENTO, local.conhecimento.paraJson()) +
         itemDoPacote(TIPO_REGRAS, TIPO_REGRAS, local.regras.paraJson()) +
-        itemDoPacote(TIPO_MEU_JEITO, TIPO_MEU_JEITO, meuJeitoParaJson(local.meuJeito))
+        itemDoPacote(TIPO_MEU_JEITO, TIPO_MEU_JEITO, meuJeitoParaJson(local.meuJeito)) +
+        listOfNotNull(
+            atendimentoAtivo?.let {
+                itemDoPacote(TIPO_ATENDIMENTO_ATIVO, TIPO_ATENDIMENTO_ATIVO, JSONObject().put("atendimentoId", it).toString())
+            }
+        )
 
     val texto = JSONObject()
         .put("formato", FORMATO_PORTAVEL).put("esquema", ESQUEMA_PORTAVEL)
@@ -243,7 +251,8 @@ private class ConteudoPortavel(
     val favoritos: Set<String>,
     val conhecimento: BaseConhecimento?,
     val regras: EstadoRegras?,
-    val meuJeito: MeuJeito?
+    val meuJeito: MeuJeito?,
+    val atendimentoAtivo: String? = null
 ) {
     val todasFichas: List<JSONObject> get() = fichas + rascunhos
 }
@@ -305,6 +314,13 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
         ?: throw IllegalArgumentException("Arquivo incompleto ou ilegível")
     val meuJeito = lerMeuJeitoOuNulo(unico(TIPO_MEU_JEITO))
         ?: throw IllegalArgumentException("Arquivo incompleto ou ilegível")
+    val itensAtendimento = itens.filter { it.getString("tipo") == TIPO_ATENDIMENTO_ATIVO }
+    require(itensAtendimento.size <= 1) { "Arquivo incompleto ou ilegível" }
+    val atendimentoAtivo = itensAtendimento.singleOrNull()?.let { item ->
+        val id = runCatching { JSONObject(item.getString("conteudo")).optString("atendimentoId", "") }.getOrNull()
+        require(!id.isNullOrBlank()) { "Arquivo incompleto ou ilegível" }
+        id
+    }
 
     return ConteudoPortavel(
         esquema = ESQUEMA_PORTAVEL,
@@ -314,7 +330,8 @@ private fun abrirPacote(texto: String): ConteudoPortavel {
         favoritos = favoritos,
         conhecimento = conhecimento,
         regras = regras,
-        meuJeito = meuJeito
+        meuJeito = meuJeito,
+        atendimentoAtivo = atendimentoAtivo
     )
 }
 
@@ -377,15 +394,28 @@ private fun mesclarListaMemorias(
 private fun mesclarConhecimento(
     local: BaseConhecimento,
     importada: BaseConhecimento,
-    substituirConflitos: Boolean
+    substituirConflitos: Boolean,
+    atendimentoDestino: String? = null,
+    atendimentoOrigem: String? = null
 ): MesclaConhecimento {
+    val destinoAtivo = atendimentoDestino?.takeIf { it.isNotBlank() }
+    val origemAtiva = atendimentoOrigem?.takeIf { it.isNotBlank() }
+    val chavesLocais = local.porAtendimento.keys + local.memoriasPorAtendimento.keys
+    fun chaveDestino(atendimento: String): String {
+        if (destinoAtivo == null) return atendimento
+        val remapeia = atendimento == origemAtiva || origemAtiva == null || atendimento !in chavesLocais
+        return if (remapeia) destinoAtivo else atendimento
+    }
+
     val (global, matGlobal, confMatGlobal) = mesclarListaMateriais(local.global, importada.global, substituirConflitos)
     var totalMat = matGlobal
     var totalConf = confMatGlobal
     val porAtendimento = local.porAtendimento.toMutableMap()
     for ((atendimento, vindos) in importada.porAtendimento) {
-        val (mesclados, n, c) = mesclarListaMateriais(porAtendimento[atendimento].orEmpty(), vindos, substituirConflitos)
-        if (mesclados.isNotEmpty()) porAtendimento[atendimento] = mesclados
+        val alvo = chaveDestino(atendimento)
+        val ajustados = vindos.map { if (it.atendimentoId == alvo) it else it.copy(atendimentoId = alvo) }
+        val (mesclados, n, c) = mesclarListaMateriais(porAtendimento[alvo].orEmpty(), ajustados, substituirConflitos)
+        if (mesclados.isNotEmpty()) porAtendimento[alvo] = mesclados
         totalMat += n
         totalConf += c
     }
@@ -395,8 +425,10 @@ private fun mesclarConhecimento(
     totalConf += confMemGerais
     val memoriasPorAtendimento = local.memoriasPorAtendimento.toMutableMap()
     for ((atendimento, vindas) in importada.memoriasPorAtendimento) {
-        val (mescladas, n, c) = mesclarListaMemorias(memoriasPorAtendimento[atendimento].orEmpty(), vindas, substituirConflitos)
-        if (mescladas.isNotEmpty()) memoriasPorAtendimento[atendimento] = mescladas
+        val alvo = chaveDestino(atendimento)
+        val ajustadas = vindas.map { if (it.atendimentoId == alvo) it else it.copy(atendimentoId = alvo) }
+        val (mescladas, n, c) = mesclarListaMemorias(memoriasPorAtendimento[alvo].orEmpty(), ajustadas, substituirConflitos)
+        if (mescladas.isNotEmpty()) memoriasPorAtendimento[alvo] = mescladas
         totalMem += n
         totalConf += c
     }
@@ -508,7 +540,15 @@ fun previaRestauracao(texto: String, locais: List<Ficha>): PreviaRestauracao = p
 
 fun previaRestauracao(texto: String, local: AcervoLocal): PreviaRestauracao {
     val conteudo = abrirPacote(texto)
-    val mesclaConhecimento = conteudo.conhecimento?.let { mesclarConhecimento(local.conhecimento, it, substituirConflitos = false) }
+    val mesclaConhecimento = conteudo.conhecimento?.let {
+        mesclarConhecimento(
+            local = local.conhecimento,
+            importada = it,
+            substituirConflitos = false,
+            atendimentoDestino = local.atendimentoAtivo,
+            atendimentoOrigem = conteudo.atendimentoAtivo
+        )
+    }
     val mesclaRegras = conteudo.regras?.let { mesclarRegras(local.regras, it, substituirConflitos = false) }
     val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos = false) }
     return PreviaRestauracao(
@@ -653,7 +693,15 @@ fun restaurarPortavel(
                 .filter { g -> depois.none { it.grupo == g && it.aprovada } }
                 .forEach(destino::excluirAprovacao)
 
-            val mesclaConhecimento = conteudo.conhecimento?.let { mesclarConhecimento(local.conhecimento, it, substituirConflitos) }
+            val mesclaConhecimento = conteudo.conhecimento?.let {
+                mesclarConhecimento(
+                    local = local.conhecimento,
+                    importada = it,
+                    substituirConflitos = substituirConflitos,
+                    atendimentoDestino = local.atendimentoAtivo,
+                    atendimentoOrigem = conteudo.atendimentoAtivo
+                )
+            }
             val mesclaJeito = conteudo.meuJeito?.let { mesclarMeuJeito(local.meuJeito, it, substituirConflitos) }
             val gravarBase = mesclaConhecimento != null && mesclaConhecimento.base != local.conhecimento
             val gravarJeito = mesclaJeito != null && mesclaJeito.atualizado
@@ -751,7 +799,7 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     private var basePromovida = false
     private var jeitoPromovido = false
 
-    override fun ler() = acervoLocal()
+    override fun ler() = acervoLocal(criarRascunho = true)
     override fun <T> transacao(acao: () -> T): T = db.runInTransaction(java.util.concurrent.Callable { acao() })
     override fun gravar(ficha: Ficha) = dao.gravar(ficha)
     override fun definir(preferencia: Preferencia) = dao.definir(preferencia)
@@ -796,7 +844,9 @@ fun Biblioteca.destinoDeRestauracao(): DestinoRestauracao = object : DestinoRest
     }
 }
 
-fun Biblioteca.acervoLocal(): AcervoLocal {
+fun Biblioteca.acervoLocal(): AcervoLocal = acervoLocal(criarRascunho = false)
+
+private fun Biblioteca.acervoLocal(criarRascunho: Boolean): AcervoLocal {
     val preferencias = dao.preferencias().associate { it.chave to it.valor }
     val colecoes = lerColecoesOuNulo(preferencias[CHAVE_COLECOES])
     val regrasResultado = runCatching { EstadoRegras.deJson(preferencias[CHAVE_REGRAS]) }
@@ -815,6 +865,11 @@ fun Biblioteca.acervoLocal(): AcervoLocal {
         MeuJeito()
     }
 
+    val atendimentoAtivo = runCatching {
+        val repo = repositorioDeMateriais(contexto)
+        if (criarRascunho) repo.rascunhoAtual() else repo.rascunhoExistente()
+    }.getOrNull()
+
     return AcervoLocal(
         fichas = dao.todas(),
         colecoes = colecoes ?: EstadoColecoes(),
@@ -825,6 +880,7 @@ fun Biblioteca.acervoLocal(): AcervoLocal {
         meuJeito = jeitoLido ?: MeuJeito(),
         conhecimentoIlegivel = baseResultado.isFailure,
         regrasIlegiveis = regrasResultado.isFailure,
-        meuJeitoIlegivel = jeitoLido == null
+        meuJeitoIlegivel = jeitoLido == null,
+        atendimentoAtivo = atendimentoAtivo
     )
 }

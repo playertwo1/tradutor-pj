@@ -1049,7 +1049,10 @@ private val iconeRecolher: ImageVector by lazy {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {}) {
+fun MateriaisAtendimento(
+    recarregar: Int = 0,
+    aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {}
+) {
     val contexto = LocalContext.current
     val escopo = rememberCoroutineScope()
     val repositorio = remember { repositorioDeMateriais(contexto) }
@@ -1057,7 +1060,7 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     var expandido by rememberSaveable { mutableStateOf(false) }
     var abaAtiva by rememberSaveable { mutableStateOf(AbaMateriais.ARQUIVOS) }
     // Identidade do atendimento: lida do disco e igual até a ficha ser gerada (ver vincularRascunhoAoGrupo).
-    val atendimentoId by produceState<String?>(null, repositorio) {
+    val atendimentoId by produceState<String?>(null, repositorio, recarregar) {
         value = try {
             withContext(Dispatchers.IO) { repositorio.rascunhoAtual() }
         } catch (e: Exception) {
@@ -1090,8 +1093,9 @@ fun MateriaisAtendimento(aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {})
     var procurarLink by rememberSaveable { mutableStateOf("") }
     DisposableEffect(consulta) { onDispose { consulta.cancelar() } }
 
-    LaunchedEffect(estado) {
+    LaunchedEffect(estado, recarregar) {
         val alvo = estado ?: return@LaunchedEffect
+        falhaNaCarga = false
         try {
             val dados = withContext(Dispatchers.IO) { alvo.carregarDoDisco() }
             alvo.aplicar(dados)

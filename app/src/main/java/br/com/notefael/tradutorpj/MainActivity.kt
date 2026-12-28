@@ -1931,7 +1931,10 @@ fun MainActivity.Aplicativo() {
                                             conferir()
                                         }
                                         HorizontalDivider()
-                                        MateriaisAtendimento(aoIncluirNoPedido = { lista -> materiaisNoPedido = blocoDoPedido(lista) })
+                                        MateriaisAtendimento(
+                                            aoIncluirNoPedido = { lista -> materiaisNoPedido = blocoDoPedido(lista) },
+                                            recarregar = recarregarPortavel
+                                        )
                                     }
                                     "Confira antes de gerar" -> {
                                         val erroPedidoAtual = validacaoConferencia.erroPedido ?: if (pedido.length > ComposicaoPedido.MAXIMO_PEDIDO)"Pedido longo demais (${pedido.length} / ${ComposicaoPedido.MAXIMO_PEDIDO}). Resuma o texto." else null

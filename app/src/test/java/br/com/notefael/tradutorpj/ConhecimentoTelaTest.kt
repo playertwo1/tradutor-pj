@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -459,5 +462,56 @@ class ConhecimentoTelaTest {
         tela.mainClock.advanceTimeByFrame()
         sumiu(frase)
         sumiu(nada)
+    }
+
+    @Test fun materiaisAtendimentoRecarregaBaseDoDiscoAposRestauracao() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            var recarregar by mutableStateOf(0)
+            tela.setContent {
+                MaterialTheme {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        MateriaisAtendimento(recarregar = recarregar)
+                    }
+                }
+            }
+            tela.waitForIdle()
+            tocar("Materiais opcionais")
+            tocar("Base")
+            tela.waitForIdle()
+            tela.onNodeWithText("Nenhum material cadastrado.").performScrollTo().assertIsDisplayed()
+            tela.onNodeWithText("Nenhuma memória guardada.").performScrollTo().assertIsDisplayed()
+
+            val atendimentoAtivo = repositorioDeMateriais(app).rascunhoAtual()
+            val sessaoAtiva = SessaoConhecimento(atendimentoAtivo)
+            var restaurada = (
+                BaseConhecimento().cadastrar(
+                    sessaoAtiva,
+                    MaterialNovo("Manual restaurado", "Taxas", "Backup", "Conteúdo vindo do backup"),
+                    id = "m-rest"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            restaurada = (
+                restaurada.memorizar(
+                    sessaoAtiva,
+                    "Memória restaurada do backup",
+                    fontes = listOf("m-rest"),
+                    id = "mem-rest"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            File(pastaMateriais, "base.json").writeText(restaurada.paraJson())
+
+            recarregar = 1
+            tela.waitUntil(5_000L) {
+                tela.onAllNodesWithText("Manual restaurado", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    tela.onAllNodesWithText("Memória restaurada do backup", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            tela.onNodeWithText("Manual restaurado", substring = true).performScrollTo().assertIsDisplayed()
+            tela.onNodeWithText("Memória restaurada do backup", substring = true).performScrollTo().assertIsDisplayed()
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
     }
 }

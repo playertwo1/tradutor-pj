@@ -56,6 +56,12 @@ class RepositorioMateriais(private val raiz: File) {
     /** Id do atendimento em edição. Cria um na primeira vez e devolve o mesmo nas seguintes. */
     fun rascunhoAtual(): String = noFundo { rascunhoSync() }
 
+    /** Id do atendimento em edição, se já existir no disco. Não cria nem altera arquivos. */
+    fun rascunhoExistente(): String? = noFundo {
+        val texto = lerTextoSync(arquivoRascunho()) ?: return@noFundo null
+        runCatching { JSONObject(texto).optString("atendimentoId", "").takeIf { it.isNotBlank() } }.getOrNull()
+    }
+
     /**
      * Liga [atendimentoId] ao [grupo] da ficha recém-gerada. Lança se não conseguir: quem chama não salva a ficha
      * e pode tentar de novo sem gerar duas fichas. Em caso de falha o vínculo e o rascunho ficam como estavam.

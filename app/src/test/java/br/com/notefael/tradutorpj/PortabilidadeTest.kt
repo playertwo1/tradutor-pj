@@ -373,10 +373,18 @@ class PortabilidadeTest {
                 assertTrue(mensagemResultado(res).contains("meu jeito de escrever"))
 
                 val restaurado = b.acervoLocal()
+                val sessaoDestino = SessaoConhecimento(requireNotNull(restaurado.atendimentoAtivo))
                 assertEquals(setOf("ap1", "ra1"), restaurado.fichas.map { it.id }.toSet())
                 assertTrue(restaurado.fichas.none { it.aprovada })
                 assertEquals(setOf("g1", "g2"), restaurado.favoritos)
-                assertEquals(base, restaurado.conhecimento)
+                assertEquals(
+                    base.materiais(sessaoGlobal).map { it.copy(atendimentoId = sessaoDestino.atendimentoId) },
+                    restaurado.conhecimento.materiais(sessaoDestino)
+                )
+                assertEquals(
+                    base.memorias(sessaoGlobal).map { it.copy(atendimentoId = sessaoDestino.atendimentoId) },
+                    restaurado.conhecimento.memorias(sessaoDestino)
+                )
                 assertEquals(regras, restaurado.regras)
                 assertEquals(jeito, restaurado.meuJeito)
                 assertTrue(arquivoBase.isFile)
@@ -513,5 +521,260 @@ class PortabilidadeTest {
         assertEquals(baseImportada, substitui.estado.conhecimento)
         assertEquals(regrasImportadas, substitui.estado.regras)
         assertEquals(jeitoImportado, substitui.estado.meuJeito)
+    }
+
+    @Test fun remapeiaMateriaisAnexosLinksEMemoriasParaAtendimentoAtivoEmInstalacaoLimpa() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+
+            val sessaoOrigem = SessaoConhecimento("at-dispositivo-a")
+            val sessaoTemporaria = SessaoConhecimento("at-dispositivo-a", temporaria = true)
+            var baseOrigem = BaseConhecimento()
+            baseOrigem = (
+                baseOrigem.cadastrar(
+                    sessaoOrigem,
+                    MaterialNovo("Manual PJ", "Produtos", "Interno", "Taxa especial para capital de giro"),
+                    noIndiceGlobal = false,
+                    id = "m-manual"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            val anexo = Anexo(
+                id = "anx-1",
+                atendimentoId = sessaoOrigem.atendimentoId,
+                nome = "proposta.txt",
+                mime = "text/plain",
+                tipo = TipoAnexo.TEXTO,
+                origem = OrigemAnexo.ARQUIVOS,
+                tamanho = 48L,
+                estado = EstadoAnexo.PreviaPronta("Proposta com prazo de 36 meses para capital de giro")
+            )
+            baseOrigem = (baseOrigem.cadastrarAnexo(sessaoOrigem, anexo, "Anexos") as ResultadoCadastro.Aceito).base
+            val linkLido = ResultadoLink.Lido(
+                url = "https://exemplo.com/guia-pj",
+                origem = "exemplo.com",
+                classe = ClasseFonte.PUBLICACAO_RECONHECIDA,
+                consultadoEm = java.time.LocalDate.of(2026, 12, 20),
+                trecho = null,
+                texto = "Condições gerais de crédito empresarial"
+            )
+            baseOrigem = (guardarLink(baseOrigem, sessaoOrigem, linkLido) as GuardaAnexo.Guardado).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOrigem,
+                    "Cliente prefere capital de giro com parcela fixa",
+                    fontes = listOf("m-manual"),
+                    id = "mem-1"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            baseOrigem = (
+                baseOrigem.cadastrar(
+                    sessaoTemporaria,
+                    MaterialNovo("Rascunho efêmero", "Temp", "Conversa", "Não deve sair no backup"),
+                    noIndiceGlobal = false,
+                    id = "m-temp"
+                ) as ResultadoCadastro.Aceito
+                ).base
+
+            val pacote = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigem.atendimentoId
+                )
+            )
+            assertEquals(3, pacote.materiais)
+            assertEquals(1, pacote.memorias)
+            assertFalse(pacote.texto.contains("m-temp"))
+
+            noFundo { b ->
+                val previa = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertTrue(previa.podeRestaurar)
+                assertEquals(3, previa.materiais)
+                assertEquals(1, previa.memorias)
+                assertEquals(0, previa.conflitosConhecimento)
+
+                val resultado = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true)
+                assertTrue(resultado is ResultadoRestauracao.Restaurada)
+                val restaurada = resultado as ResultadoRestauracao.Restaurada
+                assertEquals(3, restaurada.materiais)
+                assertEquals(1, restaurada.memorias)
+
+                val localDestino = b.acervoLocal()
+                val atendimentoDestino = requireNotNull(localDestino.atendimentoAtivo)
+                assertNotEquals(sessaoOrigem.atendimentoId, atendimentoDestino)
+
+                val sessaoDestino = SessaoConhecimento(atendimentoDestino)
+                val materiaisVisiveis = localDestino.conhecimento.materiais(sessaoDestino)
+                val memoriasVisiveis = localDestino.conhecimento.memorias(sessaoDestino)
+
+                assertEquals(3, materiaisVisiveis.size)
+                assertTrue(materiaisVisiveis.all { it.atendimentoId == atendimentoDestino })
+                assertTrue(materiaisVisiveis.any { it.id == "m-manual" })
+                assertTrue(materiaisVisiveis.any { it.id == "anexo:anx-1" })
+                assertTrue(materiaisVisiveis.any { it.origem.startsWith("https://exemplo.com/guia-pj") })
+                assertTrue(materiaisVisiveis.none { it.id == "m-temp" })
+
+                assertEquals(1, memoriasVisiveis.size)
+                assertEquals("mem-1", memoriasVisiveis.single().id)
+                assertEquals(atendimentoDestino, memoriasVisiveis.single().atendimentoId)
+                assertEquals(listOf("m-manual"), memoriasVisiveis.single().fontes)
+
+                val consulta = localDestino.conhecimento.consultar(sessaoDestino, "capital de giro")
+                assertTrue(consulta.trechos.any { it.materialId == "m-manual" })
+                assertEquals(listOf("mem-1"), consulta.memoriasUsadas.map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun importaBackupV2LegadoSemMetadadosDeSessaoRemapeandoParaSessaoAtiva() {
+        val sessaoLegada = SessaoConhecimento("at-legado-1")
+        var baseLegada = (
+            BaseConhecimento().cadastrar(
+                sessaoLegada,
+                MaterialNovo("Tabela antiga", "Taxas", "Manual", "Conteúdo legado"),
+                id = "m-legado"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLegada = (
+            baseLegada.cadastrar(
+                sessaoLegada,
+                MaterialNovo("Compartilhado", "Taxas", "Manual", "Versão do backup"),
+                id = "m-conflito"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLegada = (
+            baseLegada.memorizar(
+                sessaoLegada,
+                "Lembrar de mostrar taxa efetiva",
+                fontes = listOf("m-legado"),
+                id = "mem-legada"
+            ) as ResultadoMemoria.Gravada
+            ).base
+
+        // Sem atendimentoAtivo: produz pacote v2 legado sem o item atendimento-ativo.
+        val pacoteLegado = exportarPortavel(AcervoLocal(conhecimento = baseLegada))
+        assertFalse(pacoteLegado.texto.contains("atendimento-ativo"))
+
+        val sessaoDestino = SessaoConhecimento("at-destino-atual")
+        var baseLocal = (
+            BaseConhecimento().cadastrar(
+                sessaoDestino,
+                MaterialNovo("Local existente", "Geral", "Manual", "Mantido no aparelho"),
+                id = "m-local"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLocal = (
+            baseLocal.cadastrar(
+                sessaoDestino,
+                MaterialNovo("Compartilhado", "Taxas", "Manual", "Versão local"),
+                id = "m-conflito"
+            ) as ResultadoCadastro.Aceito
+            ).base
+
+        val estadoInicial = AcervoLocal(
+            conhecimento = baseLocal,
+            atendimentoAtivo = sessaoDestino.atendimentoId
+        )
+        val previa = previaRestauracao(pacoteLegado.texto, estadoInicial)
+        assertEquals(2, previa.materiais)
+        assertEquals(1, previa.memorias)
+        assertEquals(1, previa.conflitosConhecimento)
+
+        val perfilMantem = Perfil(estadoInicial)
+        val resMantem = restaurarPortavel(previa, perfilMantem, confirmado = true, substituirConflitos = false) as ResultadoRestauracao.Restaurada
+        assertEquals(1, resMantem.materiais)
+        assertEquals(1, resMantem.memorias)
+        val materiaisMantidos = perfilMantem.estado.conhecimento.materiais(sessaoDestino)
+        assertEquals(setOf("m-local", "m-conflito", "m-legado"), materiaisMantidos.map { it.id }.toSet())
+        assertEquals("Versão local", materiaisMantidos.single { it.id == "m-conflito" }.texto)
+        assertTrue(materiaisMantidos.all { it.atendimentoId == sessaoDestino.atendimentoId })
+        val memoriasMantidas = perfilMantem.estado.conhecimento.memorias(sessaoDestino)
+        assertEquals(listOf("mem-legada"), memoriasMantidas.map { it.id })
+        assertEquals(sessaoDestino.atendimentoId, memoriasMantidas.single().atendimentoId)
+
+        val perfilTroca = Perfil(estadoInicial)
+        val resTroca = restaurarPortavel(previa, perfilTroca, confirmado = true, substituirConflitos = true) as ResultadoRestauracao.Restaurada
+        assertEquals(2, resTroca.materiais)
+        assertEquals(1, resTroca.memorias)
+        val materialAtualizado = perfilTroca.estado.conhecimento.materiais(sessaoDestino).single { it.id == "m-conflito" }
+        assertEquals("Versão do backup", materialAtualizado.texto)
+        assertEquals(sessaoDestino.atendimentoId, materialAtualizado.atendimentoId)
+    }
+
+    @Test fun reimportarMesmoBackupV2NaoDuplicaEConflitosBatemComPrevia() {
+        val sessaoOrigem = SessaoConhecimento("at-origem")
+        val sessaoHistorica = SessaoConhecimento("at-historico")
+        var baseOrigem = (
+            BaseConhecimento().cadastrar(
+                sessaoOrigem,
+                MaterialNovo("Guia atual", "PJ", "Manual", "Texto original"),
+                id = "m-atual"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseOrigem = (
+            baseOrigem.cadastrar(
+                sessaoHistorica,
+                MaterialNovo("Guia anterior", "PJ", "Manual", "Texto histórico"),
+                id = "m-hist"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseOrigem = (
+            baseOrigem.memorizar(
+                sessaoOrigem,
+                "Usar resumo em tópicos",
+                fontes = listOf("m-atual"),
+                id = "mem-atual"
+            ) as ResultadoMemoria.Gravada
+            ).base
+
+        val acervoOrigem = AcervoLocal(
+            conhecimento = baseOrigem,
+            atendimentoAtivo = sessaoOrigem.atendimentoId
+        )
+        val pacote = exportarPortavel(acervoOrigem)
+
+        // 1) Reimportar no próprio aparelho de origem: zero duplicatas, zero conflitos, histórico preservado em sua chave.
+        val previaOrigem = previaRestauracao(pacote.texto, acervoOrigem)
+        assertEquals(0, previaOrigem.conflitosConhecimento)
+        val perfilOrigem = Perfil(acervoOrigem)
+        val resOrigem = restaurarPortavel(previaOrigem, perfilOrigem, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(0, resOrigem.materiais)
+        assertEquals(0, resOrigem.memorias)
+        assertEquals(baseOrigem, perfilOrigem.estado.conhecimento)
+
+        // 2) Restaurar em aparelho B e reimportar o mesmo pacote: zero duplicatas e zero conflitos.
+        val sessaoDestino = SessaoConhecimento("at-destino")
+        val perfilDestino = Perfil(AcervoLocal(atendimentoAtivo = sessaoDestino.atendimentoId))
+        val previa1 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(0, previa1.conflitosConhecimento)
+        val res1 = restaurarPortavel(previa1, perfilDestino, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(2, res1.materiais)
+        assertEquals(1, res1.memorias)
+        assertEquals(2, perfilDestino.estado.conhecimento.materiais(sessaoDestino).size)
+        assertEquals(1, perfilDestino.estado.conhecimento.memorias(sessaoDestino).size)
+
+        val previa2 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(0, previa2.conflitosConhecimento)
+        val res2 = restaurarPortavel(previa2, perfilDestino, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(0, res2.materiais)
+        assertEquals(0, res2.memorias)
+        assertEquals(2, perfilDestino.estado.conhecimento.materiais(sessaoDestino).size)
+        assertEquals(1, perfilDestino.estado.conhecimento.memorias(sessaoDestino).size)
+
+        // 3) Editar localmente no aparelho B e reimportar: prévia acusa 1 conflito.
+        val baseEditada = perfilDestino.estado.conhecimento.copy(
+            porAtendimento = perfilDestino.estado.conhecimento.porAtendimento.mapValues { (_, lista) ->
+                lista.map { if (it.id == "m-atual") it.copy(texto = "Texto alterado no B") else it }
+            }
+        )
+        perfilDestino.estado = perfilDestino.estado.copy(conhecimento = baseEditada)
+        val previa3 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(1, previa3.conflitosConhecimento)
+        val res3 = restaurarPortavel(previa3, perfilDestino, confirmado = true, substituirConflitos = true) as ResultadoRestauracao.Restaurada
+        assertEquals(1, res3.materiais)
+        assertEquals("Texto original", perfilDestino.estado.conhecimento.materiais(sessaoDestino).single { it.id == "m-atual" }.texto)
     }
 }
