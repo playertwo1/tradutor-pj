@@ -56,6 +56,12 @@ class RepositorioMateriais(private val raiz: File) {
     /** Id do atendimento em edição. Cria um na primeira vez e devolve o mesmo nas seguintes. */
     fun rascunhoAtual(): String = noFundo { rascunhoSync() }
 
+    /** Id do atendimento em edição, se já existir no disco. Não cria nem altera arquivos. */
+    fun rascunhoExistente(): String? = noFundo {
+        val texto = lerTextoSync(arquivoRascunho()) ?: return@noFundo null
+        runCatching { JSONObject(texto).optString("atendimentoId", "").takeIf { it.isNotBlank() } }.getOrNull()
+    }
+
     /**
      * Liga [atendimentoId] ao [grupo] da ficha recém-gerada. Lança se não conseguir: quem chama não salva a ficha
      * e pode tentar de novo sem gerar duas fichas. Em caso de falha o vínculo e o rascunho ficam como estavam.
@@ -125,6 +131,31 @@ class RepositorioMateriais(private val raiz: File) {
     fun gruposTemporarios(): Set<String> = noFundo {
         val grupos = lerVinculosSync().optJSONArray("temporarios") ?: return@noFundo emptySet()
         (0 until grupos.length()).mapTo(mutableSetOf()) { grupos.getString(it) }
+    }
+
+    /** Atendimentos já ligados a um grupo em `vinculos.json`. Não cria nem altera arquivos. */
+    fun atendimentosVinculados(): Set<String> = noFundo {
+        val mapa = lerVinculosSync().optJSONObject("vinculos") ?: return@noFundo emptySet()
+        mapa.keys().asSequence().map { it.toString() }.toSet()
+    }
+
+    /**
+     * Indica se o arquivo local do atendimento já guarda anexos, linhas, trechos ou itens incluídos.
+     * Não cria nem altera arquivos; lança se o JSON salvo estiver ilegível ou divergente.
+     */
+    fun temConteudoNoAtendimento(atendimentoId: String): Boolean = noFundo {
+        val arquivo = arquivoAtendimento(atendimentoId)
+        val texto = lerTextoSync(arquivo) ?: return@noFundo false
+        val doc = JSONObject(texto)
+        require(doc.getInt("versao") == 1 && doc.getString("atendimentoId") == atendimentoId) { "Atendimento divergente" }
+        val anexos = lerAnexos(atendimentoId, doc.getJSONArray("anexos"))
+        val linhas = lerLinhas(doc.getJSONObject("linhas"))
+        val trechos = lerTrechos(doc.getJSONObject("trechos"))
+        val incluidos = lerIncluidos(doc.getJSONArray("incluidos"))
+        anexos.isNotEmpty() ||
+            linhas.values.any { it.isNotEmpty() } ||
+            trechos.values.any { it.isNotEmpty() } ||
+            incluidos.isNotEmpty()
     }
 
     /** Grupo ao qual o atendimento foi ligado, ou nulo se ainda é rascunho. */

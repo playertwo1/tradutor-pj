@@ -515,6 +515,645 @@ class PortabilidadeTest {
         assertEquals(jeitoImportado, substitui.estado.meuJeito)
     }
 
+    @Test fun remapeiaMateriaisAnexosLinksEMemoriasParaAtendimentoAtivoEmInstalacaoLimpa() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+
+            val sessaoOrigem = SessaoConhecimento("at-dispositivo-a")
+            val sessaoOutroCliente = SessaoConhecimento("at-outro-cliente")
+            val sessaoTemporaria = SessaoConhecimento("at-dispositivo-a", temporaria = true)
+            var baseOrigem = BaseConhecimento()
+            baseOrigem = (
+                baseOrigem.cadastrar(
+                    sessaoOrigem,
+                    MaterialNovo("Manual PJ", "Produtos", "Interno", "Taxa especial para capital de giro"),
+                    noIndiceGlobal = false,
+                    id = "m-manual"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            val anexo = Anexo(
+                id = "anx-1",
+                atendimentoId = sessaoOrigem.atendimentoId,
+                nome = "proposta.txt",
+                mime = "text/plain",
+                tipo = TipoAnexo.TEXTO,
+                origem = OrigemAnexo.ARQUIVOS,
+                tamanho = 48L,
+                estado = EstadoAnexo.PreviaPronta("Proposta com prazo de 36 meses para capital de giro")
+            )
+            baseOrigem = (baseOrigem.cadastrarAnexo(sessaoOrigem, anexo, "Anexos") as ResultadoCadastro.Aceito).base
+            val linkLido = ResultadoLink.Lido(
+                url = "https://exemplo.com/guia-pj",
+                origem = "exemplo.com",
+                classe = ClasseFonte.PUBLICACAO_RECONHECIDA,
+                consultadoEm = java.time.LocalDate.of(2026, 12, 20),
+                trecho = null,
+                texto = "Condições gerais de crédito empresarial"
+            )
+            baseOrigem = (guardarLink(baseOrigem, sessaoOrigem, linkLido) as GuardaAnexo.Guardado).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOrigem,
+                    "Cliente prefere capital de giro com parcela fixa",
+                    fontes = listOf("m-manual"),
+                    id = "mem-1"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            baseOrigem = (
+                baseOrigem.cadastrar(
+                    sessaoOutroCliente,
+                    MaterialNovo("Contrato cliente B", "Produtos", "Interno", "Condições exclusivas do cliente B"),
+                    noIndiceGlobal = false,
+                    id = "m-outro"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOutroCliente,
+                    "Cliente B negocia antecipação de recebíveis",
+                    fontes = listOf("m-outro"),
+                    id = "mem-outro"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            baseOrigem = (
+                baseOrigem.cadastrar(
+                    sessaoTemporaria,
+                    MaterialNovo("Rascunho efêmero", "Temp", "Conversa", "Não deve sair no backup"),
+                    noIndiceGlobal = false,
+                    id = "m-temp"
+                ) as ResultadoCadastro.Aceito
+                ).base
+
+            val pacote = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigem.atendimentoId
+                )
+            )
+            assertEquals(4, pacote.materiais)
+            assertEquals(2, pacote.memorias)
+            assertFalse(pacote.texto.contains("m-temp"))
+
+            noFundo { b ->
+                val previa = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertTrue(previa.podeRestaurar)
+                assertEquals(4, previa.materiais)
+                assertEquals(2, previa.memorias)
+                assertEquals(0, previa.conflitosConhecimento)
+
+                val resultado = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true)
+                assertTrue(resultado is ResultadoRestauracao.Restaurada)
+                val restaurada = resultado as ResultadoRestauracao.Restaurada
+                assertEquals(4, restaurada.materiais)
+                assertEquals(2, restaurada.memorias)
+
+                val localDestino = b.acervoLocal()
+                val atendimentoDestino = requireNotNull(localDestino.atendimentoAtivo)
+                assertNotEquals(sessaoOrigem.atendimentoId, atendimentoDestino)
+
+                val sessaoDestino = SessaoConhecimento(atendimentoDestino)
+                val materiaisVisiveis = localDestino.conhecimento.materiais(sessaoDestino)
+                val memoriasVisiveis = localDestino.conhecimento.memorias(sessaoDestino)
+
+                assertEquals(3, materiaisVisiveis.size)
+                assertTrue(materiaisVisiveis.all { it.atendimentoId == atendimentoDestino })
+                assertTrue(materiaisVisiveis.any { it.id == "m-manual" })
+                assertTrue(materiaisVisiveis.any { it.id == "anexo:anx-1" })
+                assertTrue(materiaisVisiveis.any { it.origem.startsWith("https://exemplo.com/guia-pj") })
+                assertTrue(materiaisVisiveis.none { it.id == "m-outro" })
+                assertTrue(materiaisVisiveis.none { it.id == "m-temp" })
+
+                assertEquals(1, memoriasVisiveis.size)
+                assertEquals("mem-1", memoriasVisiveis.single().id)
+                assertEquals(atendimentoDestino, memoriasVisiveis.single().atendimentoId)
+                assertEquals(listOf("m-manual"), memoriasVisiveis.single().fontes)
+
+                val materiaisOutro = localDestino.conhecimento.materiais(sessaoOutroCliente)
+                val memoriasOutro = localDestino.conhecimento.memorias(sessaoOutroCliente)
+                assertEquals(listOf("m-outro"), materiaisOutro.map { it.id })
+                assertEquals(sessaoOutroCliente.atendimentoId, materiaisOutro.single().atendimentoId)
+                assertEquals(listOf("mem-outro"), memoriasOutro.map { it.id })
+                assertEquals(sessaoOutroCliente.atendimentoId, memoriasOutro.single().atendimentoId)
+
+                val consulta = localDestino.conhecimento.consultar(sessaoDestino, "capital de giro")
+                assertTrue(consulta.trechos.any { it.materialId == "m-manual" })
+                assertEquals(listOf("mem-1"), consulta.memoriasUsadas.map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun importaBackupV2LegadoSemMetadadosDeSessaoPreservandoChavesOriginais() {
+        val sessaoLegada = SessaoConhecimento("at-legado-1")
+        val sessaoExistente = SessaoConhecimento("at-existente")
+        var baseLegada = (
+            BaseConhecimento().cadastrar(
+                sessaoLegada,
+                MaterialNovo("Tabela antiga", "Taxas", "Manual", "Conteúdo legado"),
+                id = "m-legado"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLegada = (
+            baseLegada.cadastrar(
+                sessaoExistente,
+                MaterialNovo("Compartilhado", "Taxas", "Manual", "Versão do backup"),
+                id = "m-conflito"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLegada = (
+            baseLegada.memorizar(
+                sessaoLegada,
+                "Lembrar de mostrar taxa efetiva",
+                fontes = listOf("m-legado"),
+                id = "mem-legada"
+            ) as ResultadoMemoria.Gravada
+            ).base
+
+        // Sem atendimentoAtivo: produz pacote v2 legado sem o item atendimento-ativo.
+        val pacoteLegado = exportarPortavel(AcervoLocal(conhecimento = baseLegada))
+        assertFalse(pacoteLegado.texto.contains("atendimento-ativo"))
+
+        val sessaoDestino = SessaoConhecimento("at-destino-atual")
+        var baseLocal = (
+            BaseConhecimento().cadastrar(
+                sessaoDestino,
+                MaterialNovo("Local existente", "Geral", "Manual", "Mantido no aparelho"),
+                id = "m-local"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseLocal = (
+            baseLocal.cadastrar(
+                sessaoExistente,
+                MaterialNovo("Compartilhado", "Taxas", "Manual", "Versão local"),
+                id = "m-conflito"
+            ) as ResultadoCadastro.Aceito
+            ).base
+
+        val estadoInicial = AcervoLocal(
+            conhecimento = baseLocal,
+            atendimentoAtivo = sessaoDestino.atendimentoId
+        )
+        val previa = previaRestauracao(pacoteLegado.texto, estadoInicial)
+        assertEquals(2, previa.materiais)
+        assertEquals(1, previa.memorias)
+        assertEquals(1, previa.conflitosConhecimento)
+
+        val perfilMantem = Perfil(estadoInicial)
+        val resMantem = restaurarPortavel(previa, perfilMantem, confirmado = true, substituirConflitos = false) as ResultadoRestauracao.Restaurada
+        assertEquals(1, resMantem.materiais)
+        assertEquals(1, resMantem.memorias)
+        // Atendimento ativo local não recebe itens de atendimentos legados.
+        assertEquals(listOf("m-local"), perfilMantem.estado.conhecimento.materiais(sessaoDestino).map { it.id })
+        assertTrue(perfilMantem.estado.conhecimento.memorias(sessaoDestino).isEmpty())
+        // Atendimento legado novo é preservado na própria chave original.
+        val materiaisLegados = perfilMantem.estado.conhecimento.materiais(sessaoLegada)
+        assertEquals(listOf("m-legado"), materiaisLegados.map { it.id })
+        assertEquals(sessaoLegada.atendimentoId, materiaisLegados.single().atendimentoId)
+        val memoriasLegadas = perfilMantem.estado.conhecimento.memorias(sessaoLegada)
+        assertEquals(listOf("mem-legada"), memoriasLegadas.map { it.id })
+        assertEquals(sessaoLegada.atendimentoId, memoriasLegadas.single().atendimentoId)
+        // Atendimento já existente mantém sua chave e respeita a escolha de conflito.
+        val materialExistenteMantido = perfilMantem.estado.conhecimento.materiais(sessaoExistente).single { it.id == "m-conflito" }
+        assertEquals("Versão local", materialExistenteMantido.texto)
+        assertEquals(sessaoExistente.atendimentoId, materialExistenteMantido.atendimentoId)
+
+        val perfilTroca = Perfil(estadoInicial)
+        val resTroca = restaurarPortavel(previa, perfilTroca, confirmado = true, substituirConflitos = true) as ResultadoRestauracao.Restaurada
+        assertEquals(2, resTroca.materiais)
+        assertEquals(1, resTroca.memorias)
+        assertEquals(listOf("m-local"), perfilTroca.estado.conhecimento.materiais(sessaoDestino).map { it.id })
+        val materialAtualizado = perfilTroca.estado.conhecimento.materiais(sessaoExistente).single { it.id == "m-conflito" }
+        assertEquals("Versão do backup", materialAtualizado.texto)
+        assertEquals(sessaoExistente.atendimentoId, materialAtualizado.atendimentoId)
+    }
+
+    @Test fun reimportarMesmoBackupV2NaoDuplicaEConflitosBatemComPrevia() {
+        val sessaoOrigem = SessaoConhecimento("at-origem")
+        val sessaoHistorica = SessaoConhecimento("at-historico")
+        var baseOrigem = (
+            BaseConhecimento().cadastrar(
+                sessaoOrigem,
+                MaterialNovo("Guia atual", "PJ", "Manual", "Texto original"),
+                id = "m-atual"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseOrigem = (
+            baseOrigem.cadastrar(
+                sessaoHistorica,
+                MaterialNovo("Guia anterior", "PJ", "Manual", "Texto histórico"),
+                id = "m-hist"
+            ) as ResultadoCadastro.Aceito
+            ).base
+        baseOrigem = (
+            baseOrigem.memorizar(
+                sessaoOrigem,
+                "Usar resumo em tópicos",
+                fontes = listOf("m-atual"),
+                id = "mem-atual"
+            ) as ResultadoMemoria.Gravada
+            ).base
+
+        val acervoOrigem = AcervoLocal(
+            conhecimento = baseOrigem,
+            atendimentoAtivo = sessaoOrigem.atendimentoId
+        )
+        val pacote = exportarPortavel(acervoOrigem)
+
+        // 1) Reimportar no próprio aparelho de origem: zero duplicatas, zero conflitos, histórico preservado em sua chave.
+        val previaOrigem = previaRestauracao(pacote.texto, acervoOrigem)
+        assertEquals(0, previaOrigem.conflitosConhecimento)
+        val perfilOrigem = Perfil(acervoOrigem)
+        val resOrigem = restaurarPortavel(previaOrigem, perfilOrigem, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(0, resOrigem.materiais)
+        assertEquals(0, resOrigem.memorias)
+        assertEquals(baseOrigem, perfilOrigem.estado.conhecimento)
+
+        // 2) Restaurar em aparelho B e reimportar o mesmo pacote: só o atendimento ativo é remapeado,
+        // histórico permanece isolado na própria chave e reimportação não gera duplicatas nem conflitos.
+        val sessaoDestino = SessaoConhecimento("at-destino")
+        val perfilDestino = Perfil(AcervoLocal(atendimentoAtivo = sessaoDestino.atendimentoId))
+        val previa1 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(0, previa1.conflitosConhecimento)
+        val res1 = restaurarPortavel(previa1, perfilDestino, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(2, res1.materiais)
+        assertEquals(1, res1.memorias)
+        assertEquals(listOf("m-atual"), perfilDestino.estado.conhecimento.materiais(sessaoDestino).map { it.id })
+        assertEquals(listOf("mem-atual"), perfilDestino.estado.conhecimento.memorias(sessaoDestino).map { it.id })
+        assertEquals(listOf("m-hist"), perfilDestino.estado.conhecimento.materiais(sessaoHistorica).map { it.id })
+        assertEquals(sessaoHistorica.atendimentoId, perfilDestino.estado.conhecimento.materiais(sessaoHistorica).single().atendimentoId)
+
+        val previa2 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(0, previa2.conflitosConhecimento)
+        val res2 = restaurarPortavel(previa2, perfilDestino, confirmado = true) as ResultadoRestauracao.Restaurada
+        assertEquals(0, res2.materiais)
+        assertEquals(0, res2.memorias)
+        assertEquals(listOf("m-atual"), perfilDestino.estado.conhecimento.materiais(sessaoDestino).map { it.id })
+        assertEquals(listOf("mem-atual"), perfilDestino.estado.conhecimento.memorias(sessaoDestino).map { it.id })
+        assertEquals(listOf("m-hist"), perfilDestino.estado.conhecimento.materiais(sessaoHistorica).map { it.id })
+
+        // 3) Editar localmente no aparelho B e reimportar: prévia acusa 1 conflito.
+        val baseEditada = perfilDestino.estado.conhecimento.copy(
+            porAtendimento = perfilDestino.estado.conhecimento.porAtendimento.mapValues { (_, lista) ->
+                lista.map { if (it.id == "m-atual") it.copy(texto = "Texto alterado no B") else it }
+            }
+        )
+        perfilDestino.estado = perfilDestino.estado.copy(conhecimento = baseEditada)
+        val previa3 = previaRestauracao(pacote.texto, perfilDestino.estado)
+        assertEquals(1, previa3.conflitosConhecimento)
+        val res3 = restaurarPortavel(previa3, perfilDestino, confirmado = true, substituirConflitos = true) as ResultadoRestauracao.Restaurada
+        assertEquals(1, res3.materiais)
+        assertEquals("Texto original", perfilDestino.estado.conhecimento.materiais(sessaoDestino).single { it.id == "m-atual" }.texto)
+    }
+
+    @Test fun naoRemapeiaAtendimentoJaVinculadoOuPresenteNaBaseLocalNoMesmoAparelho() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            // 1) Backup feito com o atendimento X (cliente A) em edição.
+            val atendimentoX = repo.rascunhoAtual()
+            val sessaoX = SessaoConhecimento(atendimentoX)
+            var base = (
+                BaseConhecimento().cadastrar(
+                    sessaoX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            base = (
+                base.memorizar(
+                    sessaoX,
+                    "Cliente A prefere parcela fixa",
+                    fontes = listOf("m-cliente-a"),
+                    id = "mem-cliente-a"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            repo.gravar(
+                DadosAtendimento(
+                    atendimentoId = atendimentoX,
+                    base = base,
+                    anexos = emptyList(),
+                    linhas = emptyMap(),
+                    trechos = emptyMap(),
+                    incluidos = emptyList(),
+                    origemTemporaria = false
+                )
+            )
+
+            noFundo { b ->
+                val pacote = exportarPortavel(b.acervoLocal())
+
+                // 2) Ficha de A é gerada: vincula X ao grupo e abre rascunho Y (cliente B).
+                val vinculado = repo.vincularRascunhoAoGrupo("grupo-cliente-a")
+                assertEquals(atendimentoX, vinculado)
+                val atendimentoY = repo.rascunhoAtual()
+                assertNotEquals(atendimentoX, atendimentoY)
+                val sessaoY = SessaoConhecimento(atendimentoY)
+                val baseComB = (
+                    repo.carregar(atendimentoY).base.cadastrar(
+                        sessaoY,
+                        MaterialNovo("Proposta cliente B", "Produtos", "Manual", "Condições exclusivas do cliente B"),
+                        noIndiceGlobal = false,
+                        id = "m-cliente-b"
+                    ) as ResultadoCadastro.Aceito
+                    ).base
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = baseComB,
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = emptyList(),
+                        origemTemporaria = false
+                    )
+                )
+
+                // 3) Restaurar backup com Y ativo: Y não pode receber nada de X.
+                val previa = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertTrue(previa.podeRestaurar)
+                assertEquals(0, previa.conflitosConhecimento)
+                val res = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(0, res.materiais)
+                assertEquals(0, res.memorias)
+
+                val depois = b.acervoLocal()
+                assertEquals(listOf("m-cliente-b"), depois.conhecimento.materiais(sessaoY).map { it.id })
+                assertTrue(depois.conhecimento.memorias(sessaoY).isEmpty())
+                assertEquals(listOf("m-cliente-a"), depois.conhecimento.materiais(sessaoX).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), depois.conhecimento.memorias(sessaoX).map { it.id })
+
+                // 4) Mesmo que X não esteja mais na base local, estar em vinculos.json impede remapeamento para Y.
+                val baseSemX = depois.conhecimento.copy(
+                    porAtendimento = depois.conhecimento.porAtendimento - atendimentoX,
+                    memoriasPorAtendimento = depois.conhecimento.memoriasPorAtendimento - atendimentoX
+                )
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = baseSemX,
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = emptyList(),
+                        origemTemporaria = false
+                    )
+                )
+                val previaSemBaseX = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertEquals(0, previaSemBaseX.conflitosConhecimento)
+                val resSemBaseX = restaurarPortavel(previaSemBaseX, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, resSemBaseX.materiais)
+                assertEquals(1, resSemBaseX.memorias)
+
+                val final = b.acervoLocal()
+                assertEquals(listOf("m-cliente-b"), final.conhecimento.materiais(sessaoY).map { it.id })
+                assertTrue(final.conhecimento.memorias(sessaoY).isEmpty())
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoX).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), final.conhecimento.memorias(sessaoX).map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun naoMisturaClientesAoReimportarEmOutroAparelhoDepoisQueAtendimentoRemapeadoVirouFicha() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            // 1) Backup exportado no aparelho de origem com atendimento X (cliente A) ativo.
+            val sessaoOrigemX = SessaoConhecimento("at-aparelho-a")
+            var baseOrigem = (
+                BaseConhecimento().cadastrar(
+                    sessaoOrigemX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOrigemX,
+                    "Cliente A prefere parcela fixa",
+                    fontes = listOf("m-cliente-a"),
+                    id = "mem-cliente-a"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            val pacote = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigemX.atendimentoId
+                )
+            )
+
+            noFundo { b ->
+                // 2) Primeira restauração no aparelho B (instalação limpa): X é remapeado para Y1.
+                val previa1 = previaRestauracao(pacote.texto, b.acervoLocal())
+                val res1 = restaurarPortavel(previa1, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, res1.materiais)
+                assertEquals(1, res1.memorias)
+                val atendimentoY1 = requireNotNull(b.acervoLocal().atendimentoAtivo)
+                assertNotEquals(sessaoOrigemX.atendimentoId, atendimentoY1)
+                val sessaoY1 = SessaoConhecimento(atendimentoY1)
+                assertEquals(listOf("m-cliente-a"), b.acervoLocal().conhecimento.materiais(sessaoY1).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), b.acervoLocal().conhecimento.memorias(sessaoY1).map { it.id })
+
+                // 3) No aparelho B, Y1 vira ficha e abre o rascunho Y2 (cliente B).
+                assertEquals(atendimentoY1, repo.vincularRascunhoAoGrupo("grupo-cliente-a"))
+                val atendimentoY2 = repo.rascunhoAtual()
+                assertNotEquals(atendimentoY1, atendimentoY2)
+                val sessaoY2 = SessaoConhecimento(atendimentoY2)
+                var baseComB = (
+                    repo.carregar(atendimentoY2).base.cadastrar(
+                        sessaoY2,
+                        MaterialNovo("Proposta cliente B", "Produtos", "Manual", "Condições exclusivas do cliente B"),
+                        noIndiceGlobal = false,
+                        id = "m-cliente-b"
+                    ) as ResultadoCadastro.Aceito
+                    ).base
+                baseComB = (
+                    baseComB.memorizar(
+                        sessaoY2,
+                        "Cliente B prefere prazo curto",
+                        fontes = listOf("m-cliente-b"),
+                        id = "mem-cliente-b"
+                    ) as ResultadoMemoria.Gravada
+                    ).base
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY2,
+                        base = baseComB,
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = emptyList(),
+                        origemTemporaria = false
+                    )
+                )
+
+                // 4) Reimportar o mesmo backup com Y2 ativo: Y2 não recebe nada de X e não cria duplicata.
+                val previa2 = previaRestauracao(pacote.texto, b.acervoLocal())
+                assertEquals(0, previa2.conflitosConhecimento)
+                val res2 = restaurarPortavel(previa2, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(0, res2.materiais)
+                assertEquals(0, res2.memorias)
+
+                val final = b.acervoLocal()
+                assertEquals(listOf("m-cliente-b"), final.conhecimento.materiais(sessaoY2).map { it.id })
+                assertEquals(listOf("mem-cliente-b"), final.conhecimento.memorias(sessaoY2).map { it.id })
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoY1).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), final.conhecimento.memorias(sessaoY1).map { it.id })
+                assertFalse(sessaoOrigemX.atendimentoId in final.conhecimento.porAtendimento)
+                assertFalse(sessaoOrigemX.atendimentoId in final.conhecimento.memoriasPorAtendimento)
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun naoRemapeiaParaAtendimentoAtivoQuandoDestinoJaTemConteudoDeOutroCliente() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            // Backup de outro aparelho com atendimento X (cliente A) ativo.
+            val sessaoOrigemX = SessaoConhecimento("at-cliente-a-origem")
+            var baseOrigem = (
+                BaseConhecimento().cadastrar(
+                    sessaoOrigemX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            baseOrigem = (
+                baseOrigem.memorizar(
+                    sessaoOrigemX,
+                    "Cliente A prefere parcela fixa",
+                    fontes = listOf("m-cliente-a"),
+                    id = "mem-cliente-a"
+                ) as ResultadoMemoria.Gravada
+                ).base
+            val pacoteA = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigemX.atendimentoId
+                )
+            )
+
+            noFundo { b ->
+                // Aparelho novo sem X, mas com Y já em uso para o cliente B (material e memória).
+                val atendimentoY = repo.rascunhoAtual()
+                assertNotEquals(sessaoOrigemX.atendimentoId, atendimentoY)
+                val sessaoY = SessaoConhecimento(atendimentoY)
+                var baseLocalB = (
+                    BaseConhecimento().cadastrar(
+                        sessaoY,
+                        MaterialNovo("Proposta cliente B", "Produtos", "Manual", "Condições exclusivas do cliente B"),
+                        noIndiceGlobal = false,
+                        id = "m-cliente-b"
+                    ) as ResultadoCadastro.Aceito
+                    ).base
+                baseLocalB = (
+                    baseLocalB.memorizar(
+                        sessaoY,
+                        "Cliente B prefere prazo curto",
+                        fontes = listOf("m-cliente-b"),
+                        id = "mem-cliente-b"
+                    ) as ResultadoMemoria.Gravada
+                    ).base
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = baseLocalB,
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = emptyList(),
+                        origemTemporaria = false
+                    )
+                )
+
+                val previa = previaRestauracao(pacoteA.texto, b.acervoLocal(incluirLixeira = true))
+                assertEquals(0, previa.conflitosConhecimento)
+                val res = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, res.materiais)
+                assertEquals(1, res.memorias)
+
+                val final = b.acervoLocal()
+                assertEquals(listOf("m-cliente-b"), final.conhecimento.materiais(sessaoY).map { it.id })
+                assertEquals(listOf("mem-cliente-b"), final.conhecimento.memorias(sessaoY).map { it.id })
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoOrigemX).map { it.id })
+                assertEquals(listOf("mem-cliente-a"), final.conhecimento.memorias(sessaoOrigemX).map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
+    @Test fun naoRemapeiaParaAtendimentoAtivoQuandoDestinoJaTemTrechosLocais() {
+        val app = RuntimeEnvironment.getApplication()
+        val pastaMateriais = File(app.filesDir, "materiais")
+        try {
+            pastaMateriais.deleteRecursively()
+            val repo = repositorioDeMateriais(app)
+
+            val sessaoOrigemX = SessaoConhecimento("at-cliente-a-trecho")
+            val baseOrigem = (
+                BaseConhecimento().cadastrar(
+                    sessaoOrigemX,
+                    MaterialNovo("Proposta cliente A", "Produtos", "Manual", "Condições exclusivas do cliente A"),
+                    noIndiceGlobal = false,
+                    id = "m-cliente-a"
+                ) as ResultadoCadastro.Aceito
+                ).base
+            val pacoteA = exportarPortavel(
+                AcervoLocal(
+                    conhecimento = baseOrigem,
+                    atendimentoAtivo = sessaoOrigemX.atendimentoId
+                )
+            )
+
+            noFundo { b ->
+                // Y sem materiais nem memórias na base, mas já com trecho incluído para o cliente B.
+                val atendimentoY = repo.rascunhoAtual()
+                val sessaoY = SessaoConhecimento(atendimentoY)
+                repo.gravar(
+                    DadosAtendimento(
+                        atendimentoId = atendimentoY,
+                        base = BaseConhecimento(),
+                        anexos = emptyList(),
+                        linhas = emptyMap(),
+                        trechos = emptyMap(),
+                        incluidos = listOf(TrechoIncluido("tr-b-1", "Anexo B", "Cláusula exclusiva do cliente B")),
+                        origemTemporaria = false
+                    )
+                )
+
+                val previa = previaRestauracao(pacoteA.texto, b.acervoLocal(incluirLixeira = true))
+                assertEquals(0, previa.conflitosConhecimento)
+                val res = restaurarPortavel(previa, b.destinoDeRestauracao(), confirmado = true) as ResultadoRestauracao.Restaurada
+                assertEquals(1, res.materiais)
+
+                val final = b.acervoLocal()
+                assertTrue(final.conhecimento.materiais(sessaoY).isEmpty())
+                assertEquals(listOf("m-cliente-a"), final.conhecimento.materiais(sessaoOrigemX).map { it.id })
+            }
+        } finally {
+            pastaMateriais.deleteRecursively()
+        }
+    }
+
     @Test fun restauracaoDeBackupDetectaConflitoComFichaNaLixeiraSemSobrescreverSilenciosamente() {
         val app = RuntimeEnvironment.getApplication()
         val arquivoBackup = File(app.cacheDir, "backup-conflito-lixeira.json")
