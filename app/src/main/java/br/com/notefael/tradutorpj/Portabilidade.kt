@@ -139,7 +139,15 @@ data class PacotePortavel(
     val memorias: Int = 0,
     val regras: Int = 0,
     val meuJeito: Boolean = false
-)
+) {
+    /** Bytes UTF-8 já codificados em [exportarPortavel]; nulo quando instanciado fora da exportação. */
+    @Transient
+    internal var bytesUtf8Preparados: ByteArray? = null
+
+    /** Verdadeiro somente quando recém-montado por [exportarPortavel]. */
+    @Transient
+    internal var recemPreparado: Boolean = false
+}
 
 internal fun contarMateriaisExportaveis(base: BaseConhecimento): Int = base.global.count { !it.temporario } + base.porAtendimento.values.sumOf { lista -> lista.count { !it.temporario } }
 
@@ -169,10 +177,8 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
     require(!local.meuJeitoIlegivel) { AVISO_MEU_JEITO_ILEGIVEL }
 
     val permitidas = local.fichas.filter { it.grupo !in gruposTemporarios }
-    // A própria leitura de importação decide: o que seria recusado lá não sai daqui.
-    val validas = permitidas.filter { f ->
-        runCatching { analisarAcervo(acervoCompletoParaJson(listOf(f)), emptyList()).rejeitados.isEmpty() }.getOrDefault(false)
-    }
+    // A própria regra de importação decide: o que seria recusado lá não sai daqui.
+    val validas = permitidas.filter(::fichaValidaParaImportacao)
     val aprovadas = validas.filter { it.aprovada }
     val rascunhos = validas.filter { !it.aprovada }
     val totalMateriais = contarMateriaisExportaveis(local.conhecimento)
@@ -198,11 +204,8 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
     )
     val favoritos = local.favoritos intersect grupos
 
-    fun serializarFichas(lista: List<Ficha>, tipo: String): List<JSONObject> {
-        if (lista.isEmpty()) return emptyList()
-        val linhas = JSONObject(acervoCompletoParaJson(lista)).getJSONArray("itens")
-        return (0 until linhas.length()).map { linhas.getJSONObject(it) }
-            .map { itemDoPacote(tipo, it.getString("id"), it.toString()) }
+    fun serializarFichas(lista: List<Ficha>, tipo: String): List<JSONObject> = lista.map { f ->
+        itemDoPacote(tipo, f.id, fichaParaJson(f).toString())
     }
 
     val itens = serializarFichas(aprovadas, TIPO_FICHA) +
@@ -218,7 +221,8 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         .put("sha256", resumoDoConjunto(ESQUEMA_PORTAVEL, itens))
         .put("inventario", JSONArray().apply { itens.forEach { put(it) } })
         .toString()
-    require(texto.toByteArray(Charsets.UTF_8).size <= LIMITE_PACOTE_BYTES) { "Acervo grande demais para um pacote" }
+    val bytes = texto.toByteArray(Charsets.UTF_8)
+    require(bytes.size <= LIMITE_PACOTE_BYTES) { "Acervo grande demais para um pacote" }
     return PacotePortavel(
         texto = texto,
         fichas = aprovadas.size,
@@ -230,7 +234,10 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
         memorias = totalMemorias,
         regras = totalRegras,
         meuJeito = temMeuJeito
-    )
+    ).apply {
+        bytesUtf8Preparados = bytes
+        recemPreparado = true
+    }
 }
 
 // ---- M54.3 · Prévia e restauração ----
