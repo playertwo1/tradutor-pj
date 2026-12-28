@@ -479,8 +479,14 @@ class ConhecimentoTelaTest {
             }
             tela.waitForIdle()
             tocar("Materiais opcionais")
+            tela.waitUntil(5_000L) {
+                tela.onAllNodes(hasText("Base") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+            }
             tocar("Base")
-            tela.waitForIdle()
+            tela.waitUntil(5_000L) {
+                tela.onAllNodesWithText("Nenhum material cadastrado.").fetchSemanticsNodes().isNotEmpty() &&
+                    tela.onAllNodesWithText("Nenhuma memória guardada.").fetchSemanticsNodes().isNotEmpty()
+            }
             tela.onNodeWithText("Nenhum material cadastrado.").performScrollTo().assertIsDisplayed()
             tela.onNodeWithText("Nenhuma memória guardada.").performScrollTo().assertIsDisplayed()
 

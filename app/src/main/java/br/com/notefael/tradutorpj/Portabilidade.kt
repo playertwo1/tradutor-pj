@@ -400,12 +400,7 @@ private fun mesclarConhecimento(
 ): MesclaConhecimento {
     val destinoAtivo = atendimentoDestino?.takeIf { it.isNotBlank() }
     val origemAtiva = atendimentoOrigem?.takeIf { it.isNotBlank() }
-    val chavesLocais = local.porAtendimento.keys + local.memoriasPorAtendimento.keys
-    fun chaveDestino(atendimento: String): String {
-        if (destinoAtivo == null) return atendimento
-        val remapeia = atendimento == origemAtiva || origemAtiva == null || atendimento !in chavesLocais
-        return if (remapeia) destinoAtivo else atendimento
-    }
+    fun chaveDestino(atendimento: String): String = if (destinoAtivo != null && origemAtiva != null && atendimento == origemAtiva) destinoAtivo else atendimento
 
     val (global, matGlobal, confMatGlobal) = mesclarListaMateriais(local.global, importada.global, substituirConflitos)
     var totalMat = matGlobal
