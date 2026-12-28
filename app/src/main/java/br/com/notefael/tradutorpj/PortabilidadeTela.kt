@@ -1,6 +1,7 @@
 package br.com.notefael.tradutorpj
 
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +105,47 @@ class ControlePortabilidade(
             true
         } finally {
             guarda.liberar()
+        }
+    }
+}
+
+/** Retém a prévia da importação e a escolha de substituição de conflitos durante rotações da Activity. */
+internal class PortabilidadeViewModel : ViewModel() {
+    var previaPortavel by mutableStateOf<PreviaRestauracao?>(null)
+        private set
+    var substituirConflitos by mutableStateOf(false)
+        private set
+
+    fun definirPrevia(previa: PreviaRestauracao?) {
+        previaPortavel = previa
+        substituirConflitos = false
+    }
+
+    fun definirSubstituirConflitos(substituir: Boolean) {
+        if (previaPortavel == null) return
+        substituirConflitos = substituir
+    }
+
+    fun limparPrevia() {
+        previaPortavel = null
+        substituirConflitos = false
+    }
+}
+
+private tailrec fun Context.portabilidadeViewModelStoreOwner(): ViewModelStoreOwner? = when (this) {
+    is ViewModelStoreOwner -> this
+    is ContextWrapper -> baseContext.portabilidadeViewModelStoreOwner()
+    else -> null
+}
+
+@Composable
+internal fun obterPortabilidadeViewModel(): PortabilidadeViewModel {
+    val owner = LocalContext.current.portabilidadeViewModelStoreOwner()
+    return remember(owner) {
+        if (owner != null) {
+            ViewModelProvider(owner)[PortabilidadeViewModel::class.java]
+        } else {
+            PortabilidadeViewModel()
         }
     }
 }
@@ -296,25 +342,27 @@ fun PortabilidadeTela(
     onCancelar: () -> Unit,
     medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp,
     lerEscopo: (Context, Biblioteca) -> ResumoEscopoBackup = ::resumoEscopoDoApp,
-    corRascunho: Color = corDeRascunho(false)
+    corRascunho: Color = corDeRascunho(false),
+    revisaoEscopo: Any? = Unit,
+    substituirConflitos: Boolean? = null,
+    onSubstituirConflitosChange: ((Boolean) -> Unit)? = null
 ) {
     var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
     var escopo by remember { mutableStateOf(ResumoEscopoBackup()) }
     var medicaoFalhou by remember { mutableStateOf(false) }
     var tentativaMedicao by remember { mutableStateOf(0) }
-    // Mede e atualiza as contagens do backup depois de cada exportação, importação ou nova tentativa manual.
-    LaunchedEffect(mensagem, tentativaMedicao) {
+    // Mede e atualiza as contagens do backup depois de exportação, importação, edições nos Ajustes ou nova tentativa manual.
+    LaunchedEffect(mensagem, tentativaMedicao, revisaoEscopo) {
         medicaoFalhou = false
-        val lidoEscopo = withContext(Dispatchers.IO) { runCatching { lerEscopo(contexto, bib) }.getOrNull() }
+        val lidoEscopo = Biblioteca.emOrdem { runCatching { lerEscopo(contexto, bib) }.getOrNull() }
         if (lidoEscopo != null) escopo = lidoEscopo
         val r = withContext(Dispatchers.IO) { runCatching { medirEspaco(contexto, bib) } }
         medicao = r.getOrNull()
         medicaoFalhou = r.isFailure
     }
-    var substituir by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(previa == null) {
-        if (previa == null) substituir = false
-    }
+    var substituirLocal by rememberSaveable { mutableStateOf(false) }
+    val substituir = substituirConflitos ?: substituirLocal
+    val aoMudarSubstituir: (Boolean) -> Unit = onSubstituirConflitosChange ?: { substituirLocal = it }
     val controlesHabilitados = !fase.ocupada
     val divisorCor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
 
@@ -388,32 +436,51 @@ fun PortabilidadeTela(
 
         if (previa != null) {
             val resumo = resumoDaPrevia(previa)
-            TituloSecao(resumo.titulo)
-            resumo.linhas.forEach { Text(it) }
-            if (resumo.podeConfirmar && resumo.conflitos > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = substituir,
-                            enabled = controlesHabilitados,
-                            role = Role.Checkbox,
-                            onValueChange = { substituir = it }
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Checkbox(
-                        checked = substituir,
-                        onCheckedChange = null,
-                        enabled = controlesHabilitados
-                    )
-                    Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TituloSecao(resumo.titulo)
+                    resumo.linhas.forEach { Text(it) }
+                    if (resumo.podeConfirmar && resumo.conflitos > 0) {
+                        HorizontalDivider(color = divisorCor)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .toggleable(
+                                    value = substituir,
+                                    enabled = controlesHabilitados,
+                                    role = Role.Checkbox,
+                                    onValueChange = aoMudarSubstituir
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = substituir,
+                                onCheckedChange = null,
+                                enabled = controlesHabilitados
+                            )
+                            Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
+                        }
+                    }
+                    if (resumo.podeConfirmar) {
+                        Botao("Confirmar importação", enabled = controlesHabilitados) {
+                            val escolha = substituir
+                            if (substituirConflitos == null) substituirLocal = false
+                            onConfirmar(escolha)
+                        }
+                    }
+                    BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) {
+                        if (substituirConflitos == null) substituirLocal = false
+                        onCancelar()
+                    }
                 }
             }
-            if (resumo.podeConfirmar) Botao("Confirmar importação", enabled = controlesHabilitados) { onConfirmar(substituir) }
-            BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) { onCancelar() }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)

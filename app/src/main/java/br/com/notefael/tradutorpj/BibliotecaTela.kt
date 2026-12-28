@@ -51,6 +51,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -129,6 +131,25 @@ data class FiltrosBiblioteca(
     }
 }
 
+internal val filtrosBibliotecaSaver: Saver<FiltrosBiblioteca, Any> = listSaver(
+    save = {
+        listOf(
+            it.produto,
+            it.desdeTexto,
+            it.somenteFavoritos,
+            it.colecaoId
+        )
+    },
+    restore = { salvo ->
+        FiltrosBiblioteca(
+            produto = salvo.getOrNull(0) as? String,
+            desdeTexto = (salvo.getOrNull(1) as? String).orEmpty(),
+            somenteFavoritos = (salvo.getOrNull(2) as? Boolean) ?: false,
+            colecaoId = salvo.getOrNull(3) as? String
+        )
+    }
+)
+
 /** Converte epoch millis UTC do DatePicker do Material 3 para dd/MM/uuuu compatível com [millisDoDia]. */
 fun formatarDataFiltroUtc(utcMillis: Long): String = Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().format(FORMATO_DATA_FILTRO)
 
@@ -164,6 +185,26 @@ private val IconeBusca: ImageVector by lazy {
             reflectiveCurveTo(7.01f, 5f, 9.5f, 5f)
             reflectiveCurveTo(14f, 7.01f, 14f, 9.5f)
             reflectiveCurveTo(11.99f, 14f, 9.5f, 14f)
+            close()
+        }
+    }.build()
+}
+
+private val IconeLimpar: ImageVector by lazy {
+    ImageVector.Builder("Close", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(19f, 6.41f)
+            lineTo(17.59f, 5f)
+            lineTo(12f, 10.59f)
+            lineTo(6.41f, 5f)
+            lineTo(5f, 6.41f)
+            lineTo(10.59f, 12f)
+            lineTo(5f, 17.59f)
+            lineTo(6.41f, 19f)
+            lineTo(12f, 13.41f)
+            lineTo(17.59f, 19f)
+            lineTo(19f, 17.59f)
+            lineTo(13.41f, 12f)
             close()
         }
     }.build()
@@ -386,30 +427,50 @@ fun BibliotecaConteudo(
                 )
             },
             trailingIcon = {
-                IconButton(onClick = aoAbrirFiltros) {
-                    if (ativos > 0) {
-                        BadgedBox(
-                            badge = {
-                                Badge(
-                                    containerColor = cores.primary,
-                                    contentColor = cores.onPrimary
-                                ) {
-                                    Text(ativos.toString())
-                                }
-                            }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (busca.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                sugestoesDispensadasPara = ""
+                                aoMudarBusca("")
+                            },
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
+                                imageVector = IconeLimpar,
+                                contentDescription = "Limpar busca",
+                                tint = cores.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = aoAbrirFiltros,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        if (ativos > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = cores.primary,
+                                        contentColor = cores.onPrimary
+                                    ) {
+                                        Text(ativos.toString())
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = IconeFiltros,
+                                    contentDescription = "Abrir filtros ($ativos ativos)",
+                                    tint = cores.primary
+                                )
+                            }
+                        } else {
+                            Icon(
                                 imageVector = IconeFiltros,
-                                contentDescription = "Abrir filtros ($ativos ativos)",
+                                contentDescription = "Abrir filtros",
                                 tint = cores.primary
                             )
                         }
-                    } else {
-                        Icon(
-                            imageVector = IconeFiltros,
-                            contentDescription = "Abrir filtros",
-                            tint = cores.primary
-                        )
                     }
                 }
             },
@@ -494,9 +555,14 @@ fun BibliotecaConteudo(
                             "Sua biblioteca está vazia. Peça seu primeiro explicador por voz ou texto."
                         }
                     ativos > 0 -> "Nenhum explicador encontrado com esses filtros."
+                    busca.isNotBlank() -> "Nenhum explicador encontrado para essa busca."
                     abaAtual == AbaBiblioteca.APROVADOS && lista.none { it.aprovada } ->
                         "Nenhum aprovado ainda. Rascunhos ficam na aba Rascunhos ou no Início."
-                    else -> "Nenhum explicador encontrado para essa busca."
+                    abaAtual == AbaBiblioteca.APROVADOS ->
+                        "Nenhum aprovado atualizado no momento. Explicadores com fontes antigas ficam na aba Rever."
+                    abaAtual == AbaBiblioteca.RASCUNHOS ->
+                        "Nenhum rascunho no momento."
+                    else -> "Nenhum explicador para rever no momento."
                 },
                 color = cores.onSurfaceVariant
             )
@@ -705,8 +771,10 @@ fun FolhaFiltrosBiblioteca(
     colecoesIlegiveis: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var rascunho by remember(filtrosAtuais) { mutableStateOf(filtrosAtuais) }
-    var abrirCalendario by remember { mutableStateOf(false) }
+    var rascunho by rememberSaveable(filtrosAtuais, stateSaver = filtrosBibliotecaSaver) {
+        mutableStateOf(filtrosAtuais)
+    }
+    var abrirCalendario by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = aoFechar,
@@ -724,6 +792,7 @@ fun FolhaFiltrosBiblioteca(
             ) {
                 Text(
                     "Filtrar biblioteca",
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -878,13 +947,17 @@ fun FolhaFiltrosBiblioteca(
                             rascunho = rascunho.copy(desdeTexto = formatarDataFiltroUtc(millis))
                         }
                         abrirCalendario = false
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("Confirmar")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { abrirCalendario = false }) {
+                TextButton(
+                    onClick = { abrirCalendario = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Cancelar")
                 }
             }
@@ -948,6 +1021,22 @@ fun ColecoesConteudo(
                 contentDescription = null,
                 tint = cores.onSurfaceVariant
             )
+        },
+        trailingIcon = if (buscaLocal.isNotBlank()) {
+            {
+                IconButton(
+                    onClick = { buscaLocal = "" },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = IconeLimpar,
+                        contentDescription = "Limpar busca",
+                        tint = cores.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            null
         },
         colors = TextFieldDefaults.colors(
             focusedContainerColor = cores.secondaryContainer,
@@ -1209,7 +1298,11 @@ fun ColecoesConteudo(
             }
             if (itensFavoritos.isEmpty()) {
                 Text(
-                    "Nenhum explicador favoritado.",
+                    if (buscaLocal.isNotBlank()) {
+                        "Nenhum explicador encontrado para essa busca."
+                    } else {
+                        "Nenhum explicador favoritado."
+                    },
                     color = cores.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
@@ -1269,7 +1362,11 @@ fun ColecoesConteudo(
             }
             if (recentesLista.isEmpty()) {
                 Text(
-                    "Nenhum explicador recente.",
+                    if (buscaLocal.isNotBlank()) {
+                        "Nenhum explicador encontrado para essa busca."
+                    } else {
+                        "Nenhum explicador recente."
+                    },
                     color = cores.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
@@ -1346,6 +1443,7 @@ fun ColecoesConteudo(
             confirmButton = {
                 TextButton(
                     enabled = erroCriar == null,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         if (erroCriar == null) {
                             aoCriarColecao(textoNovaColecao)
@@ -1359,6 +1457,7 @@ fun ColecoesConteudo(
             },
             dismissButton = {
                 TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         textoNovaColecao = ""
                         aoFecharDialogoCriar()
@@ -1393,6 +1492,7 @@ fun ColecoesConteudo(
             confirmButton = {
                 TextButton(
                     enabled = erroRenomear == null,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         if (erroRenomear == null) {
                             aoRenomearColecao(alvo.id, textoNovoNome)
@@ -1404,7 +1504,10 @@ fun ColecoesConteudo(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renomearAlvoId = null }) {
+                TextButton(
+                    onClick = { renomearAlvoId = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
                     Text("Cancelar")
                 }
             }

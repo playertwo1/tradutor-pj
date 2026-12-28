@@ -678,4 +678,36 @@ class PortabilidadeTelaTest {
         assertNull(previa)
         assertEquals("Importação cancelada. Nada foi alterado.", mensagem)
     }
+
+    @Test fun portabilidadeViewModelRetemPreviaESubstituicaoELimpaAoTrocarOuCancelar() {
+        val vm = PortabilidadeViewModel()
+        assertNull(vm.previaPortavel)
+        assertFalse(vm.substituirConflitos)
+
+        // Sem prévia ativa, marcar substituição não tem efeito.
+        vm.definirSubstituirConflitos(true)
+        assertFalse(vm.substituirConflitos)
+
+        val previa1 = previaRestauracao(pacote().texto, listOf(ficha("b", "gb", d = dados("Texto local"))))
+        val previa2 = previaRestauracao(pacote().texto, emptyList())
+
+        vm.definirPrevia(previa1)
+        assertEquals(previa1, vm.previaPortavel)
+        assertFalse(vm.substituirConflitos)
+
+        vm.definirSubstituirConflitos(true)
+        assertTrue(vm.substituirConflitos)
+
+        // Carregar uma nova prévia reinicia a escolha de substituição.
+        vm.definirPrevia(previa2)
+        assertEquals(previa2, vm.previaPortavel)
+        assertFalse(vm.substituirConflitos)
+
+        // Cancelar ou encerrar restauração limpa prévia e substituição.
+        vm.definirSubstituirConflitos(true)
+        assertTrue(vm.substituirConflitos)
+        vm.limparPrevia()
+        assertNull(vm.previaPortavel)
+        assertFalse(vm.substituirConflitos)
+    }
 }
