@@ -15,6 +15,7 @@ import org.json.JSONObject
  */
 
 const val CHAVE_COLECOES = "colecoes"
+const val CHAVE_ORDENACAO_BIBLIOTECA = "ordenacao_biblioteca"
 
 /** shortcut: 30 dias sem série SGS, mesma janela de fonte do reuso; trocar se a decisão de produto fixar outro prazo. */
 private const val DIAS_IDADE_FONTE = 30L
@@ -35,6 +36,34 @@ enum class AcaoContinuidade(val rotulo: String, val destino: String) {
     ATUALIZAR("Atualizar", "Revisar")
 }
 
+enum class CriterioOrdenacao(val rotulo: String, val crescentePadrao: Boolean) {
+    DATA("Data", false),
+    CLIENTE("Cliente", true),
+    PRODUTO("Produto", true),
+    FAVORITOS("Favoritos", false)
+}
+
+data class OrdenacaoBiblioteca(
+    val criterio: CriterioOrdenacao = CriterioOrdenacao.DATA,
+    val crescente: Boolean = criterio.crescentePadrao
+)
+
+fun gravarOrdenacao(ordenacao: OrdenacaoBiblioteca): String = "${ordenacao.criterio.name}:${if (ordenacao.crescente) "ASC" else "DESC"}"
+
+/** Lê a ordenação persistida; valores ausentes, corrompidos ou desconhecidos caem em Data decrescente. */
+fun lerOrdenacao(valor: String?): OrdenacaoBiblioteca {
+    if (valor.isNullOrBlank()) return OrdenacaoBiblioteca()
+    val partes = valor.trim().uppercase().split(":")
+    if (partes.size != 2) return OrdenacaoBiblioteca()
+    val criterio = CriterioOrdenacao.entries.find { it.name == partes[0] } ?: return OrdenacaoBiblioteca()
+    val crescente = when (partes[1]) {
+        "ASC" -> true
+        "DESC" -> false
+        else -> return OrdenacaoBiblioteca()
+    }
+    return OrdenacaoBiblioteca(criterio, crescente)
+}
+
 data class FiltroColecao(
     val texto: String = "",
     val produto: String? = null,
@@ -42,7 +71,8 @@ data class FiltroColecao(
     val ate: Long? = null,
     val situacao: SituacaoRevisao? = null,
     val colecaoId: String? = null,
-    val somenteFavoritos: Boolean = false
+    val somenteFavoritos: Boolean = false,
+    val ordenacao: OrdenacaoBiblioteca = OrdenacaoBiblioteca()
 )
 
 data class ItemBiblioteca(
@@ -298,7 +328,7 @@ fun filtrarBiblioteca(
     val busca = buscarAcervo(fichas, FiltroAcervo(filtro.texto, filtro.produto, estadoBusca)) { true }
     val itens = (busca as? ResultadoBusca.Itens)?.itens ?: return emptyList()
     val gruposColecao = filtro.colecaoId?.let { id -> estado.colecoes.find { it.id == id }?.grupos ?: emptySet() }
-    return itens.mapNotNull { item ->
+    val filtrados = itens.mapNotNull { item ->
         val f = item.atual
         if (gruposColecao != null && f.grupo !in gruposColecao) return@mapNotNull null
         if (filtro.somenteFavoritos && f.grupo !in favoritos) return@mapNotNull null
@@ -314,6 +344,34 @@ fun filtrarBiblioteca(
             acaoDe(situacao)
         )
     }
+    return ordenarBiblioteca(filtrados, filtro.ordenacao)
+}
+
+private fun ordenarBiblioteca(itens: List<ItemBiblioteca>, ordenacao: OrdenacaoBiblioteca): List<ItemBiblioteca> {
+    if (itens.size <= 1) return itens
+    val comparador: Comparator<ItemBiblioteca> = when (ordenacao.criterio) {
+        CriterioOrdenacao.DATA -> if (ordenacao.crescente) {
+            compareBy { it.ficha.data }
+        } else {
+            compareByDescending { it.ficha.data }
+        }
+        CriterioOrdenacao.CLIENTE -> if (ordenacao.crescente) {
+            compareBy<ItemBiblioteca> { semAcento(it.ficha.cliente) }.thenByDescending { it.ficha.data }
+        } else {
+            compareByDescending<ItemBiblioteca> { semAcento(it.ficha.cliente) }.thenByDescending { it.ficha.data }
+        }
+        CriterioOrdenacao.PRODUTO -> if (ordenacao.crescente) {
+            compareBy<ItemBiblioteca> { semAcento(it.ficha.produto) }.thenByDescending { it.ficha.data }
+        } else {
+            compareByDescending<ItemBiblioteca> { semAcento(it.ficha.produto) }.thenByDescending { it.ficha.data }
+        }
+        CriterioOrdenacao.FAVORITOS -> if (ordenacao.crescente) {
+            compareBy<ItemBiblioteca> { it.favorito }.thenByDescending { it.ficha.data }
+        } else {
+            compareByDescending<ItemBiblioteca> { it.favorito }.thenByDescending { it.ficha.data }
+        }
+    }
+    return itens.sortedWith(comparador)
 }
 
 fun recentes(

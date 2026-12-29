@@ -1162,46 +1162,60 @@ class PortabilidadeTest {
             noFundo { b ->
                 val fIgual = ficha("f-lixo-igual", "g-lixo-igual", d = dados("Original igual"))
                 val fMod = ficha("f-lixo-mod", "g-lixo-mod", d = dados("Original no backup"))
+                val fAtiva = ficha("f-ativa", "g-ativa", d = dados("Ativa no backup"))
                 b.salvar(fIgual)
                 b.salvar(fMod)
+                b.salvar(fAtiva)
 
                 val exp = exportarBibliotecaPara(app, b, Uri.fromFile(arquivoBackup), gruposTemporarios = emptySet())
                 assertTrue(exp is ResultadoExportacao.Exportada)
 
-                // Altera fMod localmente e move ambas para a lixeira.
+                // Altera fAtiva e fMod localmente; move fIgual e fMod para a lixeira mantendo fAtiva ativa.
+                val fAtivaLocal = fAtiva.copy(dados = dados("Editada na biblioteca ativa"))
                 val fModLocal = fMod.copy(dados = dados("Editada antes da lixeira"))
+                b.salvar(fAtivaLocal)
                 b.salvar(fModLocal)
                 val tLixo = 1_800_000_000_000L
                 assertTrue(b.excluirComConfirmacao("g-lixo-igual", true, agora = tLixo))
                 assertTrue(b.excluirComConfirmacao("g-lixo-mod", true, agora = tLixo))
-                assertTrue(b.dao.todas().isEmpty())
+                assertEquals(listOf("f-ativa"), b.dao.todas().map { it.id })
                 assertEquals(2, b.dao.lixeira().size)
 
-                // A prévia enxerga a lixeira e sinaliza conflito para ambos os ids.
+                // A prévia enxerga e particiona conflitos ativos e na lixeira.
                 val previa = lerPreviaDoArquivo(app, b, Uri.fromFile(arquivoBackup))
                 assertTrue(previa.podeRestaurar)
                 assertTrue(previa.acervo.novos.isEmpty())
                 assertEquals(0, previa.acervo.duplicadas)
-                assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), previa.acervo.conflitos.map { it.local.id }.toSet())
-                assertEquals(2, previa.totalConflitos)
+                assertEquals(setOf("f-ativa"), previa.acervo.conflitosAtivos.map { it.local.id }.toSet())
+                assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), previa.acervo.conflitosNaLixeira.map { it.local.id }.toSet())
+                assertEquals(1, previa.conflitosAtivos)
+                assertEquals(2, previa.conflitosNaLixeira)
+                assertEquals(3, previa.totalConflitos)
 
-                // Sem substituirConflitos, nenhuma ficha na lixeira é sobrescrita.
-                val semSubstituir = restaurarNaBiblioteca(b, previa, confirmado = true, substituirConflitos = false)
+                // Sem marcar nenhuma opção, nada é alterado e mantidosNaLixeira informa os 2 itens na lixeira.
+                val semSubstituir = restaurarNaBiblioteca(b, previa, confirmado = true, substituirConflitos = false, restaurarDaLixeira = false)
                 assertTrue(semSubstituir is ResultadoRestauracao.Restaurada)
-                assertTrue((semSubstituir as ResultadoRestauracao.Restaurada).gravadas.isEmpty())
-                assertTrue(b.dao.todas().isEmpty())
+                val resSem = semSubstituir as ResultadoRestauracao.Restaurada
+                assertTrue(resSem.gravadas.isEmpty())
+                assertEquals(2, resSem.mantidosNaLixeira)
+                assertEquals(listOf("f-ativa"), b.dao.todas().map { it.id })
+                assertEquals(fAtivaLocal.dados, b.dao.porId("f-ativa")?.dados)
                 assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), b.dao.lixeira().map { it.id }.toSet())
                 assertEquals(fModLocal.dados, b.dao.porId("f-lixo-mod")?.dados)
                 assertTrue(b.arquivo(fIgual).exists())
                 assertTrue(b.arquivo(fModLocal).exists())
 
-                // Com substituirConflitos = true, substitui explicitamente como rascunho ativo e remove o HTML congelado.
-                val comSubstituir = restaurarNaBiblioteca(b, previa, confirmado = true, substituirConflitos = true)
-                assertTrue(comSubstituir is ResultadoRestauracao.Restaurada)
-                assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), (comSubstituir as ResultadoRestauracao.Restaurada).gravadas.map { it.id }.toSet())
+                // Marcar apenas restaurarDaLixeira restaura da lixeira como rascunho ativo e preserva o conflito ativo intacto.
+                val soLixeira = restaurarNaBiblioteca(b, previa, confirmado = true, substituirConflitos = false, restaurarDaLixeira = true)
+                assertTrue(soLixeira is ResultadoRestauracao.Restaurada)
+                val resLixeira = soLixeira as ResultadoRestauracao.Restaurada
+                assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), resLixeira.gravadas.map { it.id }.toSet())
+                assertEquals(0, resLixeira.mantidosNaLixeira)
                 assertTrue(b.dao.lixeira().isEmpty())
-                assertEquals(setOf("f-lixo-igual", "f-lixo-mod"), b.dao.todas().map { it.id }.toSet())
-                assertTrue(b.dao.todas().all { !it.aprovada && it.excluidaEm == null })
+                assertEquals(setOf("f-ativa", "f-lixo-igual", "f-lixo-mod"), b.dao.todas().map { it.id }.toSet())
+                assertEquals(fAtivaLocal.dados, b.dao.porId("f-ativa")?.dados)
+                assertTrue(b.dao.porId("f-ativa")!!.aprovada)
+                assertTrue(b.dao.todas().filter { it.id != "f-ativa" }.all { !it.aprovada && it.excluidaEm == null })
                 assertEquals(fMod.dados, b.dao.porId("f-lixo-mod")?.dados)
                 assertFalse(b.arquivo(fIgual).exists())
                 assertFalse(b.arquivo(fModLocal).exists())

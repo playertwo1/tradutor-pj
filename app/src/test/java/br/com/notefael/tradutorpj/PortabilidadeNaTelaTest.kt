@@ -96,8 +96,8 @@ class PortabilidadeNaTelaTest {
     ) = tela.setContent {
         MaterialTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                PortabilidadeTela(contexto, bib, previa, mensagem, fase, {}, {}, { substituir ->
-                    val r = noFundo { restaurarNaBiblioteca(bib, previa!!, true, substituir) }
+                PortabilidadeTela(contexto, bib, previa, mensagem, fase, {}, {}, { substituir, restaurarLixeira ->
+                    val r = noFundo { restaurarNaBiblioteca(bib, previa!!, true, substituir, restaurarLixeira) }
                     mensagem = MensagemPortabilidade(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                     previa = null
                 }, {
@@ -239,7 +239,7 @@ class PortabilidadeNaTelaTest {
         restauracao.setContent {
             MaterialTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, {}, {})
+                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, { _, _ -> }, {})
                 }
             }
         }
@@ -266,7 +266,7 @@ class PortabilidadeNaTelaTest {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     MeuJeitoDeEscrever(app.noBackupFilesDir, atrasoGravacaoMs = 20L)
                     MinhasRegras(regras)
-                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, {}, {})
+                    PortabilidadeTela(app, bib, previa, mensagem, fase, {}, {}, { _, _ -> }, {})
                 }
             }
         }
@@ -315,7 +315,7 @@ class PortabilidadeNaTelaTest {
                         fase,
                         {},
                         {},
-                        {},
+                        { _, _ -> },
                         {},
                         revisaoEscopo = regras.estado to revisaoMeuJeito
                     )
@@ -380,9 +380,9 @@ class PortabilidadeNaTelaTest {
                         fase,
                         {},
                         {},
-                        { substituir ->
+                        { substituir, restaurarLixeira ->
                             val p = vm.previaPortavel ?: return@PortabilidadeTela
-                            val r = noFundo { restaurarNaBiblioteca(bib, p, true, substituir) }
+                            val r = noFundo { restaurarNaBiblioteca(bib, p, true, substituir, restaurarLixeira) }
                             vm.limparPrevia()
                             mensagem = MensagemPortabilidade(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                         },
@@ -391,7 +391,9 @@ class PortabilidadeNaTelaTest {
                             mensagem = MensagemPortabilidade(mensagemResultado(ResultadoRestauracao.NaoConfirmada))
                         },
                         substituirConflitos = vm.substituirConflitos,
-                        onSubstituirConflitosChange = { vm.definirSubstituirConflitos(it) }
+                        onSubstituirConflitosChange = { vm.definirSubstituirConflitos(it) },
+                        restaurarDaLixeira = vm.restaurarDaLixeira,
+                        onRestaurarDaLixeiraChange = { vm.definirRestaurarDaLixeira(it) }
                     )
                 }
             }
@@ -422,5 +424,62 @@ class PortabilidadeNaTelaTest {
         assertNull(vmCapturado!!.previaPortavel)
         assertFalse(vmCapturado!!.substituirConflitos)
         assertTrue(local().single().dados.contains("Texto do pacote"))
+    }
+
+    @Test fun conflitoNaLixeiraExibeDestaqueAmbarERestauraSemSubstituirConflitoAtivo() {
+        val tLixo = 1_800_000_000_000L
+        val ativaLocal = ficha("ativa", "Texto ativo local")
+        val lixo1 = ficha("lixo1", "Texto lixo 1 local").copy(excluidaEm = tLixo)
+        val lixo2 = ficha("lixo2", "Texto lixo 2 local").copy(excluidaEm = tLixo)
+        noFundo {
+            bib.dao.gravar(ativaLocal)
+            bib.dao.gravar(lixo1)
+            bib.dao.gravar(lixo2)
+        }
+        val pacote = exportarPortavel(
+            AcervoLocal(
+                listOf(
+                    ficha("ativa", "Texto ativo do backup"),
+                    ficha("lixo1", "Texto lixo 1 do backup"),
+                    ficha("lixo2", "Texto lixo 2 do backup")
+                )
+            )
+        )
+        previa = previaRestauracao(pacote.texto, listOf(ativaLocal, lixo1, lixo2))
+        abrir()
+
+        tela.onNodeWithText("Na lixeira · 2").performScrollTo().assertExists()
+        tela.onNodeWithText("2 explicadores deste backup estão na lixeira", substring = true).performScrollTo().assertExists()
+        tela.onNodeWithText("Restaurar os 2 explicadores da lixeira como rascunho").performScrollTo().assertIsOff()
+        tela.onNodeWithText("Substituir os 1 registro(s) locais em conflito").performScrollTo().assertIsOff()
+
+        // Marca apenas restaurar da lixeira; conflito ativo permanece intacto.
+        tocar("Restaurar os 2 explicadores da lixeira como rascunho")
+        tocar("Confirmar importação")
+
+        val ativas = local()
+        assertEquals(setOf("ativa", "lixo1", "lixo2"), ativas.map { it.id }.toSet())
+        assertTrue(noFundo { bib.dao.lixeira() }.isEmpty())
+        assertTrue(ativas.single { it.id == "ativa" }.dados.contains("Texto ativo local"))
+        assertTrue(ativas.single { it.id == "lixo1" }.dados.contains("Texto lixo 1 do backup"))
+        assertFalse(ativas.single { it.id == "lixo1" }.aprovada)
+        assertNull(ativas.single { it.id == "lixo1" }.excluidaEm)
+        tela.onNodeWithText("2 explicador(es) importado(s) como rascunho para revisão.").assertExists()
+    }
+
+    @Test fun confirmarSemRestaurarDaLixeiraAvisaQueItensContinuaramNaLixeira() {
+        val lixo = ficha("lixo1", "Texto na lixeira").copy(excluidaEm = 1_800_000_000_000L)
+        noFundo { bib.dao.gravar(lixo) }
+        val pacote = exportarPortavel(AcervoLocal(listOf(ficha("lixo1", "Texto do backup"))))
+        previa = previaRestauracao(pacote.texto, listOf(lixo))
+        abrir()
+
+        tela.onNodeWithText("Na lixeira · 1").performScrollTo().assertExists()
+        tela.onNodeWithText("Restaurar 1 explicador da lixeira como rascunho").performScrollTo().assertIsOff()
+        tocar("Confirmar importação")
+
+        assertTrue(local().isEmpty())
+        assertEquals(listOf("lixo1"), noFundo { bib.dao.lixeira() }.map { it.id })
+        tela.onNodeWithText("1 explicador deste backup continuou na lixeira", substring = true).assertExists()
     }
 }

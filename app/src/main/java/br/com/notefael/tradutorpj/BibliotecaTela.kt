@@ -117,7 +117,8 @@ data class FiltrosBiblioteca(
     fun paraFiltroColecao(
         busca: String,
         situacao: SituacaoRevisao?,
-        colecoes: EstadoColecoes = EstadoColecoes()
+        colecoes: EstadoColecoes = EstadoColecoes(),
+        ordenacao: OrdenacaoBiblioteca = OrdenacaoBiblioteca()
     ): FiltroColecao {
         val idValido = colecaoId?.takeIf { id -> colecoes.colecoes.any { it.id == id } }
         return FiltroColecao(
@@ -127,7 +128,8 @@ data class FiltrosBiblioteca(
             ate = null,
             situacao = situacao,
             colecaoId = idValido,
-            somenteFavoritos = somenteFavoritos
+            somenteFavoritos = somenteFavoritos,
+            ordenacao = ordenacao
         )
     }
 }
@@ -384,6 +386,83 @@ private val IconeInfo: ImageVector by lazy {
     }.build()
 }
 
+private val IconeExpandir: ImageVector by lazy {
+    ImageVector.Builder("ExpandMore", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(16.59f, 8.59f)
+            lineTo(12f, 13.17f)
+            lineTo(7.41f, 8.59f)
+            lineTo(6f, 10f)
+            lineToRelative(6f, 6f)
+            lineToRelative(6f, -6f)
+            close()
+        }
+    }.build()
+}
+
+private val IconeCheck: ImageVector by lazy {
+    ImageVector.Builder("Check", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(9f, 16.17f)
+            lineTo(4.83f, 12f)
+            lineToRelative(-1.42f, 1.41f)
+            lineTo(9f, 19f)
+            lineTo(21f, 7f)
+            lineToRelative(-1.41f, -1.41f)
+            close()
+        }
+    }.build()
+}
+
+private val IconeSetaCima: ImageVector by lazy {
+    ImageVector.Builder("ArrowUpward", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(4f, 12f)
+            lineToRelative(1.41f, 1.41f)
+            lineTo(11f, 7.83f)
+            verticalLineTo(20f)
+            horizontalLineToRelative(2f)
+            verticalLineTo(7.83f)
+            lineToRelative(5.58f, 5.59f)
+            lineTo(20f, 12f)
+            lineToRelative(-8f, -8f)
+            lineToRelative(-8f, 8f)
+            close()
+        }
+    }.build()
+}
+
+private val IconeSetaBaixo: ImageVector by lazy {
+    ImageVector.Builder("ArrowDownward", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(20f, 12f)
+            lineToRelative(-1.41f, -1.41f)
+            lineTo(13f, 16.17f)
+            verticalLineTo(4f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(12.17f)
+            lineToRelative(-5.58f, -5.59f)
+            lineTo(4f, 12f)
+            lineToRelative(8f, 8f)
+            lineToRelative(8f, -8f)
+            close()
+        }
+    }.build()
+}
+
+internal fun descricaoDirecaoOrdenacao(ordenacao: OrdenacaoBiblioteca): String = when (ordenacao.criterio) {
+    CriterioOrdenacao.DATA -> if (ordenacao.crescente) "Ordem crescente: mais antigos primeiro" else "Ordem decrescente: mais recentes primeiro"
+    CriterioOrdenacao.CLIENTE -> if (ordenacao.crescente) "Ordem crescente: A a Z" else "Ordem decrescente: Z a A"
+    CriterioOrdenacao.PRODUTO -> if (ordenacao.crescente) "Ordem crescente: A a Z" else "Ordem decrescente: Z a A"
+    CriterioOrdenacao.FAVORITOS -> if (ordenacao.crescente) "Ordem crescente: não favoritos primeiro" else "Ordem decrescente: favoritos primeiro"
+}
+
+internal fun rotuloDirecaoOrdenacao(ordenacao: OrdenacaoBiblioteca): String = when (ordenacao.criterio) {
+    CriterioOrdenacao.DATA -> if (ordenacao.crescente) "Mais antigos primeiro" else "Mais recentes primeiro"
+    CriterioOrdenacao.CLIENTE, CriterioOrdenacao.PRODUTO -> if (ordenacao.crescente) "A a Z" else "Z a A"
+    CriterioOrdenacao.FAVORITOS -> if (ordenacao.crescente) "Não favoritos primeiro" else "Favoritos primeiro"
+}
+
 private fun siglaProduto(produto: String): String = when {
     produto.startsWith("Consórcio", ignoreCase = true) -> "CS"
     produto.startsWith("SAC", ignoreCase = true) -> "SP"
@@ -419,13 +498,16 @@ fun BibliotecaConteudo(
     aoApresentarModeloInicial: ((Ficha) -> Unit)? = null,
     aoDuplicarModeloInicial: ((Ficha) -> Unit)? = null,
     quantidadeLixeira: Int = 0,
-    aoAbrirLixeira: () -> Unit = {}
+    aoAbrirLixeira: () -> Unit = {},
+    ordenacao: OrdenacaoBiblioteca = OrdenacaoBiblioteca(),
+    aoMudarOrdenacao: (OrdenacaoBiblioteca) -> Unit = {}
 ) {
     val cores = MaterialTheme.colorScheme
     val hoje = remember { LocalDate.now() }
     val indice = remember(lista, hoje) { indexarBiblioteca(lista, hoje) }
     val ativos = filtros.ativosCount(colecoes)
     var sugestoesDispensadasPara by rememberSaveable { mutableStateOf("") }
+    var menuOrdenacaoAberto by remember { mutableStateOf(false) }
     val sugestoes = remember(lista, busca, hoje, indice) {
         if (busca.isBlank()) emptyList() else sugestoesGerais(lista, busca, hoje, indice).take(4)
     }
@@ -550,19 +632,94 @@ fun BibliotecaConteudo(
         }
     }
 
-    Text(
-        abaAtual.subtituloSecao,
-        style = MaterialTheme.typography.labelSmall,
-        color = cores.onSurfaceVariant,
-        fontWeight = FontWeight.SemiBold
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            abaAtual.subtituloSecao,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = cores.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                FilterChip(
+                    selected = false,
+                    onClick = { menuOrdenacaoAberto = true },
+                    label = { Text(ordenacao.criterio.rotulo, maxLines = 1) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = IconeExpandir,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                )
+                DropdownMenu(
+                    expanded = menuOrdenacaoAberto,
+                    onDismissRequest = { menuOrdenacaoAberto = false }
+                ) {
+                    CriterioOrdenacao.entries.forEach { criterio ->
+                        val selecionado = criterio == ordenacao.criterio
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    criterio.rotulo,
+                                    fontWeight = if (selecionado) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selecionado) cores.primary else cores.onSurface
+                                )
+                            },
+                            trailingIcon = if (selecionado) {
+                                {
+                                    Icon(
+                                        imageVector = IconeCheck,
+                                        contentDescription = null,
+                                        tint = cores.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                menuOrdenacaoAberto = false
+                                if (criterio != ordenacao.criterio) {
+                                    aoMudarOrdenacao(OrdenacaoBiblioteca(criterio, criterio.crescentePadrao))
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = { aoMudarOrdenacao(ordenacao.copy(crescente = !ordenacao.crescente)) },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = if (ordenacao.crescente) IconeSetaCima else IconeSetaBaixo,
+                    contentDescription = descricaoDirecaoOrdenacao(ordenacao),
+                    tint = cores.primary
+                )
+            }
+        }
+    }
 
-    val itens = remember(lista, favoritos, colecoes, busca, abaAtual, filtros, hoje, indice) {
+    val itens = remember(lista, favoritos, colecoes, busca, abaAtual, filtros, ordenacao, hoje, indice) {
         filtrarBiblioteca(
             lista,
             favoritos,
             colecoes,
-            filtros.paraFiltroColecao(busca, abaAtual.situacao, colecoes),
+            filtros.paraFiltroColecao(busca, abaAtual.situacao, colecoes, ordenacao),
             hoje,
             indice
         )
@@ -808,12 +965,20 @@ fun FolhaFiltrosBiblioteca(
     aoAplicar: (FiltrosBiblioteca) -> Unit,
     aoLimpar: () -> Unit,
     aoFechar: () -> Unit,
-    colecoesIlegiveis: Boolean = false
+    colecoesIlegiveis: Boolean = false,
+    ordenacaoAtual: OrdenacaoBiblioteca = OrdenacaoBiblioteca(),
+    aoAplicarOrdenacao: (OrdenacaoBiblioteca) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var rascunho by rememberSaveable(filtrosAtuais, stateSaver = filtrosBibliotecaSaver) {
         mutableStateOf(filtrosAtuais)
     }
+    var criterioRascunho by rememberSaveable(ordenacaoAtual) { mutableStateOf(ordenacaoAtual.criterio.name) }
+    var crescenteRascunho by rememberSaveable(ordenacaoAtual) { mutableStateOf(ordenacaoAtual.crescente) }
+    val ordenacaoRascunho = OrdenacaoBiblioteca(
+        criterio = CriterioOrdenacao.entries.find { it.name == criterioRascunho } ?: CriterioOrdenacao.DATA,
+        crescente = crescenteRascunho
+    )
     var abrirCalendario by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -936,6 +1101,41 @@ fun FolhaFiltrosBiblioteca(
                         }
                     }
                 }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Ordenar por", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CriterioOrdenacao.entries.forEach { criterio ->
+                            FilterChip(
+                                selected = ordenacaoRascunho.criterio == criterio,
+                                onClick = {
+                                    if (ordenacaoRascunho.criterio != criterio) {
+                                        criterioRascunho = criterio.name
+                                        crescenteRascunho = criterio.crescentePadrao
+                                    }
+                                },
+                                label = { Text(criterio.rotulo) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { crescenteRascunho = !crescenteRascunho },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (ordenacaoRascunho.crescente) IconeSetaCima else IconeSetaBaixo,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(rotuloDirecaoOrdenacao(ordenacaoRascunho))
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -961,6 +1161,9 @@ fun FolhaFiltrosBiblioteca(
                 Button(
                     onClick = {
                         aoAplicar(rascunho)
+                        if (ordenacaoRascunho != ordenacaoAtual) {
+                            aoAplicarOrdenacao(ordenacaoRascunho)
+                        }
                         aoFechar()
                     },
                     modifier = Modifier
@@ -1569,8 +1772,8 @@ fun LixeiraConteudo(
 ) {
     val cores = MaterialTheme.colorScheme
     val itens = remember(fichasNaLixeira) { agruparLixeira(fichasNaLixeira) }
-    var confirmarExclusao by remember { mutableStateOf<ItemLixeira?>(null) }
-    var confirmarEsvaziar by remember { mutableStateOf(false) }
+    var confirmarExclusaoGrupo by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmarEsvaziar by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1720,7 +1923,7 @@ fun LixeiraConteudo(
                                 Text("Restaurar", fontWeight = FontWeight.SemiBold)
                             }
                             TextButton(
-                                onClick = { confirmarExclusao = item },
+                                onClick = { confirmarExclusaoGrupo = item.grupo },
                                 enabled = !ocupado,
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -1738,10 +1941,10 @@ fun LixeiraConteudo(
         }
     }
 
-    val alvoExclusao = confirmarExclusao
+    val alvoExclusao = confirmarExclusaoGrupo?.let { grupo -> itens.find { it.grupo == grupo } }
     if (alvoExclusao != null) {
         AlertDialog(
-            onDismissRequest = { if (!ocupado) confirmarExclusao = null },
+            onDismissRequest = { if (!ocupado) confirmarExclusaoGrupo = null },
             title = { Text("Apagar definitivamente?") },
             text = {
                 Text(
@@ -1753,7 +1956,7 @@ fun LixeiraConteudo(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
-                        confirmarExclusao = null
+                        confirmarExclusaoGrupo = null
                         aoApagarDefinitivamente(alvoExclusao.grupo)
                     }
                 ) {
@@ -1764,7 +1967,7 @@ fun LixeiraConteudo(
                 TextButton(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = { confirmarExclusao = null }
+                    onClick = { confirmarExclusaoGrupo = null }
                 ) {
                     Text("Cancelar")
                 }
@@ -1772,7 +1975,7 @@ fun LixeiraConteudo(
         )
     }
 
-    if (confirmarEsvaziar) {
+    if (confirmarEsvaziar && itens.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { if (!ocupado) confirmarEsvaziar = false },
             title = { Text("Esvaziar lixeira?") },

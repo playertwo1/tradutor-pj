@@ -394,6 +394,112 @@ class ColecoesTest {
         val comSegunda = criarColecao(estado, "Agro", id = "c2")
         assertEquals(ErroNomeColecao.DUPLICADO, validarNomeColecao(comSegunda, "agro", ignorarId = "c1"))
     }
+
+    @Test
+    fun ordenacaoBibliotecaCobreTodosOsCriteriosDirecoesAcentosEDesempatePorData() {
+        val almeidaAntigo = ficha("a1", grupo = "g-a1", cliente = "Almeida Distribuidora", produto = "Consórcio", data = 100L)
+        val avilaRecente = ficha("a2", grupo = "g-a2", cliente = "Ávila Comércio", produto = "Antecipação", data = 300L)
+        val avilaAntigo = ficha("a3", grupo = "g-a3", cliente = "Avila Comercio", produto = "Antecipação", data = 200L)
+        val boreal = ficha("b1", grupo = "g-b1", cliente = "Boreal Metalúrgica", produto = "Capital de giro", data = 400L)
+        val fichas = listOf(almeidaAntigo, avilaRecente, avilaAntigo, boreal)
+        val favs = setOf("g-a1", "g-a3")
+
+        // DATA decrescente (padrão) e crescente
+        assertEquals(
+            listOf("b1", "a2", "a3", "a1"),
+            filtrarBiblioteca(fichas, favs, EstadoColecoes(), FiltroColecao(), hoje).map { it.ficha.id }
+        )
+        assertEquals(
+            listOf("a1", "a3", "a2", "b1"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.DATA, crescente = true)),
+                hoje
+            ).map { it.ficha.id }
+        )
+
+        // CLIENTE A-Z e Z-A sem acento, com desempate por data decrescente ("Ávila Comércio" e "Avila Comercio")
+        assertEquals(
+            listOf("a1", "a2", "a3", "b1"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = true)),
+                hoje
+            ).map { it.ficha.id }
+        )
+        assertEquals(
+            listOf("b1", "a2", "a3", "a1"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = false)),
+                hoje
+            ).map { it.ficha.id }
+        )
+
+        // PRODUTO A-Z e Z-A sem acento, com desempate por data decrescente ("Antecipação" x2)
+        assertEquals(
+            listOf("a2", "a3", "b1", "a1"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.PRODUTO, crescente = true)),
+                hoje
+            ).map { it.ficha.id }
+        )
+        assertEquals(
+            listOf("a1", "b1", "a2", "a3"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.PRODUTO, crescente = false)),
+                hoje
+            ).map { it.ficha.id }
+        )
+
+        // FAVORITOS: favoritos primeiro (decrescente) e não favoritos primeiro (crescente), desempate por data decrescente
+        assertEquals(
+            listOf("a3", "a1", "b1", "a2"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.FAVORITOS, crescente = false)),
+                hoje
+            ).map { it.ficha.id }
+        )
+        assertEquals(
+            listOf("b1", "a2", "a3", "a1"),
+            filtrarBiblioteca(
+                fichas,
+                favs,
+                EstadoColecoes(),
+                FiltroColecao(ordenacao = OrdenacaoBiblioteca(CriterioOrdenacao.FAVORITOS, crescente = true)),
+                hoje
+            ).map { it.ficha.id }
+        )
+    }
+
+    @Test
+    fun gravarELerOrdenacaoSobrevivemECaemNoPadraoParaValoresCorrompidos() {
+        for (criterio in CriterioOrdenacao.entries) {
+            for (crescente in listOf(true, false)) {
+                val original = OrdenacaoBiblioteca(criterio, crescente)
+                assertEquals(original, lerOrdenacao(gravarOrdenacao(original)))
+            }
+        }
+        val padrao = OrdenacaoBiblioteca(CriterioOrdenacao.DATA, crescente = false)
+        for (invalido in listOf(null, "", "   ", "INVALIDO", "CLIENTE", "CLIENTE:MEIO", "OUTRO:ASC", "{}")) {
+            assertEquals("Entrada inválida '$invalido' deve voltar ao padrão", padrao, lerOrdenacao(invalido))
+        }
+    }
 }
 
 /** Mesma regra, contra o armazenamento real: Room e o arquivo do explicador aprovado. Dados fictícios. */
@@ -451,5 +557,15 @@ class ColecoesArmazenamentoTest {
         assertEquals("c1", estadoLido.colecoes.single().id)
         assertEquals("Reuniões", estadoLido.colecoes.single().nome)
         assertTrue(estadoLido.colecoes.single().grupos.isEmpty())
+    }
+
+    @Test
+    fun ordenacaoPersisteNasPreferenciasDoRoom() {
+        val escolhida = OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = true)
+        noFundo { bib.dao.definir(Preferencia(CHAVE_ORDENACAO_BIBLIOTECA, gravarOrdenacao(escolhida))) }
+
+        val preferencias = noFundo { bib.dao.preferencias() }
+        val lida = lerOrdenacao(preferencias.single { it.chave == CHAVE_ORDENACAO_BIBLIOTECA }.valor)
+        assertEquals(escolhida, lida)
     }
 }

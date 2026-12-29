@@ -587,7 +587,9 @@ class PreviaRestauracao internal constructor(
 ) {
     val podeRestaurar get() = acervo.rejeitados.isEmpty()
     val incluiEspacoCompleto get() = esquema >= ESQUEMA_PORTAVEL
-    val totalConflitos get() = acervo.conflitos.size + conflitosConhecimento + conflitosRegras + (if (conflitoMeuJeito) 1 else 0)
+    val conflitosAtivos get() = acervo.conflitosAtivos.size + conflitosConhecimento + conflitosRegras + (if (conflitoMeuJeito) 1 else 0)
+    val conflitosNaLixeira get() = acervo.conflitosNaLixeira.size
+    val totalConflitos get() = conflitosAtivos + conflitosNaLixeira
 
     /** Pacote já validado por [previaRestauracao]; evita re-parsear [texto] dentro da transação Room. */
     @Transient
@@ -674,7 +676,8 @@ sealed class ResultadoRestauracao {
         val materiais: Int = 0,
         val memorias: Int = 0,
         val regras: Int = 0,
-        val meuJeito: Boolean = false
+        val meuJeito: Boolean = false,
+        val mantidosNaLixeira: Int = 0
     ) : ResultadoRestauracao()
 
     /** O acervo anterior continua como estava. */
@@ -682,14 +685,15 @@ sealed class ResultadoRestauracao {
 }
 
 /**
- * Grava tudo ou nada. Sem [confirmado] não muda nada; registro local só é substituído com
- * [substituirConflitos] (mesma regra de [gravarImportacao]).
+ * Grava tudo ou nada. Sem [confirmado] não muda nada; registro local ativo só é substituído com
+ * [substituirConflitos] e registro na lixeira só volta como rascunho ativo com [restaurarDaLixeira].
  */
 fun restaurarPortavel(
     previa: PreviaRestauracao,
     destino: DestinoRestauracao,
     confirmado: Boolean,
-    substituirConflitos: Boolean = false
+    substituirConflitos: Boolean = false,
+    restaurarDaLixeira: Boolean = false
 ): ResultadoRestauracao {
     if (!confirmado) return ResultadoRestauracao.NaoConfirmada
     if (!previa.podeRestaurar) return ResultadoRestauracao.Falhou("Há registros recusados no pacote")
@@ -707,12 +711,16 @@ fun restaurarPortavel(
             val analise = analisarConteudo(conteudo, local.fichas)
             check(
                 analise.rejeitados.isEmpty() &&
-                    analise.conflitos.map { it.local.id }.toSet() == previa.acervo.conflitos.map { it.local.id }.toSet()
+                    analise.conflitosAtivos.map { it.local.id }.toSet() == previa.acervo.conflitosAtivos.map { it.local.id }.toSet() &&
+                    analise.conflitosNaLixeira.map { it.local.id }.toSet() == previa.acervo.conflitosNaLixeira.map { it.local.id }.toSet()
             ) {
                 "mudou"
             }
-            val trocas = if (substituirConflitos) analise.conflitos.distinctBy { it.local.id } else emptyList()
-            val substitutas = trocas.map { it.importada.copy(id = it.local.id, grupo = it.local.grupo, aprovada = false) }
+            val trocasAtivas = if (substituirConflitos) analise.conflitosAtivos.distinctBy { it.local.id } else emptyList()
+            val trocasLixeira = if (restaurarDaLixeira) analise.conflitosNaLixeira.distinctBy { it.local.id } else emptyList()
+            val trocas = (trocasAtivas + trocasLixeira).distinctBy { it.local.id }
+            val mantidosNaLixeira = if (restaurarDaLixeira) 0 else analise.conflitosNaLixeira.distinctBy { it.local.id }.size
+            val substitutas = trocas.map { it.importada.copy(id = it.local.id, grupo = it.local.grupo, aprovada = false, excluidaEm = null) }
             val novas = analise.novos.map { it.copy(aprovada = false) } + substitutas
             novas.forEach(destino::gravar)
 
@@ -819,7 +827,8 @@ fun restaurarPortavel(
                 materiais = mesclaConhecimento?.novosMateriais ?: 0,
                 memorias = mesclaConhecimento?.novasMemorias ?: 0,
                 regras = mesclaRegras?.novasRegras ?: 0,
-                meuJeito = mesclaJeito?.atualizado == true
+                meuJeito = mesclaJeito?.atualizado == true,
+                mantidosNaLixeira = mantidosNaLixeira
             )
         }
     } catch (e: Exception) {

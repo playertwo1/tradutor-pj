@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -328,6 +329,45 @@ class BibliotecaTelaTest {
         vezes("A lixeira está vazia.", 1)
     }
 
+    @Test fun dialogosDaLixeiraSobrevivemARestauracaoDeEstado() {
+        val t0 = 1_800_000_000_000L
+        val item1 = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", excluidaEm = t0)
+        val item2 = ficha("Oficina Boreal", "g-2", aprovada = true).copy(id = "f-2-1", excluidaEm = t0)
+        val restauracao = androidx.compose.ui.test.junit4.StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LixeiraConteudo(
+                        fichasNaLixeira = listOf(item1, item2),
+                        corRascunho = Color(0xFF984700),
+                        agora = t0 + MS_POR_DIA,
+                        aoRestaurar = {},
+                        aoApagarDefinitivamente = {},
+                        aoEsvaziarLixeira = {}
+                    )
+                }
+            }
+        }
+
+        // Diálogo "Apagar definitivamente?" sobrevive à rotação com o mesmo grupo alvo.
+        tela.onAllNodesWithText("Apagar definitivamente")[1].performScrollTo().performClick()
+        vezes("Apagar definitivamente?", 1)
+        tela.onNodeWithText("Isso apagará Oficina Boreal (1 versão)", substring = true).assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.waitForIdle()
+        vezes("Apagar definitivamente?", 1)
+        tela.onNodeWithText("Isso apagará Oficina Boreal (1 versão)", substring = true).assertExists()
+        tela.onNodeWithText("Cancelar").performClick()
+
+        // Diálogo "Esvaziar lixeira?" sobrevive à rotação.
+        tocar("Esvaziar lixeira")
+        vezes("Esvaziar lixeira?", 1)
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.waitForIdle()
+        vezes("Esvaziar lixeira?", 1)
+    }
+
     @Test fun snackbarDesfazerRestauraExplicadorMovidoParaLixeira() {
         var restaurado = false
         tela.setContent {
@@ -522,5 +562,114 @@ class BibliotecaTelaTest {
             4,
             ocorrencias48dp
         )
+    }
+
+    @Test fun seletorDeOrdenacaoEAlternanciaDeDirecaoReordenamCartoesETemAlvo48dp() {
+        val fAlmeida = ficha("Almeida Distribuidora", "g-1", aprovada = true).copy(produto = "Consórcio", data = 100L)
+        val fAvila = ficha("Ávila Comércio", "g-2", aprovada = true).copy(produto = "Antecipação", data = 300L)
+        val fPadaria = ficha("Padaria Aurora", "g-3", aprovada = true).copy(produto = "Capital de giro", data = 200L)
+        var ordenacao by mutableStateOf(OrdenacaoBiblioteca())
+        favoritos = setOf("g-1")
+
+        naTela {
+            BibliotecaConteudo(
+                lista = listOf(fAlmeida, fAvila, fPadaria),
+                favoritos = favoritos,
+                colecoes = colecoes,
+                busca = "",
+                aoMudarBusca = {},
+                abaAtual = AbaBiblioteca.APROVADOS,
+                aoEscolherAba = {},
+                filtros = FiltrosBiblioteca(),
+                aoAbrirFiltros = {},
+                aoLimparFiltros = {},
+                aoAbrirColecoes = {},
+                aoSeguirContinuidade = { _, _ -> },
+                aoAbrirDetalhes = {},
+                aoAlternarFavorito = {},
+                aoAlternarColecao = { _, _, _ -> },
+                corRascunho = Color.Red,
+                ordenacao = ordenacao,
+                aoMudarOrdenacao = { ordenacao = it }
+            )
+        }
+
+        fun topoDe(cliente: String) = tela.onNodeWithText(cliente).getUnclippedBoundsInRoot().top
+
+        // Ordem inicial: Data decrescente (Ávila 300 -> Padaria 200 -> Almeida 100)
+        assertTrue(topoDe("Ávila Comércio") < topoDe("Padaria Aurora"))
+        assertTrue(topoDe("Padaria Aurora") < topoDe("Almeida Distribuidora"))
+
+        // Alvos táteis mínimos de 48dp no chip de ordenação e no botão de direção
+        tela.onNodeWithText("Data")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        tela.waitForIdle()
+
+        // Seleciona "Cliente" no menu suspenso -> ordem crescente A-Z sem acento
+        tela.onNodeWithText("Cliente").performClick()
+        tela.waitForIdle()
+        assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = true), ordenacao)
+        assertTrue(topoDe("Almeida Distribuidora") < topoDe("Ávila Comércio"))
+        assertTrue(topoDe("Ávila Comércio") < topoDe("Padaria Aurora"))
+
+        // Alterna direção no botão de seta (48dp x 48dp) -> ordem decrescente Z-A
+        tela.onNodeWithContentDescription(descricaoDirecaoOrdenacao(ordenacao))
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .performClick()
+        tela.waitForIdle()
+        assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = false), ordenacao)
+        assertTrue(topoDe("Padaria Aurora") < topoDe("Ávila Comércio"))
+        assertTrue(topoDe("Ávila Comércio") < topoDe("Almeida Distribuidora"))
+
+        // Seleciona "Favoritos" -> Almeida (favorito) sobe para o topo
+        tela.onNodeWithText("Cliente").performClick()
+        tela.waitForIdle()
+        tela.onNodeWithText("Favoritos").performClick()
+        tela.waitForIdle()
+        assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.FAVORITOS, crescente = false), ordenacao)
+        assertTrue(topoDe("Almeida Distribuidora") < topoDe("Ávila Comércio"))
+    }
+
+    @Test fun folhaFiltrosSelecionaOrdenacaoELimparFiltrosPreservaOrdenacao() {
+        var ordenacaoAplicada: OrdenacaoBiblioteca? = null
+        var limpouFiltros = false
+        var ordenacaoAtual by mutableStateOf(OrdenacaoBiblioteca(CriterioOrdenacao.DATA, crescente = false))
+
+        tela.setContent {
+            MaterialTheme {
+                FolhaFiltrosBiblioteca(
+                    filtrosAtuais = FiltrosBiblioteca(produto = "Consórcio"),
+                    colecoes = colecoes,
+                    aoAplicar = {},
+                    aoLimpar = { limpouFiltros = true },
+                    aoFechar = {},
+                    ordenacaoAtual = ordenacaoAtual,
+                    aoAplicarOrdenacao = {
+                        ordenacaoAplicada = it
+                        ordenacaoAtual = it
+                    }
+                )
+            }
+        }
+
+        tela.onNodeWithText("Ordenar por").performScrollTo().assertIsDisplayed()
+        tela.onNodeWithText("Cliente").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        tela.onNodeWithText("A a Z").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        tela.onNodeWithText("Z a A").assertIsDisplayed()
+        tela.onNodeWithText("Aplicar filtros").performClick()
+        tela.waitForIdle()
+
+        assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = false), ordenacaoAplicada)
+        assertEquals(0, FiltrosBiblioteca().ativosCount(colecoes))
+
+        // Limpar filtros não descarta a ordenação persistida
+        ordenacaoAplicada = null
+        tela.onNodeWithText("Limpar filtros").performClick()
+        tela.waitForIdle()
+        assertTrue(limpouFiltros)
+        assertEquals(null, ordenacaoAplicada)
+        assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = false), ordenacaoAtual)
     }
 }
