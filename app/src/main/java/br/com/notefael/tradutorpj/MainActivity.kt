@@ -373,6 +373,7 @@ fun MainActivity.Aplicativo() {
     var favoritos by remember { mutableStateOf(setOf<String>()) }
     var colecoes by remember { mutableStateOf(EstadoColecoes()) }
     var colecoesIlegiveis by remember { mutableStateOf(false) } // valor salvo não se lê: a tela não grava por cima
+    var ordenacaoBiblioteca by remember { mutableStateOf(OrdenacaoBiblioteca()) }
     var situacaoFiltro by rememberSaveable { mutableStateOf("Aprovados") }
     var colecaoFiltroId by rememberSaveable { mutableStateOf<String?>(null) }
     var desdeFiltro by rememberSaveable { mutableStateOf("") }
@@ -607,6 +608,7 @@ fun MainActivity.Aplicativo() {
         val colecoesLidas = lerColecoesOuNulo(prefs[CHAVE_COLECOES])
         colecoesIlegiveis = colecoesLidas == null
         colecoes = colecoesLidas ?: EstadoColecoes()
+        ordenacaoBiblioteca = lerOrdenacao(prefs[CHAVE_ORDENACAO_BIBLIOTECA])
         conectado = cofre.ativo(prov)
         val carregadas = withContext(Dispatchers.IO) { bib.carregarInicial() to bib.dao.lixeira() }
         lista = carregadas.first
@@ -1866,6 +1868,10 @@ fun MainActivity.Aplicativo() {
                                             somenteFavoritosFiltro = novos.somenteFavoritos
                                             colecaoFiltroId = novos.colecaoId
                                         }
+                                        fun atualizarOrdenacao(nova: OrdenacaoBiblioteca) {
+                                            ordenacaoBiblioteca = nova
+                                            preferir(CHAVE_ORDENACAO_BIBLIOTECA, gravarOrdenacao(nova))
+                                        }
                                         BibliotecaConteudo(
                                             lista = lista,
                                             favoritos = favoritos,
@@ -1914,7 +1920,9 @@ fun MainActivity.Aplicativo() {
                                                 origem = TELA_BIBLIOTECA
                                                 navegou = true
                                                 tela = TELA_LIXEIRA
-                                            }
+                                            },
+                                            ordenacao = ordenacaoBiblioteca,
+                                            aoMudarOrdenacao = ::atualizarOrdenacao
                                         )
                                         if (folhaFiltrosAberta) {
                                             FolhaFiltrosBiblioteca(
@@ -1923,7 +1931,9 @@ fun MainActivity.Aplicativo() {
                                                 aoAplicar = { aplicarFiltros(it) },
                                                 aoLimpar = { aplicarFiltros(filtrosBiblioteca.limpar()) },
                                                 aoFechar = { folhaFiltrosAberta = false },
-                                                colecoesIlegiveis = colecoesIlegiveis
+                                                colecoesIlegiveis = colecoesIlegiveis,
+                                                ordenacaoAtual = ordenacaoBiblioteca,
+                                                aoAplicarOrdenacao = ::atualizarOrdenacao
                                             )
                                         }
                                         val fichasParaModelos = remember(lista) { combinarComModelosIniciais(lista) }
