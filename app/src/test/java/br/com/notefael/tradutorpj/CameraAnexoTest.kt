@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -472,4 +474,199 @@ class CameraAnexoTest {
         assertEquals("cam-falha-1", idSubstituido)
         apagarArquivoTemporarioCamera(arquivoRecebido)
     }
+
+    @Test fun refazerFotoAposRestauracaoComIdAusenteIngereNovaFotoEApagaTemporario() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val pastaRepo = File(app.cacheDir, "repo_camera_retake_ausente_${System.nanoTime()}")
+        val arquivoTemp = criarArquivoTemporarioCamera(app.cacheDir, "20261229_100000")
+        try {
+            val bytesJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10, 0xFF.toByte(), 0xD9.toByte())
+            arquivoTemp.writeBytes(bytesJpeg)
+            val uri = uriTemporariaCamera(app, arquivoTemp)
+            val repositorio = RepositorioMateriais(pastaRepo)
+            val leitorFalso = leitorOcrCameraFalso("Taxa CDI + 2,10% a.a.")
+
+            // Simula recriação da tela: um anexo anterior com falha não foi salvo nem restaurado do disco.
+            val restaurado = MateriaisAtendimentoEstado(
+                repositorio = repositorio,
+                atendimentoId = "atendimento-retake-ausente",
+                leitorMidia = leitorFalso,
+                naThreadPrincipal = { it() }
+            )
+            restaurado.aplicar(restaurado.carregarDoDisco())
+            assertTrue(restaurado.itens.isEmpty())
+
+            var idLido: String? = null
+            runBlocking {
+                ingerirFotoCamera(
+                    estado = restaurado,
+                    arquivoTemporario = arquivoTemp,
+                    substituirId = "cam-falha-perdido-na-recriacao",
+                    carregarFonte = { FonteUri.de(app, uri, OrigemAnexo.CAMERA) },
+                    iniciarLeitura = { id, aoTerminar ->
+                        idLido = id
+                        restaurado.processar(id)
+                        restaurado.atualizar()
+                        restaurado.salvarAgora()
+                        aoTerminar()
+                    }
+                )
+            }
+
+            assertNotNull(idLido)
+            assertFalse(arquivoTemp.exists())
+            val salvo = restaurado.itens.single()
+            assertEquals(idLido, salvo.id)
+            assertEquals(OrigemAnexo.CAMERA, salvo.origem)
+            val previa = salvo.estado as EstadoAnexo.PreviaPronta
+            assertTrue(previa.texto.orEmpty().contains("Taxa CDI + 2,10% a.a."))
+        } finally {
+            pastaRepo.deleteRecursively()
+            apagarArquivoTemporarioCamera(arquivoTemp)
+        }
+    }
+
+    @Test fun refazerFotoQuandoIdSobreviveuARestauracaoRemoveAntigoEIngereNovo() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val pastaRepo = File(app.cacheDir, "repo_camera_retake_presente_${System.nanoTime()}")
+        val arquivoAntigo = criarArquivoTemporarioCamera(app.cacheDir, "20261229_100100")
+        val arquivoNovo = criarArquivoTemporarioCamera(app.cacheDir, "20261229_100200")
+        try {
+            arquivoAntigo.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x01, 0xFF.toByte(), 0xD9.toByte()))
+            arquivoNovo.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x02, 0xFF.toByte(), 0xD9.toByte()))
+            val repositorio = RepositorioMateriais(pastaRepo)
+            val leitorFalso = leitorOcrCameraFalso("Taxa CDI + 1,95% a.a.")
+
+            val inicial = MateriaisAtendimentoEstado(
+                repositorio = repositorio,
+                atendimentoId = "atendimento-retake-presente",
+                leitorMidia = leitorFalso,
+                naThreadPrincipal = { it() }
+            )
+            inicial.aplicar(inicial.carregarDoDisco())
+            val idAntigo = inicial.receber(listOf(FonteUri.de(app, uriTemporariaCamera(app, arquivoAntigo), OrigemAnexo.CAMERA))).single()
+            inicial.processar(idAntigo)
+            inicial.atualizar()
+            inicial.salvarAgora()
+
+            val restaurado = MateriaisAtendimentoEstado(
+                repositorio = repositorio,
+                atendimentoId = "atendimento-retake-presente",
+                leitorMidia = leitorFalso,
+                naThreadPrincipal = { it() }
+            )
+            restaurado.aplicar(restaurado.carregarDoDisco())
+            assertEquals(listOf(idAntigo), restaurado.itens.map { it.id })
+
+            var idNovo: String? = null
+            runBlocking {
+                ingerirFotoCamera(
+                    estado = restaurado,
+                    arquivoTemporario = arquivoNovo,
+                    substituirId = idAntigo,
+                    carregarFonte = { FonteUri.de(app, uriTemporariaCamera(app, arquivoNovo), OrigemAnexo.CAMERA) },
+                    iniciarLeitura = { id, aoTerminar ->
+                        idNovo = id
+                        restaurado.processar(id)
+                        restaurado.atualizar()
+                        restaurado.salvarAgora()
+                        aoTerminar()
+                    }
+                )
+            }
+
+            assertNotNull(idNovo)
+            assertFalse(arquivoNovo.exists())
+            assertEquals(EstadoAnexo.Removido, restaurado.itens.single { it.id == idAntigo }.estado)
+            assertTrue(restaurado.itens.single { it.id == idNovo }.estado is EstadoAnexo.PreviaPronta)
+        } finally {
+            pastaRepo.deleteRecursively()
+            apagarArquivoTemporarioCamera(arquivoAntigo)
+            apagarArquivoTemporarioCamera(arquivoNovo)
+        }
+    }
+
+    @Test fun ingerirFotoCameraApagaTemporarioQuandoCanceladoOuLeituraNaoInicia() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val pastaRepo = File(app.cacheDir, "repo_camera_cleanup_${System.nanoTime()}")
+        val arquivoCancelado = criarArquivoTemporarioCamera(app.cacheDir, "20261229_100300")
+        val arquivoRecusado = criarArquivoTemporarioCamera(app.cacheDir, "20261229_100400")
+        try {
+            arquivoCancelado.writeBytes(byteArrayOf(1, 2, 3))
+            arquivoRecusado.writeBytes(byteArrayOf(4, 5, 6))
+            val estado = MateriaisAtendimentoEstado(
+                repositorio = RepositorioMateriais(pastaRepo),
+                atendimentoId = "atendimento-cleanup",
+                leitorMidia = leitorOcrCameraFalso("Texto"),
+                naThreadPrincipal = { it() }
+            )
+            estado.aplicar(estado.carregarDoDisco())
+
+            val cancelado = runCatching {
+                runBlocking {
+                    ingerirFotoCamera(
+                        estado = estado,
+                        arquivoTemporario = arquivoCancelado,
+                        substituirId = "ausente",
+                        carregarFonte = { throw CancellationException("tela fechada") },
+                        iniciarLeitura = { _, _ -> error("não deveria iniciar leitura") }
+                    )
+                }
+            }.exceptionOrNull()
+            assertTrue(cancelado is CancellationException)
+            assertFalse(arquivoCancelado.exists())
+
+            val fonteInvalida = object : FonteAnexo {
+                override val nome: String = "invalido.apk"
+                override val mime: String = "application/vnd.android.package-archive"
+                override val tamanho: Long = 3L
+                override val origem: OrigemAnexo = OrigemAnexo.CAMERA
+                override fun abrir() = ByteArray(0).inputStream()
+            }
+            var iniciou = false
+            runBlocking {
+                ingerirFotoCamera(
+                    estado = estado,
+                    arquivoTemporario = arquivoRecusado,
+                    substituirId = null,
+                    carregarFonte = { fonteInvalida },
+                    iniciarLeitura = { _, _ -> iniciou = true }
+                )
+            }
+            assertFalse(iniciou)
+            assertFalse(arquivoRecusado.exists())
+        } finally {
+            pastaRepo.deleteRecursively()
+            apagarArquivoTemporarioCamera(arquivoCancelado)
+            apagarArquivoTemporarioCamera(arquivoRecusado)
+        }
+    }
+
+    private fun leitorOcrCameraFalso(textoLinha: String): LeitorPdfOcr = LeitorPdfOcr(
+        extratorPdf = object : ExtratorPdf {
+            override fun extrairPaginas(bytes: ByteArray, cancelamento: Cancelamento): List<PaginaPdf> = emptyList()
+        },
+        reconhecedorOcr = object : ReconhecedorOcr {
+            override fun reconhecerImagem(bytes: ByteArray, cancelamento: Cancelamento): ResultadoLeituraMidia = ResultadoLeituraMidia(
+                linhas = listOf(
+                    LinhaExtraida(
+                        numero = 1,
+                        texto = textoLinha,
+                        origem = "Foto · Região 1",
+                        confianca = 0.96
+                    )
+                ),
+                paginas = 1,
+                usouOcr = true,
+                confiancaMinima = 0.96,
+                ilegivel = false
+            )
+
+            override fun reconhecerPaginaPdf(
+                bytesPdf: ByteArray,
+                paginaIndex: Int,
+                cancelamento: Cancelamento
+            ): ResultadoLeituraMidia = ResultadoLeituraMidia(usouOcr = true, ilegivel = true)
+        }
+    )
 }
