@@ -231,27 +231,33 @@ class FonteUri private constructor(
         fun de(
             contexto: Context,
             uri: Uri,
-            origem: OrigemAnexo = OrigemAnexo.ARQUIVOS
+            origem: OrigemAnexo = OrigemAnexo.ARQUIVOS,
+            nomeInformado: String? = null,
+            mimeInformado: String? = null,
+            tamanhoInformado: Long? = null
         ): FonteUri {
-            var nome = "arquivo"
-            var tamanho: Long? = null
-            runCatching {
-                contexto.contentResolver.query(
-                    uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                    null,
-                    null,
-                    null
-                )?.use { c ->
-                    if (c.moveToFirst()) {
-                        val iNome = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (iNome >= 0 && !c.isNull(iNome)) nome = c.getString(iNome)
-                        val iTamanho = c.getColumnIndex(OpenableColumns.SIZE)
-                        if (iTamanho >= 0 && !c.isNull(iTamanho)) tamanho = c.getLong(iTamanho)
+            var nome = nomeInformado?.takeIf { it.isNotBlank() } ?: "arquivo"
+            var tamanho: Long? = tamanhoInformado
+            if (nomeInformado.isNullOrBlank() || tamanhoInformado == null) {
+                runCatching {
+                    contexto.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            val iNome = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nomeInformado.isNullOrBlank() && iNome >= 0 && !c.isNull(iNome)) nome = c.getString(iNome)
+                            val iTamanho = c.getColumnIndex(OpenableColumns.SIZE)
+                            if (tamanhoInformado == null && iTamanho >= 0 && !c.isNull(iTamanho)) tamanho = c.getLong(iTamanho)
+                        }
                     }
                 }
             }
-            val mime = runCatching { contexto.contentResolver.getType(uri) }.getOrNull()
+            val mime = mimeInformado?.takeIf { it.isNotBlank() }
+                ?: runCatching { contexto.contentResolver.getType(uri) }.getOrNull()
             return FonteUri(contexto, uri, nome, mime, tamanho, origem)
         }
     }

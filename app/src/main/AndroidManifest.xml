@@ -9,6 +9,34 @@
  <application android:label="Tradutor PJ" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+ <intent-filter>
+  <action android:name="android.intent.action.SEND"/>
+  <category android:name="android.intent.category.DEFAULT"/>
+  <data android:mimeType="text/plain"/>
+  <data android:mimeType="text/csv"/>
+  <data android:mimeType="text/comma-separated-values"/>
+  <data android:mimeType="application/csv"/>
+  <data android:mimeType="application/pdf"/>
+  <data android:mimeType="image/*"/>
+  <data android:mimeType="application/vnd.ms-excel"/>
+  <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+  <data android:mimeType="application/msword"/>
+  <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+ </intent-filter>
+ <intent-filter>
+  <action android:name="android.intent.action.SEND_MULTIPLE"/>
+  <category android:name="android.intent.category.DEFAULT"/>
+  <data android:mimeType="text/plain"/>
+  <data android:mimeType="text/csv"/>
+  <data android:mimeType="text/comma-separated-values"/>
+  <data android:mimeType="application/csv"/>
+  <data android:mimeType="application/pdf"/>
+  <data android:mimeType="image/*"/>
+  <data android:mimeType="application/vnd.ms-excel"/>
+  <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+  <data android:mimeType="application/msword"/>
+  <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+ </intent-filter>
  </activity>
  <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/>
