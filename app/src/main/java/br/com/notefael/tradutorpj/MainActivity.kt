@@ -728,6 +728,7 @@ fun MainActivity.Aplicativo() {
     val portabilidadeVm = obterPortabilidadeViewModel()
     val previaPortavel = portabilidadeVm.previaPortavel
     val substituirConflitosPortavel = portabilidadeVm.substituirConflitos
+    val restaurarDaLixeiraPortavel = portabilidadeVm.restaurarDaLixeira
     var revisaoMeuJeito by rememberSaveable { mutableStateOf(0) }
     var mensagemPortavelTexto by rememberSaveable { mutableStateOf<String?>(null) }
     var mensagemPortavelErro by rememberSaveable { mutableStateOf(false) }
@@ -791,12 +792,13 @@ fun MainActivity.Aplicativo() {
         }
     }
     var recarregarPortavel by rememberSaveable { mutableStateOf(0) }
-    fun confirmarPortabilidade(substituir: Boolean) {
+    fun confirmarPortabilidade(substituir: Boolean, restaurarDaLixeira: Boolean = false) {
         val p = portabilidadeVm.previaPortavel ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             controlePortavel.executar(FasePortabilidade.RESTAURANDO) {
-                val r = withContext(Dispatchers.IO) { runCatching { restaurarNaBiblioteca(bib, p, true, substituir) } }
-                    .getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
+                val r = withContext(Dispatchers.IO) {
+                    runCatching { restaurarNaBiblioteca(bib, p, true, substituir, restaurarDaLixeira) }
+                }.getOrElse { ResultadoRestauracao.Falhou("Não foi possível gravar. O acervo anterior foi mantido.") }
                 portabilidadeVm.limparPrevia()
                 definirMensagemPortavel(mensagemResultado(r), erro = r is ResultadoRestauracao.Falhou)
                 // Favoritar ou mexer em coleção grava o conjunto da tela: sem recarregar, apagaria o que acabou de entrar.
@@ -2302,6 +2304,8 @@ fun MainActivity.Aplicativo() {
                                                                 moveuParaLixeira = true
                                                                 lista = removerGrupoDaLista(lista, grupo)
                                                                 lixeira = naLixeira
+                                                                ficha = null
+                                                                fichaId = ""
                                                                 tela = TELA_BIBLIOTECA
                                                             } else {
                                                                 avisoCurto("Não foi possível mover o explicador para a lixeira.")
@@ -2321,20 +2325,31 @@ fun MainActivity.Aplicativo() {
                                                                 duration = SnackbarDuration.Long
                                                             )
                                                             if (acao == SnackbarResult.ActionPerformed) {
-                                                                runCatching {
-                                                                    withContext(NonCancellable) {
-                                                                        Biblioteca.emOrdem {
-                                                                            val ok = bib.restaurarDaLixeira(grupo)
-                                                                            Triple(ok, bib.dao.todas(), bib.dao.lixeira())
+                                                                if (!guardaLixeira.entrar()) {
+                                                                    avisoCurto("Aguarde a operação na lixeira terminar.")
+                                                                } else {
+                                                                    try {
+                                                                        runCatching {
+                                                                            withContext(NonCancellable) {
+                                                                                Biblioteca.emOrdem {
+                                                                                    val ok = bib.restaurarDaLixeira(grupo)
+                                                                                    Triple(ok, bib.dao.todas(), bib.dao.lixeira())
+                                                                                }
+                                                                            }
+                                                                        }.onSuccess { (ok, ativas, naLixeira) ->
+                                                                            lista = ativas
+                                                                            lixeira = naLixeira
+                                                                            if (ok) {
+                                                                                avisoCurto("Explicador restaurado para a biblioteca.")
+                                                                            } else {
+                                                                                avisoCurto("Não foi possível desfazer a exclusão.")
+                                                                            }
+                                                                        }.onFailure {
+                                                                            avisoCurto(it.message ?: "Não foi possível desfazer a exclusão.")
                                                                         }
+                                                                    } finally {
+                                                                        guardaLixeira.liberar()
                                                                     }
-                                                                }.onSuccess { (ok, ativas, naLixeira) ->
-                                                                    if (ok) {
-                                                                        lista = ativas
-                                                                        lixeira = naLixeira
-                                                                    }
-                                                                }.onFailure {
-                                                                    avisoCurto(it.message ?: "Não foi possível desfazer a exclusão.")
                                                                 }
                                                             }
                                                         }
@@ -2386,7 +2401,7 @@ fun MainActivity.Aplicativo() {
                                         PortabilidadeTela(
                                             ctx, bib, previaPortavel, mensagemPortavel, fasePortavel,
                                             { iniciarExportacaoPortavel() }, { if (!controlePortavel.ocupada)importar.launch(arrayOf("application/json")) },
-                                            { substituir -> confirmarPortabilidade(substituir) },
+                                            { substituir, restaurarLixeira -> confirmarPortabilidade(substituir, restaurarLixeira) },
                                             {
                                                 controlePortavel.executarCancelamento {
                                                     portabilidadeVm.limparPrevia()
@@ -2396,7 +2411,9 @@ fun MainActivity.Aplicativo() {
                                             corRascunho = corRascunho,
                                             revisaoEscopo = regras.estado to revisaoMeuJeito,
                                             substituirConflitos = substituirConflitosPortavel,
-                                            onSubstituirConflitosChange = { portabilidadeVm.definirSubstituirConflitos(it) }
+                                            onSubstituirConflitosChange = { portabilidadeVm.definirSubstituirConflitos(it) },
+                                            restaurarDaLixeira = restaurarDaLixeiraPortavel,
+                                            onRestaurarDaLixeiraChange = { portabilidadeVm.definirRestaurarDaLixeira(it) }
                                         )
                                         val versaoApp = remember(ctx) { versaoInstalada(ctx) }
                                         Text(rotuloVersaoApp(versaoApp))
@@ -2967,15 +2984,16 @@ internal fun DetalheConteudo(
         enabled = !apagandoDetalhe && !trocandoCliente,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
     ) {
-        Text(if (apagandoDetalhe) "Apagando…" else "Apagar explicador")
+        Text(if (apagandoDetalhe) "Movendo…" else "Mover para a lixeira")
     }
     if (confirmarApagar) {
+        val verboFicar = if (qtdVersoes == 1) "ficará" else "ficarão"
         AlertDialog(
             onDismissRequest = { if (!apagandoDetalhe) aoAlterarConfirmarApagar(false) },
             title = { Text("Mover para a lixeira?") },
             text = {
                 Text(
-                    "$qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente} ficará na lixeira por 30 dias antes da remoção definitiva."
+                    "$qtdVersoes ${if (qtdVersoes == 1) "versão" else "versões"} de ${ficha.produto} para ${ficha.cliente} $verboFicar na lixeira por 30 dias antes da remoção definitiva."
                 )
             },
             confirmButton = {
@@ -2984,7 +3002,7 @@ internal fun DetalheConteudo(
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = aoConfirmarApagar
-                ) { Text("Apagar") }
+                ) { Text("Mover para a lixeira") }
             },
             dismissButton = {
                 TextButton(

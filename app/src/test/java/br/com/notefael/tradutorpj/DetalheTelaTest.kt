@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -103,22 +104,52 @@ class DetalheTelaTest {
             }
         }
 
-        tela.onNodeWithText("Apagar explicador")
+        tela.onNodeWithText("Mover para a lixeira")
             .performScrollTo()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         tela.waitForIdle()
 
         tela.onNodeWithText("Mover para a lixeira?").assertIsDisplayed()
-        tela.onNodeWithText("Apagar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithText("2 versões de Consórcio para Padaria Fictícia ficarão na lixeira por 30 dias antes da remoção definitiva.")
+            .assertIsDisplayed()
+        tela.onAllNodesWithText("Mover para a lixeira")[1].assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         tela.onNodeWithText("Cancelar").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         restauracao.emulateSavedInstanceStateRestore()
         tela.waitForIdle()
 
         tela.onNodeWithText("Mover para a lixeira?").assertIsDisplayed()
-        tela.onNodeWithText("Apagar").assertIsDisplayed()
+        tela.onAllNodesWithText("Mover para a lixeira")[1].assertIsDisplayed()
         tela.onNodeWithText("Cancelar").assertIsDisplayed()
+    }
+
+    @Test
+    fun detalheUsaSingularParaUmaVersaoEMovendoDuranteOperacao() {
+        tela.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DetalheConteudo(
+                        ficha = v1,
+                        versoesDoGrupo = listOf(v1),
+                        cliente = v1.cliente,
+                        erroCliente = null,
+                        trocandoCliente = false,
+                        apagandoDetalhe = true,
+                        confirmarApagar = true,
+                        aoMudarCliente = {},
+                        aoTrocarCliente = {},
+                        aoAbrirOffline = {},
+                        aoAlterarConfirmarApagar = {},
+                        aoConfirmarApagar = {}
+                    )
+                }
+            }
+        }
+
+        tela.onNodeWithText("Movendo…").performScrollTo().assertIsDisplayed()
+        tela.onNodeWithText("1 versão de Consórcio para Padaria Fictícia ficará na lixeira por 30 dias antes da remoção definitiva.")
+            .assertIsDisplayed()
     }
 
     @Test
@@ -152,7 +183,7 @@ class DetalheTelaTest {
         tela.onNodeWithText("Rascunho v2 ·", substring = true)
             .performScrollTo()
             .assertHeightIsAtLeast(48.dp)
-        tela.onNodeWithText("Apagar explicador")
+        tela.onNodeWithText("Mover para a lixeira")
             .performScrollTo()
             .assertHeightIsAtLeast(48.dp)
         tela.onNodeWithText("Abrir offline")
@@ -184,8 +215,21 @@ class DetalheTelaTest {
             .findAll(trechoDetalhe)
             .count()
         assertTrue(
-            "Apagar explicador e botão Apagar do diálogo devem usar cor de erro",
+            "Botões Mover para a lixeira devem usar cor de erro",
             ocorrenciasErro == 2
+        )
+        val trechoMoverLixeira = mainKt
+            .substringAfter("val ok = bib.excluirComConfirmacao(grupo, true)")
+            .substringBefore("\"Configurações\" ->")
+        assertTrue(
+            "Mover para a lixeira deve limpar ficha e fichaId antes de sair do detalhe",
+            "ficha = null" in trechoMoverLixeira && "fichaId = \"\"" in trechoMoverLixeira
+        )
+        assertTrue(
+            "Desfazer do Snackbar deve serializar via guardaLixeira com liberação em finally e feedback",
+            "guardaLixeira.entrar()" in trechoMoverLixeira &&
+                "guardaLixeira.liberar()" in trechoMoverLixeira &&
+                "Explicador restaurado para a biblioteca." in trechoMoverLixeira
         )
     }
 }

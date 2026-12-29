@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -109,16 +116,19 @@ class ControlePortabilidade(
     }
 }
 
-/** Retém a prévia da importação e a escolha de substituição de conflitos durante rotações da Activity. */
+/** Retém a prévia da importação e as escolhas de conflito/lixeira durante rotações da Activity. */
 internal class PortabilidadeViewModel : ViewModel() {
     var previaPortavel by mutableStateOf<PreviaRestauracao?>(null)
         private set
     var substituirConflitos by mutableStateOf(false)
         private set
+    var restaurarDaLixeira by mutableStateOf(false)
+        private set
 
     fun definirPrevia(previa: PreviaRestauracao?) {
         previaPortavel = previa
         substituirConflitos = false
+        restaurarDaLixeira = false
     }
 
     fun definirSubstituirConflitos(substituir: Boolean) {
@@ -126,9 +136,15 @@ internal class PortabilidadeViewModel : ViewModel() {
         substituirConflitos = substituir
     }
 
+    fun definirRestaurarDaLixeira(restaurar: Boolean) {
+        if (previaPortavel == null) return
+        restaurarDaLixeira = restaurar
+    }
+
     fun limparPrevia() {
         previaPortavel = null
         substituirConflitos = false
+        restaurarDaLixeira = false
     }
 }
 
@@ -197,14 +213,47 @@ fun resumoEscopoBackup(local: AcervoLocal, gruposTemporarios: Set<String> = empt
     )
 }
 
-data class ResumoPrevia(val titulo: String, val linhas: List<String>, val podeConfirmar: Boolean, val conflitos: Int)
+data class ResumoPrevia(
+    val titulo: String,
+    val linhas: List<String>,
+    val podeConfirmar: Boolean,
+    val conflitos: Int,
+    val conflitosAtivos: Int = conflitos,
+    val conflitosNaLixeira: Int = 0,
+    val avisoLixeira: String? = null
+)
+
+private fun textoAvisoLixeiraPrevia(quantidade: Int, menorDiasRestantes: Int?): String {
+    val expiracao = when {
+        menorDiasRestantes == null ->
+            if (quantidade == 1) "expira em até $DIAS_RETENCAO_LIXEIRA dias" else "expiram em até $DIAS_RETENCAO_LIXEIRA dias"
+        menorDiasRestantes <= 0 ->
+            if (quantidade == 1) "expira hoje" else "o mais antigo expira hoje"
+        menorDiasRestantes == 1 ->
+            if (quantidade == 1) "expira em 1 dia" else "expiram em até 1 dia"
+        else ->
+            if (quantidade == 1) "expira em $menorDiasRestantes dias" else "expiram em até $menorDiasRestantes dias"
+    }
+    return if (quantidade == 1) {
+        "1 explicador deste backup está na lixeira ($expiracao). Sem marcar a opção abaixo, ele continua na lixeira."
+    } else {
+        "$quantidade explicadores deste backup estão na lixeira ($expiracao). Sem marcar a opção abaixo, eles continuam na lixeira."
+    }
+}
 
 /** Texto da prévia. Só descreve; quem grava é [restaurarPortavel], depois da confirmação. */
-fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
+fun resumoDaPrevia(previa: PreviaRestauracao, agora: Long = System.currentTimeMillis()): ResumoPrevia {
     val a = previa.acervo
+    val conflitosAtivos = previa.conflitosAtivos
+    val conflitosNaLixeira = previa.conflitosNaLixeira
     val conflitos = previa.totalConflitos
+    val primeiraLinha = if (conflitosNaLixeira > 0) {
+        "Novos: ${a.novos.size} · Conflitos ativos: $conflitosAtivos · Na lixeira: $conflitosNaLixeira · Já existentes: ${a.duplicadas}"
+    } else {
+        "Novos: ${a.novos.size} · Em conflito: $conflitosAtivos · Já existentes: ${a.duplicadas}"
+    }
     val linhas = mutableListOf(
-        "Novos: ${a.novos.size} · Em conflito: $conflitos · Já existentes: ${a.duplicadas}",
+        primeiraLinha,
         "Coleções: ${previa.colecoes.size} · Favoritos: ${previa.favoritos}"
     )
     if (previa.incluiEspacoCompleto) {
@@ -212,13 +261,29 @@ fun resumoDaPrevia(previa: PreviaRestauracao): ResumoPrevia {
         linhas += "Regras pessoais: ${previa.regras} · Meu jeito de escrever: ${if (previa.temMeuJeito) "incluído" else "não incluído"}"
     }
     linhas += "Tudo entra como rascunho para revisão. A aprovação anterior não é restaurada."
-    if (conflitos > 0) {
+    if (conflitosAtivos > 0) {
         linhas += "Conflitos ficam como estão, a menos que você marque substituir. Nada é apagado sem essa escolha."
     }
     if (a.rejeitados.isNotEmpty()) {
         linhas += "${a.rejeitados.size} registro(s) inválido(s). O pacote inteiro é recusado e nada será importado."
     }
-    return ResumoPrevia("Prévia da importação", linhas, previa.podeRestaurar, conflitos)
+    val menorDiasNaLixeira = a.conflitosNaLixeira
+        .mapNotNull { it.local.excluidaEm }
+        .minOfOrNull { diasRestantesNaLixeira(it, agora) }
+    val avisoLixeira = if (conflitosNaLixeira > 0) {
+        textoAvisoLixeiraPrevia(conflitosNaLixeira, menorDiasNaLixeira)
+    } else {
+        null
+    }
+    return ResumoPrevia(
+        titulo = "Prévia da importação",
+        linhas = linhas,
+        podeConfirmar = previa.podeRestaurar,
+        conflitos = conflitos,
+        conflitosAtivos = conflitosAtivos,
+        conflitosNaLixeira = conflitosNaLixeira,
+        avisoLixeira = avisoLixeira
+    )
 }
 
 fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
@@ -230,15 +295,25 @@ fun mensagemResultado(r: ResultadoRestauracao): String = when (r) {
             if (r.regras > 0) add("${r.regras} regra(s)")
             if (r.meuJeito) add("meu jeito de escrever")
         }
+        val avisoLixeira = when {
+            r.mantidosNaLixeira <= 0 -> null
+            r.mantidosNaLixeira == 1 ->
+                "1 explicador deste backup continuou na lixeira (expira em até $DIAS_RETENCAO_LIXEIRA dias)."
+            else ->
+                "${r.mantidosNaLixeira} explicadores deste backup continuaram na lixeira (expiram em até $DIAS_RETENCAO_LIXEIRA dias)."
+        }
         when {
+            r.gravadas.isEmpty() && extras.isEmpty() && avisoLixeira != null ->
+                "Nenhum explicador novo. $avisoLixeira"
             r.gravadas.isEmpty() && extras.isEmpty() ->
                 "Nenhum explicador novo. Os que já estavam aqui ficaram como estavam."
             r.gravadas.isEmpty() ->
-                "Backup restaurado: ${extras.joinToString(", ")}."
+                "Backup restaurado: ${extras.joinToString(", ")}." + (avisoLixeira?.let { " $it" } ?: "")
             extras.isEmpty() ->
-                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão."
+                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão." + (avisoLixeira?.let { " $it" } ?: "")
             else ->
-                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão. Também restaurados: ${extras.joinToString(", ")}."
+                "${r.gravadas.size} explicador(es) importado(s) como rascunho para revisão. Também restaurados: ${extras.joinToString(", ")}." +
+                    (avisoLixeira?.let { " $it" } ?: "")
         }
     }
     is ResultadoRestauracao.Falhou -> r.motivo
@@ -327,7 +402,50 @@ private fun LinhaResumoBackup(
     }
 }
 
+private val IconeLixeira: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "LixeiraPortabilidade",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(6f, 19f)
+            curveTo(6f, 20.1f, 6.9f, 21f, 8f, 21f)
+            horizontalLineTo(16f)
+            curveTo(17.1f, 21f, 18f, 20.1f, 18f, 19f)
+            verticalLineTo(7f)
+            horizontalLineTo(6f)
+            verticalLineTo(19f)
+            close()
+            moveTo(8f, 9f)
+            horizontalLineTo(16f)
+            verticalLineTo(19f)
+            horizontalLineTo(8f)
+            verticalLineTo(9f)
+            close()
+            moveTo(15.5f, 4f)
+            lineTo(14.5f, 3f)
+            horizontalLineTo(9.5f)
+            lineTo(8.5f, 4f)
+            horizontalLineTo(5f)
+            verticalLineTo(6f)
+            horizontalLineTo(19f)
+            verticalLineTo(4f)
+            horizontalLineTo(15.5f)
+            close()
+        }
+    }.build()
+}
+
 private fun formatarContagem(quantidade: Int, singular: String, plural: String): String = "$quantidade ${if (quantidade == 1) singular else plural}"
+
+private fun rotuloRestaurarLixeira(quantidade: Int): String = if (quantidade == 1) {
+    "Restaurar 1 explicador da lixeira como rascunho"
+} else {
+    "Restaurar os $quantidade explicadores da lixeira como rascunho"
+}
 
 @Composable
 fun PortabilidadeTela(
@@ -338,14 +456,17 @@ fun PortabilidadeTela(
     fase: FasePortabilidade = FasePortabilidade.OCIOSA,
     onExportar: () -> Unit,
     onImportar: () -> Unit,
-    onConfirmar: (substituirConflitos: Boolean) -> Unit,
+    onConfirmar: (substituirConflitos: Boolean, restaurarDaLixeira: Boolean) -> Unit,
     onCancelar: () -> Unit,
     medirEspaco: (Context, Biblioteca) -> MedicaoEspaco = ::medirAreaDoApp,
     lerEscopo: (Context, Biblioteca) -> ResumoEscopoBackup = ::resumoEscopoDoApp,
     corRascunho: Color = corDeRascunho(false),
     revisaoEscopo: Any? = Unit,
     substituirConflitos: Boolean? = null,
-    onSubstituirConflitosChange: ((Boolean) -> Unit)? = null
+    onSubstituirConflitosChange: ((Boolean) -> Unit)? = null,
+    restaurarDaLixeira: Boolean? = null,
+    onRestaurarDaLixeiraChange: ((Boolean) -> Unit)? = null,
+    agora: Long = System.currentTimeMillis()
 ) {
     var medicao by remember { mutableStateOf<MedicaoEspaco?>(null) }
     var escopo by remember { mutableStateOf(ResumoEscopoBackup()) }
@@ -363,8 +484,12 @@ fun PortabilidadeTela(
     var substituirLocal by rememberSaveable { mutableStateOf(false) }
     val substituir = substituirConflitos ?: substituirLocal
     val aoMudarSubstituir: (Boolean) -> Unit = onSubstituirConflitosChange ?: { substituirLocal = it }
+    var restaurarLixeiraLocal by rememberSaveable { mutableStateOf(false) }
+    val restaurarLixeira = restaurarDaLixeira ?: restaurarLixeiraLocal
+    val aoMudarRestaurarLixeira: (Boolean) -> Unit = onRestaurarDaLixeiraChange ?: { restaurarLixeiraLocal = it }
     val controlesHabilitados = !fase.ocupada
     val divisorCor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val escuro = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TituloSecao("Exportar e importar")
@@ -435,7 +560,7 @@ fun PortabilidadeTela(
         if (mensagem != null) AvisoDeStatus(mensagem.texto, erro = mensagem.erro)
 
         if (previa != null) {
-            val resumo = resumoDaPrevia(previa)
+            val resumo = resumoDaPrevia(previa, agora)
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -445,8 +570,79 @@ fun PortabilidadeTela(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TituloSecao(resumo.titulo)
                     resumo.linhas.forEach { Text(it) }
-                    if (resumo.podeConfirmar && resumo.conflitos > 0) {
+                    if (resumo.conflitosNaLixeira > 0 && resumo.avisoLixeira != null) {
+                        val fundoCaixaAmbar = if (escuro) Color(0xFF452A08) else Color(0xFFFFE5CC)
+                        val fundoSeloAmbar = if (escuro) Color(0xFF5C380B) else Color(0xFFFFD4A8)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = fundoCaixaAmbar,
+                            contentColor = corRascunho
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = fundoSeloAmbar,
+                                    contentColor = corRascunho
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = IconeLixeira,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = corRascunho
+                                        )
+                                        Text(
+                                            text = "Na lixeira · ${resumo.conflitosNaLixeira}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = corRascunho
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = resumo.avisoLixeira,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = corRascunho
+                                )
+                            }
+                        }
+                    }
+                    if (resumo.podeConfirmar && (resumo.conflitosNaLixeira > 0 || resumo.conflitosAtivos > 0)) {
                         HorizontalDivider(color = divisorCor)
+                    }
+                    if (resumo.podeConfirmar && resumo.conflitosNaLixeira > 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .toggleable(
+                                    value = restaurarLixeira,
+                                    enabled = controlesHabilitados,
+                                    role = Role.Checkbox,
+                                    onValueChange = aoMudarRestaurarLixeira
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = restaurarLixeira,
+                                onCheckedChange = null,
+                                enabled = controlesHabilitados
+                            )
+                            Text(rotuloRestaurarLixeira(resumo.conflitosNaLixeira))
+                        }
+                    }
+                    if (resumo.podeConfirmar && resumo.conflitosAtivos > 0) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -465,18 +661,21 @@ fun PortabilidadeTela(
                                 onCheckedChange = null,
                                 enabled = controlesHabilitados
                             )
-                            Text("Substituir os ${resumo.conflitos} registro(s) locais em conflito")
+                            Text("Substituir os ${resumo.conflitosAtivos} registro(s) locais em conflito")
                         }
                     }
                     if (resumo.podeConfirmar) {
                         Botao("Confirmar importação", enabled = controlesHabilitados) {
-                            val escolha = substituir
+                            val escolhaSubstituir = substituir
+                            val escolhaLixeira = restaurarLixeira
                             if (substituirConflitos == null) substituirLocal = false
-                            onConfirmar(escolha)
+                            if (restaurarDaLixeira == null) restaurarLixeiraLocal = false
+                            onConfirmar(escolhaSubstituir, escolhaLixeira)
                         }
                     }
                     BotaoTerciario("Cancelar importação", enabled = controlesHabilitados) {
                         if (substituirConflitos == null) substituirLocal = false
+                        if (restaurarDaLixeira == null) restaurarLixeiraLocal = false
                         onCancelar()
                     }
                 }

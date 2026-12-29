@@ -1772,8 +1772,8 @@ fun LixeiraConteudo(
 ) {
     val cores = MaterialTheme.colorScheme
     val itens = remember(fichasNaLixeira) { agruparLixeira(fichasNaLixeira) }
-    var confirmarExclusao by remember { mutableStateOf<ItemLixeira?>(null) }
-    var confirmarEsvaziar by remember { mutableStateOf(false) }
+    var confirmarExclusaoGrupo by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmarEsvaziar by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1923,7 +1923,7 @@ fun LixeiraConteudo(
                                 Text("Restaurar", fontWeight = FontWeight.SemiBold)
                             }
                             TextButton(
-                                onClick = { confirmarExclusao = item },
+                                onClick = { confirmarExclusaoGrupo = item.grupo },
                                 enabled = !ocupado,
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -1941,10 +1941,10 @@ fun LixeiraConteudo(
         }
     }
 
-    val alvoExclusao = confirmarExclusao
+    val alvoExclusao = confirmarExclusaoGrupo?.let { grupo -> itens.find { it.grupo == grupo } }
     if (alvoExclusao != null) {
         AlertDialog(
-            onDismissRequest = { if (!ocupado) confirmarExclusao = null },
+            onDismissRequest = { if (!ocupado) confirmarExclusaoGrupo = null },
             title = { Text("Apagar definitivamente?") },
             text = {
                 Text(
@@ -1956,7 +1956,7 @@ fun LixeiraConteudo(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
-                        confirmarExclusao = null
+                        confirmarExclusaoGrupo = null
                         aoApagarDefinitivamente(alvoExclusao.grupo)
                     }
                 ) {
@@ -1967,7 +1967,7 @@ fun LixeiraConteudo(
                 TextButton(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = { confirmarExclusao = null }
+                    onClick = { confirmarExclusaoGrupo = null }
                 ) {
                     Text("Cancelar")
                 }
@@ -1975,7 +1975,7 @@ fun LixeiraConteudo(
         )
     }
 
-    if (confirmarEsvaziar) {
+    if (confirmarEsvaziar && itens.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { if (!ocupado) confirmarEsvaziar = false },
             title = { Text("Esvaziar lixeira?") },

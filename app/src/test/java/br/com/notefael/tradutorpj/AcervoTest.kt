@@ -422,11 +422,26 @@ class AcervoTest {
         assertTrue(analise.novos.isEmpty())
         assertEquals(0, analise.duplicadas)
         assertEquals(listOf("f-conflito"), analise.conflitos.map { it.local.id })
+        assertTrue(analise.conflitosAtivos.isEmpty())
+        assertEquals(listOf("f-conflito"), analise.conflitosNaLixeira.map { it.local.id })
 
-        // Sem confirmar substituição, a ficha na lixeira permanece intacta.
-        assertTrue(b.gravarImportacao(analise, confirmarSubstituicao = false).isEmpty())
+        // Sem confirmar substituição nem restaurar da lixeira, a ficha na lixeira permanece intacta.
+        assertTrue(b.gravarImportacao(analise, confirmarSubstituicao = false, restaurarDaLixeira = false).isEmpty())
         assertTrue(b.dao.todas().isEmpty())
         assertEquals(listOf("f-conflito"), b.dao.lixeira().map { it.id })
         assertTrue(b.arquivo(original).exists())
+
+        // Marcar apenas confirmarSubstituicao não tira a ficha da lixeira.
+        assertTrue(b.gravarImportacao(analise, confirmarSubstituicao = true, restaurarDaLixeira = false).isEmpty())
+        assertTrue(b.dao.todas().isEmpty())
+        assertEquals(listOf("f-conflito"), b.dao.lixeira().map { it.id })
+
+        // Marcar restaurarDaLixeira restaura como rascunho ativo.
+        val restauradas = b.gravarImportacao(analise, confirmarSubstituicao = false, restaurarDaLixeira = true)
+        assertEquals(listOf("f-conflito"), restauradas.map { it.id })
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(listOf("f-conflito"), b.dao.todas().map { it.id })
+        assertTrue(b.dao.todas().all { !it.aprovada && it.excluidaEm == null })
+        assertFalse(b.arquivo(original).exists())
     }
 }
