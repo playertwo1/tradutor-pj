@@ -175,7 +175,7 @@ class RegressaoTest {
         noFundo {
             val b = abrir()
             conferirAcervoAntigo(b)
-            assertEquals(3, b.db.openHelper.readableDatabase.version)
+            assertEquals(4, b.db.openHelper.readableDatabase.version)
             assertTrue(b.revisoes.listar("g-aurora").isEmpty())
             assertEquals(
                 listOf(1 to 1, 3 to 3, 3 to 4),
