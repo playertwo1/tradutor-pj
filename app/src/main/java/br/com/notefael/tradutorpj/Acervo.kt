@@ -172,11 +172,35 @@ private const val FORMATO_ACERVO = "tradutor-pj-acervo"
 private const val MAX_ITENS = 500
 
 /** JSON com chaves ordenadas, para comparar conteúdo e conferir integridade. */
-private fun canonico(v: Any?): String = when (v) {
-    is JSONObject -> v.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { JSONObject.quote(it) + ":" + canonico(v.get(it)) }
-    is JSONArray -> (0 until v.length()).joinToString(",", "[", "]") { canonico(v.get(it)) }
-    is String -> JSONObject.quote(v)
-    else -> v.toString()
+private fun canonico(v: Any?): String = StringBuilder().also { escreverCanonico(it, v) }.toString()
+
+private fun escreverCanonico(sb: StringBuilder, v: Any?) {
+    when (v) {
+        is JSONObject -> {
+            val chaves = ArrayList<String>(v.length())
+            val it = v.keys()
+            while (it.hasNext()) chaves.add(it.next())
+            chaves.sort()
+            sb.append('{')
+            for (i in chaves.indices) {
+                if (i > 0) sb.append(',')
+                val chave = chaves[i]
+                sb.append(JSONObject.quote(chave)).append(':')
+                escreverCanonico(sb, v.get(chave))
+            }
+            sb.append('}')
+        }
+        is JSONArray -> {
+            sb.append('[')
+            for (i in 0 until v.length()) {
+                if (i > 0) sb.append(',')
+                escreverCanonico(sb, v.get(i))
+            }
+            sb.append(']')
+        }
+        is String -> sb.append(JSONObject.quote(v))
+        else -> sb.append(v.toString())
+    }
 }
 
 internal fun fichaParaJson(f: Ficha): JSONObject = JSONObject()
@@ -210,18 +234,29 @@ data class AnaliseAcervo(val novos: List<Ficha>, val duplicadas: Int, val confli
 
 private val idSeguro = Regex("[A-Za-z0-9-]{1,64}")
 
-internal fun validarFichaImportada(f: Ficha) {
+private data class ChaveCabecalho(val produto: String, val cliente: String, val versao: Int)
+
+private data class ChaveVersaoGrupo(val grupo: String, val versao: Int, val cliente: String, val produto: String)
+
+private data class FichaImportada(val ficha: Ficha, val dadosJson: JSONObject)
+
+private fun validarFichaImportadaComDados(f: Ficha): JSONObject {
     require(f.id.matches(idSeguro) && f.grupo.matches(idSeguro)) { "Identificador inválido" }
     require(f.versao >= 1 && f.cliente.length <= 120 && f.produto.isNotBlank() && f.produto.length <= 80) { "Campo inválido" }
-    val leitura = PacoteHibrido.ler(f.dados)
+    val (leitura, raiz) = PacoteHibrido.lerComRaiz(f.dados)
     if (leitura is PacoteHibrido.Leitura.Legado) validar(leitura.dados.optJSONObject("dados") ?: leitura.dados)
+    return raiz
+}
+
+internal fun validarFichaImportada(f: Ficha) {
+    validarFichaImportadaComDados(f)
 }
 
 internal fun fichaValidaParaImportacao(f: Ficha): Boolean = runCatching {
     validarFichaImportada(if (f.id.isEmpty()) f.copy(id = "0") else f)
 }.isSuccess
 
-private fun fichaImportada(o: JSONObject): Ficha {
+private fun fichaImportada(o: JSONObject): FichaImportada {
     // O id vira nome de arquivo: nada de separadores de caminho.
     val id = o.optString("id").ifEmpty { UUID.randomUUID().toString() }
     val grupo = o.getString("grupo")
@@ -230,11 +265,83 @@ private fun fichaImportada(o: JSONObject): Ficha {
         versao = o.getInt("versao"), dados = o.getString("dados"), data = o.getLong("data"),
         prompt = o.optInt("prompt", 1), modelo = o.optInt("modelo", 1), aprovada = false
     )
-    validarFichaImportada(f)
-    return f
+    val dadosJson = validarFichaImportadaComDados(f)
+    return FichaImportada(f, dadosJson)
 }
 
-private fun chaveDeConteudo(f: Ficha) = listOf(f.produto, f.cliente, f.versao.toString(), canonico(JSONObject(f.dados))).joinToString("\u0000")
+private fun analisarItens(total: Int, itemEm: (Int) -> JSONObject, locais: List<Ficha>): AnaliseAcervo {
+    require(total in 1..MAX_ITENS) { "Acervo vazio ou grande demais" }
+    val novos = mutableListOf<Ficha>()
+    val conflitos = mutableListOf<Conflito>()
+    val rejeitados = mutableListOf<Rejeitado>()
+    var duplicadas = 0
+    val ativosPorCabecalho = HashMap<ChaveCabecalho, MutableList<Ficha>>(locais.size)
+    val conhecidosPorCabecalho = HashMap<ChaveCabecalho, HashSet<String>>()
+    val primeiroImportadoPorCabecalho = HashMap<ChaveCabecalho, JSONObject>(total)
+    val localPorId = HashMap<String, Ficha>(locais.size)
+    val localPorGrupoVersao = HashMap<ChaveVersaoGrupo, Ficha>(locais.size)
+    val clienteProdutoPorGrupo = HashMap<String, MutableSet<Pair<String, String>>>()
+    for (l in locais) {
+        if (l.excluidaEm == null) {
+            ativosPorCabecalho.getOrPut(ChaveCabecalho(l.produto, l.cliente, l.versao)) { ArrayList(1) }.add(l)
+        }
+        localPorId.putIfAbsent(l.id, l)
+        localPorGrupoVersao.putIfAbsent(ChaveVersaoGrupo(l.grupo, l.versao, l.cliente, l.produto), l)
+        clienteProdutoPorGrupo.getOrPut(l.grupo) { HashSet(2) }.add(l.cliente to l.produto)
+    }
+    fun registrarConteudoUnico(f: Ficha, dadosJson: JSONObject): Boolean {
+        val cab = ChaveCabecalho(f.produto, f.cliente, f.versao)
+        var conhecidos = conhecidosPorCabecalho[cab]
+        if (conhecidos == null) {
+            val locaisAtivos = ativosPorCabecalho.remove(cab)
+            val anterior = primeiroImportadoPorCabecalho.remove(cab)
+            if (locaisAtivos == null && anterior == null) {
+                primeiroImportadoPorCabecalho[cab] = dadosJson
+                return true
+            }
+            conhecidos = HashSet<String>((locaisAtivos?.size ?: 0) + 2)
+            if (locaisAtivos != null) {
+                for (l in locaisAtivos) {
+                    runCatching { canonico(JSONObject(l.dados)) }.getOrNull()?.let { conhecidos.add(it) }
+                }
+            }
+            if (anterior != null) {
+                conhecidos.add(canonico(anterior))
+            }
+            conhecidosPorCabecalho[cab] = conhecidos
+        }
+        return conhecidos.add(canonico(dadosJson))
+    }
+    val idsNovos = HashSet<String>(total)
+    val gruposTrocados = HashMap<Triple<String, String, String>, String>()
+    for (i in 0 until total) {
+        val importada = runCatching { fichaImportada(itemEm(i)) }.getOrElse {
+            rejeitados += Rejeitado(i + 1, "Registro inválido")
+            null
+        } ?: continue
+        var f = importada.ficha
+        if (!registrarConteudoUnico(f, importada.dadosJson)) {
+            duplicadas++
+            continue
+        }
+        val local = localPorId[f.id]
+            ?: localPorGrupoVersao[ChaveVersaoGrupo(f.grupo, f.versao, f.cliente, f.produto)]
+        if (local != null) {
+            conflitos += Conflito(local, f)
+            continue
+        }
+        // Mesmo grupo com outro cliente ou produto é outro atendimento.
+        val paresGrupo = clienteProdutoPorGrupo[f.grupo]
+        if (paresGrupo != null && (paresGrupo.size > 1 || (f.cliente to f.produto) !in paresGrupo)) {
+            f = f.copy(grupo = gruposTrocados.getOrPut(Triple(f.grupo, f.cliente, f.produto)) { UUID.randomUUID().toString() })
+        }
+        if (!idsNovos.add(f.id)) f = f.copy(id = UUID.randomUUID().toString())
+        novos += f
+    }
+    return AnaliseAcervo(novos, duplicadas, conflitos, rejeitados)
+}
+
+internal fun analisarAcervo(itens: List<JSONObject>, locais: List<Ficha>): AnaliseAcervo = analisarItens(itens.size, itens::get, locais)
 
 /**
  * Lê o arquivo sem gravar nada. Aceita o acervo com soma e a lista antiga (0.1.0).
@@ -248,40 +355,7 @@ fun analisarAcervo(texto: String, locais: List<Ficha>): AnaliseAcervo {
         require(raiz.getString("formato") == FORMATO_ACERVO && raiz.getInt("versao") == 1) { "Formato de acervo desconhecido" }
         raiz.getJSONArray("itens").also { require(sha256Hex(canonico(it)) == raiz.getString("sha256")) { "Arquivo corrompido ou alterado" } }
     }
-    require(itens.length() in 1..MAX_ITENS) { "Acervo vazio ou grande demais" }
-    val novos = mutableListOf<Ficha>()
-    val conflitos = mutableListOf<Conflito>()
-    val rejeitados = mutableListOf<Rejeitado>()
-    var duplicadas = 0
-    val conhecidos = locais.filter { it.excluidaEm == null }
-        .mapNotNull { runCatching { chaveDeConteudo(it) }.getOrNull() }
-        .toMutableSet()
-    val idsNovos = mutableSetOf<String>()
-    val gruposTrocados = mutableMapOf<List<String>, String>()
-    for (i in 0 until itens.length()) {
-        var f = runCatching { fichaImportada(itens.getJSONObject(i)) }.getOrElse {
-            rejeitados += Rejeitado(i + 1, "Registro inválido")
-            null
-        } ?: continue
-        if (!conhecidos.add(chaveDeConteudo(f))) {
-            duplicadas++
-            continue
-        }
-        val doGrupo = locais.filter { it.grupo == f.grupo }
-        val local = locais.find { it.id == f.id }
-            ?: doGrupo.find { it.versao == f.versao && it.cliente == f.cliente && it.produto == f.produto }
-        if (local != null) {
-            conflitos += Conflito(local, f)
-            continue
-        }
-        // Mesmo grupo com outro cliente ou produto é outro atendimento.
-        if (doGrupo.any { it.cliente != f.cliente || it.produto != f.produto }) {
-            f = f.copy(grupo = gruposTrocados.getOrPut(listOf(f.grupo, f.cliente, f.produto)) { UUID.randomUUID().toString() })
-        }
-        if (!idsNovos.add(f.id)) f = f.copy(id = UUID.randomUUID().toString())
-        novos += f
-    }
-    return AnaliseAcervo(novos, duplicadas, conflitos, rejeitados)
+    return analisarItens(itens.length(), itens::getJSONObject, locais)
 }
 
 fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(texto, dao.todas() + dao.lixeira())

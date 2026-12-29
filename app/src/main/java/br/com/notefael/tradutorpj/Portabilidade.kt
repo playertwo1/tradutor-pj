@@ -2,6 +2,7 @@ package br.com.notefael.tradutorpj
 
 import android.content.Context
 import java.io.File
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -364,12 +365,15 @@ private fun mesclarListaMateriais(
     substituirConflitos: Boolean
 ): Triple<List<Material>, Int, Int> {
     val resultado = locais.toMutableList()
+    val indices = HashMap<String, Int>(resultado.size)
+    resultado.forEachIndexed { i, item -> indices.putIfAbsent(item.id, i) }
     var alterados = 0
     var conflitos = 0
     for (m in vindos) {
         if (m.temporario) continue
-        val indice = resultado.indexOfFirst { it.id == m.id }
-        if (indice < 0) {
+        val indice = indices[m.id]
+        if (indice == null) {
+            indices[m.id] = resultado.size
             resultado += m
             alterados++
         } else if (resultado[indice] != m) {
@@ -389,11 +393,14 @@ private fun mesclarListaMemorias(
     substituirConflitos: Boolean
 ): Triple<List<MemoriaLocal>, Int, Int> {
     val resultado = locais.toMutableList()
+    val indices = HashMap<String, Int>(resultado.size)
+    resultado.forEachIndexed { i, item -> indices.putIfAbsent(item.id, i) }
     var alteradas = 0
     var conflitos = 0
     for (m in vindas) {
-        val indice = resultado.indexOfFirst { it.id == m.id }
-        if (indice < 0) {
+        val indice = indices[m.id]
+        if (indice == null) {
+            indices[m.id] = resultado.size
             resultado += m
             alteradas++
         } else if (resultado[indice] != m) {
@@ -512,12 +519,15 @@ private fun mesclarRegras(
     substituirConflitos: Boolean
 ): MesclaRegras {
     val resultado = local.regras.toMutableList()
+    val indices = HashMap<String, Int>(resultado.size)
+    resultado.forEachIndexed { i, item -> indices.putIfAbsent(item.id, i) }
     var alteradas = 0
     var conflitos = 0
     for (r in importado.regras) {
         if (r.destino.escopo == Escopo.CONVERSA) continue
-        val indice = resultado.indexOfFirst { it.id == r.id }
-        if (indice < 0) {
+        val indice = indices[r.id]
+        if (indice == null) {
+            indices[r.id] = resultado.size
             resultado += r
             alteradas++
         } else if (resultado[indice] != r) {
@@ -528,7 +538,8 @@ private fun mesclarRegras(
             }
         }
     }
-    val correcoes = (local.correcoes + importado.correcoes.filter { it !in local.correcoes }).takeLast(200)
+    val correcoesLocais = HashSet(local.correcoes)
+    val correcoes = (local.correcoes + importado.correcoes.filter { it !in correcoesLocais }).takeLast(200)
     val recusadas = local.recusadas + importado.recusadas
     return MesclaRegras(
         estado = EstadoRegras(resultado, correcoes, recusadas),
@@ -579,12 +590,14 @@ class PreviaRestauracao internal constructor(
     val totalConflitos get() = acervo.conflitos.size + conflitosConhecimento + conflitosRegras + (if (conflitoMeuJeito) 1 else 0)
 }
 
+private data class AssinaturaFicha(val cliente: String, val produto: String, val versao: Int, val dados: String)
+
 private fun analisarConteudo(c: ConteudoPortavel, locais: List<Ficha>): AnaliseAcervo {
     val todas = c.todasFichas
     if (todas.isEmpty() && c.esquema >= ESQUEMA_PORTAVEL) {
         return AnaliseAcervo(emptyList(), 0, emptyList(), emptyList())
     }
-    return analisarAcervo(JSONArray().apply { todas.forEach { put(it) } }.toString(), locais)
+    return analisarAcervo(todas, locais)
 }
 
 fun previaRestauracao(texto: String, locais: List<Ficha>): PreviaRestauracao = previaRestauracao(texto, AcervoLocal(fichas = locais))
@@ -698,40 +711,57 @@ fun restaurarPortavel(
             novas.forEach(destino::gravar)
 
             // Grupo do pacote -> grupo local. A importação pode ter separado atendimentos (H9).
-            val vinculos = mutableMapOf<String, MutableSet<String>>()
+            val grupoNovoPorId = HashMap<String, String>(analise.novos.size)
+            for (f in analise.novos) grupoNovoPorId.putIfAbsent(f.id, f.grupo)
+            val conflitoLocalPorImportadaId = HashMap<String, Ficha>(analise.conflitos.size)
+            for (c in analise.conflitos) conflitoLocalPorImportadaId.putIfAbsent(c.importada.id, c.local)
+            val localPorId = HashMap<String, Ficha>(local.fichas.size)
+            for (f in local.fichas) localPorId.putIfAbsent(f.id, f)
+            var localPorAssinatura: HashMap<AssinaturaFicha, Ficha>? = null
+            fun buscarLocalPorAssinatura(cliente: String, produto: String, versao: Int, dados: String): Ficha? {
+                val mapa = localPorAssinatura ?: HashMap<AssinaturaFicha, Ficha>(local.fichas.size).also { m ->
+                    for (f in local.fichas) {
+                        m.putIfAbsent(AssinaturaFicha(f.cliente, f.produto, f.versao, f.dados), f)
+                    }
+                    localPorAssinatura = m
+                }
+                return mapa[AssinaturaFicha(cliente, produto, versao, dados)]
+            }
+
+            val vinculos = HashMap<String, MutableSet<String>>()
             conteudo.todasFichas.forEach { o ->
                 val id = o.optString("id")
                 val cliente = o.getString("cliente")
                 val produto = o.getString("produto")
-                val alvo = analise.novos.find { it.id == id }?.grupo
+                val alvo = grupoNovoPorId[id]
                     ?: (
-                        analise.conflitos.find { it.importada.id == id }?.local
-                            ?: local.fichas.find { it.id == id }
-                            ?: local.fichas.find {
-                                it.cliente == cliente &&
-                                    it.produto == produto &&
-                                    it.versao == o.getInt("versao") &&
-                                    it.dados == o.getString("dados")
-                            }
+                        conflitoLocalPorImportadaId[id]
+                            ?: localPorId[id]
+                            ?: buscarLocalPorAssinatura(cliente, produto, o.getInt("versao"), o.getString("dados"))
                         )?.takeIf { it.cliente == cliente && it.produto == produto }?.grupo
                 if (alvo != null) vinculos.getOrPut(o.getString("grupo")) { mutableSetOf() } += alvo
             }
             fun mapear(grupos: Set<String>) = grupos.flatMap { vinculos[it].orEmpty() }.toSet()
 
-            var colecoes = local.colecoes.colecoes
+            val colecoes = local.colecoes.colecoes.toMutableList()
+            val colecaoPorId = HashMap<String, Int>(colecoes.size)
+            val colecaoPorNome = HashMap<String, Int>(colecoes.size)
+            colecoes.forEachIndexed { indice, c ->
+                colecaoPorId.putIfAbsent(c.id, indice)
+                colecaoPorNome.putIfAbsent(c.nome.lowercase(Locale.ROOT), indice)
+            }
             conteudo.colecoes.colecoes.forEach { vinda ->
-                val existente = colecoes.find { it.id == vinda.id }
-                    ?: colecoes.find { it.nome.equals(vinda.nome, ignoreCase = true) }
-                colecoes = if (existente == null) {
-                    colecoes + vinda.copy(grupos = mapear(vinda.grupos))
+                val nomeChave = vinda.nome.lowercase(Locale.ROOT)
+                val indice = colecaoPorId[vinda.id] ?: colecaoPorNome[nomeChave]
+                val gruposMapeados = mapear(vinda.grupos)
+                if (indice == null) {
+                    val novoIndice = colecoes.size
+                    colecoes.add(vinda.copy(grupos = gruposMapeados))
+                    colecaoPorId.putIfAbsent(vinda.id, novoIndice)
+                    colecaoPorNome.putIfAbsent(nomeChave, novoIndice)
                 } else {
-                    colecoes.map {
-                        if (it === existente) {
-                            it.copy(grupos = it.grupos + mapear(vinda.grupos))
-                        } else {
-                            it
-                        }
-                    }
+                    val existente = colecoes[indice]
+                    colecoes[indice] = existente.copy(grupos = existente.grupos + gruposMapeados)
                 }
             }
             destino.definir(Preferencia(CHAVE_COLECOES, gravarColecoes(EstadoColecoes(colecoes))))
@@ -742,10 +772,19 @@ fun restaurarPortavel(
                 destino.definir(mesclaRegras.estado.paraPreferencia())
             }
 
-            val depois = destino.ler().fichas
-            substitutas.map { it.grupo }.distinct()
-                .filter { g -> depois.none { it.grupo == g && it.aprovada } }
-                .forEach(destino::excluirAprovacao)
+            if (substitutas.isNotEmpty()) {
+                val idsSubstituidos = substitutas.mapTo(HashSet(substitutas.size)) { it.id }
+                val gruposAprovados = HashSet<String>()
+                for (f in local.fichas) {
+                    if (f.aprovada && f.id !in idsSubstituidos) gruposAprovados.add(f.grupo)
+                }
+                val gruposVerificados = HashSet<String>(substitutas.size)
+                for (s in substitutas) {
+                    if (gruposVerificados.add(s.grupo) && s.grupo !in gruposAprovados) {
+                        destino.excluirAprovacao(s.grupo)
+                    }
+                }
+            }
 
             val mesclaConhecimento = conteudo.conhecimento?.let {
                 mesclarConhecimento(

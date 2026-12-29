@@ -23,7 +23,16 @@ object PacoteHibrido {
     /** Aceita registro legado 0.1.0 e o pacote novo. Campos inesperados no envelope são recusados. */
     fun ler(texto: String): Leitura {
         require(texto.length <= MAX_DOCUMENTO) { "Documento excede o limite" }
+        return lerObjeto(JSONObject(texto))
+    }
+
+    internal fun lerComRaiz(texto: String): Pair<Leitura, JSONObject> {
+        require(texto.length <= MAX_DOCUMENTO) { "Documento excede o limite" }
         val raiz = JSONObject(texto)
+        return lerObjeto(raiz) to raiz
+    }
+
+    private fun lerObjeto(raiz: JSONObject): Leitura {
         if (!raiz.has("formato")) return Leitura.Legado(raiz.also(::validarLegado))
         val versao = textoObrigatorio(raiz, "formato")
         return when (versao) {
