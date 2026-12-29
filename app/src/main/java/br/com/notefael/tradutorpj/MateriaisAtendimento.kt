@@ -899,6 +899,16 @@ class MateriaisAtendimentoEstado(
         salvar()
     }
 
+    /**
+     * Remove o anexo apenas se ele ainda existir no atendimento atual. Evita falha ao refazer foto
+     * depois de recriação da tela, quando um anexo anterior com falha não foi restaurado do disco.
+     */
+    fun removerSePresente(id: String): Boolean {
+        if (anexos.itens().none { it.id == id }) return false
+        remover(id)
+        return true
+    }
+
     fun alternarLinha(id: String, numero: Int) {
         if (revisoesOcr[id]?.bloqueadoParaEnvio == true) {
             aviso = "Confirme os valores de baixa confiança do OCR antes de selecionar linhas."
@@ -1010,6 +1020,41 @@ internal enum class AbaMateriais(val rotulo: String) {
 }
 
 internal fun resumoTrechosNoPedido(quantidade: Int): String = if (quantidade == 1) "1 trecho no pedido" else "$quantidade trechos no pedido"
+
+internal suspend fun ingerirFotoCamera(
+    estado: MateriaisAtendimentoEstado,
+    arquivoTemporario: File,
+    substituirId: String?,
+    carregarFonte: suspend () -> FonteAnexo?,
+    iniciarLeitura: (id: String, aoTerminar: () -> Unit) -> Unit
+) {
+    var leituraIniciada = false
+    try {
+        val fonte = try {
+            carregarFonte()
+        } catch (cancelado: CancellationException) {
+            throw cancelado
+        } catch (_: Exception) {
+            null
+        } ?: return
+        if (substituirId != null) {
+            estado.removerSePresente(substituirId)
+        }
+        val ids = estado.receber(listOf(fonte))
+        if (ids.isNotEmpty()) {
+            ids.forEach { id ->
+                iniciarLeitura(id) { apagarArquivoTemporarioCamera(arquivoTemporario) }
+                leituraIniciada = true
+            }
+        }
+    } finally {
+        if (!leituraIniciada) {
+            withContext(NonCancellable + Dispatchers.IO) {
+                apagarArquivoTemporarioCamera(arquivoTemporario)
+            }
+        }
+    }
+}
 
 private val iconeExpandir: ImageVector by lazy {
     ImageVector.Builder("Expandir", 24.dp, 24.dp, 24f, 24f).apply {
@@ -1197,28 +1242,15 @@ fun MateriaisAtendimento(
 
             fun fotografar(uri: Uri, arquivoTemporario: File, substituirId: String?) {
                 escopo.launch {
-                    val fonte = runCatching {
-                        withContext(Dispatchers.IO) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
-                    }.getOrNull()
-                    if (fonte == null) {
-                        withContext(NonCancellable + Dispatchers.IO) {
-                            apagarArquivoTemporarioCamera(arquivoTemporario)
-                        }
-                        return@launch
-                    }
-                    if (substituirId != null) {
-                        e.remover(substituirId)
-                    }
-                    val ids = e.receber(listOf(fonte))
-                    if (ids.isEmpty()) {
-                        withContext(NonCancellable + Dispatchers.IO) {
-                            apagarArquivoTemporarioCamera(arquivoTemporario)
-                        }
-                    } else {
-                        ids.forEach { id ->
-                            ler(id) { apagarArquivoTemporarioCamera(arquivoTemporario) }
-                        }
-                    }
+                    ingerirFotoCamera(
+                        estado = e,
+                        arquivoTemporario = arquivoTemporario,
+                        substituirId = substituirId,
+                        carregarFonte = {
+                            withContext(Dispatchers.IO) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
+                        },
+                        iniciarLeitura = { id, aoTerminar -> ler(id, aoTerminar) }
+                    )
                 }
             }
 

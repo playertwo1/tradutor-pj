@@ -668,4 +668,27 @@ class MateriaisAtendimentoTest {
         assertTrue(concluido.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(despachos.get() >= 1)
     }
+
+    @Test
+    fun removerSePresenteIgnoraIdAusenteERemoveAnexoExistente() {
+        val id = repositorio().rascunhoAtual()
+        val estado = abrir(repositorio(), id)
+        val (a, b) = ler(estado, texto("a.txt", "Linha A1"), texto("b.txt", "Linha B1"))
+        estado.alternarLinha(a, 1)
+        estado.incluirNoPedido()
+        val copiaA = copiaFisica(estado.itens.single { it.id == a }.caminho)
+        val copiaB = copiaFisica(estado.itens.single { it.id == b }.caminho)
+
+        assertFalse(estado.removerSePresente("id-inexistente"))
+        assertEquals(2, estado.itens.size)
+        assertTrue(copiaA.isFile)
+        assertTrue(copiaB.isFile)
+
+        assertTrue(estado.removerSePresente(a))
+        assertEquals(EstadoAnexo.Removido, estado.itens.single { it.id == a }.estado)
+        assertFalse(copiaA.exists())
+        assertTrue(copiaB.isFile)
+        assertFalse(estado.linhas.containsKey(a))
+        assertTrue(estado.incluidos.isEmpty())
+    }
 }
