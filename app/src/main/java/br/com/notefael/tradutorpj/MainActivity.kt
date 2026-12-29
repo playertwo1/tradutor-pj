@@ -1162,6 +1162,10 @@ fun MainActivity.Aplicativo() {
         if (tela == "Apresentar") {
             if (sessaoControles.isNotBlank())sessaoControles = conservarControles(sessaoControles, PassoApresentacao.SAIR)
         }
+        if (historicoAberto) {
+            fecharHistorico()
+            return
+        }
         saindo.value = true
         soltarDitado(FimCaptura.PAUSA)
         cancelarAcesso()
