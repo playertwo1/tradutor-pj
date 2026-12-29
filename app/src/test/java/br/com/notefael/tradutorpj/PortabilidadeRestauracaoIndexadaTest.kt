@@ -489,6 +489,7 @@ class PortabilidadeRestauracaoIndexadaTest {
 
     @Test fun benchmarkQuinhentasFichasPreviaERestauracaoIndexadasReduzemLatenciaMantendoEstadoIdentico() {
         val detalhe = "Simulação de capital de giro e fluxo de caixa empresarial com revisão periódica çãõéáíóú. ".repeat(40)
+        val textoMaterial = "Condições gerais de linha de crédito empresarial, prazos, carência e garantias aceitas. ".repeat(20)
         // 500 locais: 400 ativas + 100 na lixeira
         val fichasLocais = (1..500).map { i ->
             ficha(
@@ -551,12 +552,12 @@ class PortabilidadeRestauracaoIndexadaTest {
         }
 
         val materiaisLocais = (1..200).map { i ->
-            Material("mat-$i", null, "Material $i", "Geral", "Manual", "Conteúdo local do material $i", null, false)
+            Material("mat-$i", null, "Material $i", "Geral", "Manual", "Conteúdo local $i: $textoMaterial", null, false)
         }
         val materiaisImportados = (1..100).map { i ->
-            Material("mat-$i", null, "Material $i rev", "Geral", "Manual", "Conteúdo atualizado $i", null, false)
+            Material("mat-$i", null, "Material $i rev", "Geral", "Manual", "Conteúdo atualizado $i: $textoMaterial", null, false)
         } + (201..300).map { i ->
-            Material("mat-$i", null, "Material novo $i", "Geral", "Manual", "Conteúdo novo $i", null, false)
+            Material("mat-$i", null, "Material novo $i", "Geral", "Manual", "Conteúdo novo $i: $textoMaterial", null, false)
         }
 
         val memoriasLocais = (1..200).map { i ->
@@ -625,47 +626,49 @@ class PortabilidadeRestauracaoIndexadaTest {
                         }
 
                         // Aquecimento de JIT + validação de paridade completa
-                        val (estadoBaselineWarm, aprovacoesBaselineWarm) = executarBaselineRestauracao(
-                            pacote.texto,
-                            local,
-                            substituirConflitos = true,
-                            simularLeitura = { lerDoRoom() }
-                        )
-                        val (estadoOtimWarm, aprovacoesOtimWarm) = executarOtimizado()
-                        assertEquals(estadoBaselineWarm, estadoOtimWarm)
-                        assertEquals(aprovacoesBaselineWarm, aprovacoesOtimWarm)
-
-                        fun medirMedianaMs(rodadas: Int = 3, bloco: () -> Unit): Double {
-                            val tempos = DoubleArray(rodadas)
-                            for (i in 0 until rodadas) {
-                                val inicio = System.nanoTime()
-                                bloco()
-                                tempos[i] = (System.nanoTime() - inicio) / 1_000_000.0
-                            }
-                            tempos.sort()
-                            return tempos[rodadas / 2]
-                        }
-
-                        var estadoBaseline: AcervoLocal? = null
-                        var aprovacoesBaseline: List<String>? = null
-                        val duracaoBaselineMs = medirMedianaMs {
-                            val (e, a) = executarBaselineRestauracao(
+                        repeat(2) {
+                            val (estadoBaselineWarm, aprovacoesBaselineWarm) = executarBaselineRestauracao(
                                 pacote.texto,
                                 local,
                                 substituirConflitos = true,
                                 simularLeitura = { lerDoRoom() }
                             )
-                            estadoBaseline = e
-                            aprovacoesBaseline = a
+                            val (estadoOtimWarm, aprovacoesOtimWarm) = executarOtimizado()
+                            assertEquals(estadoBaselineWarm, estadoOtimWarm)
+                            assertEquals(aprovacoesBaselineWarm, aprovacoesOtimWarm)
                         }
 
+                        val rodadas = 5
+                        val temposBaseline = DoubleArray(rodadas)
+                        val temposOtimizado = DoubleArray(rodadas)
+                        var estadoBaseline: AcervoLocal? = null
+                        var aprovacoesBaseline: List<String>? = null
                         var estadoOtimizado: AcervoLocal? = null
                         var aprovacoesOtimizadas: List<String>? = null
-                        val duracaoOtimizadaMs = medirMedianaMs {
-                            val (e, a) = executarOtimizado()
-                            estadoOtimizado = e
-                            aprovacoesOtimizadas = a
+
+                        for (i in 0 until rodadas) {
+                            val inicioBase = System.nanoTime()
+                            val (eb, ab) = executarBaselineRestauracao(
+                                pacote.texto,
+                                local,
+                                substituirConflitos = true,
+                                simularLeitura = { lerDoRoom() }
+                            )
+                            temposBaseline[i] = (System.nanoTime() - inicioBase) / 1_000_000.0
+                            estadoBaseline = eb
+                            aprovacoesBaseline = ab
+
+                            val inicioOtim = System.nanoTime()
+                            val (eo, ao) = executarOtimizado()
+                            temposOtimizado[i] = (System.nanoTime() - inicioOtim) / 1_000_000.0
+                            estadoOtimizado = eo
+                            aprovacoesOtimizadas = ao
                         }
+
+                        temposBaseline.sort()
+                        temposOtimizado.sort()
+                        val duracaoBaselineMs = temposBaseline[rodadas / 2]
+                        val duracaoOtimizadaMs = temposOtimizado[rodadas / 2]
 
                         assertEquals(estadoBaseline, estadoOtimizado)
                         assertEquals(aprovacoesBaseline, aprovacoesOtimizadas)

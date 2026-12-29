@@ -260,7 +260,7 @@ fun exportarPortavel(local: AcervoLocal, gruposTemporarios: Set<String> = emptyS
 
 // ---- M54.3 · Prévia e restauração ----
 
-private class ConteudoPortavel(
+internal class ConteudoPortavel(
     val esquema: Int,
     val fichas: List<JSONObject>,
     val rascunhos: List<JSONObject>,
@@ -588,6 +588,10 @@ class PreviaRestauracao internal constructor(
     val podeRestaurar get() = acervo.rejeitados.isEmpty()
     val incluiEspacoCompleto get() = esquema >= ESQUEMA_PORTAVEL
     val totalConflitos get() = acervo.conflitos.size + conflitosConhecimento + conflitosRegras + (if (conflitoMeuJeito) 1 else 0)
+
+    /** Pacote já validado por [previaRestauracao]; evita re-parsear [texto] dentro da transação Room. */
+    @Transient
+    internal var conteudoPreparado: ConteudoPortavel? = null
 }
 
 private data class AssinaturaFicha(val cliente: String, val produto: String, val versao: Int, val dados: String)
@@ -632,7 +636,9 @@ fun previaRestauracao(texto: String, local: AcervoLocal): PreviaRestauracao {
         conflitosConhecimento = mesclaConhecimento?.conflitos ?: 0,
         conflitosRegras = mesclaRegras?.conflitos ?: 0,
         conflitoMeuJeito = mesclaJeito?.conflito == true
-    )
+    ).apply {
+        conteudoPreparado = conteudo
+    }
 }
 
 /** Onde a restauração grava. [transacao] precisa desfazer todas as gravações se a ação lançar. */
@@ -693,7 +699,7 @@ fun restaurarPortavel(
             val local = destino.ler()
             // Antes de qualquer gravação: lojas ilegíveis no aparelho não podem ser trocadas em silêncio.
             check(!local.colecoesIlegiveis) { MOTIVO_COLECOES_ILEGIVEIS }
-            val conteudo = abrirPacote(previa.texto)
+            val conteudo = previa.conteudoPreparado ?: abrirPacote(previa.texto)
             if (conteudo.conhecimento != null) check(!local.conhecimentoIlegivel) { MOTIVO_CONHECIMENTO_ILEGIVEL }
             if (conteudo.regras != null) check(!local.regrasIlegiveis) { MOTIVO_REGRAS_ILEGIVEIS }
             if (conteudo.meuJeito != null) check(!local.meuJeitoIlegivel) { MOTIVO_MEU_JEITO_ILEGIVEL }
