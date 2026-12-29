@@ -1,5 +1,6 @@
 package br.com.notefael.tradutorpj
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -261,6 +262,9 @@ fun extrairCompartilhamento(intent: Intent?, origemApp: String? = null): Compart
             }
         }
     }
+
+    // A Activity é exportada: um URI file:// de outro app poderia apontar para arquivos privados deste.
+    uris.removeAll { it.scheme != ContentResolver.SCHEME_CONTENT }
 
     if (texto == null && assunto == null && uris.isEmpty()) return null
     return CompartilhamentoBruto(

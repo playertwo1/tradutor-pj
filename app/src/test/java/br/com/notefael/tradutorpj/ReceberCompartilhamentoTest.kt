@@ -141,6 +141,26 @@ class ReceberCompartilhamentoTest {
         assertEquals(listOf(uri1), brutoClip!!.uris)
     }
 
+    @Test fun extrairCompartilhamentoDescartaUrisQueNaoSaoContent() {
+        val privado = Uri.parse("file:///data/data/br.com.notefael.tradutorpj/databases/biblioteca.db")
+        val valido = Uri.parse("content://teste/cotacao.pdf")
+        assertNull(
+            extrairCompartilhamento(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, privado)
+                }
+            )
+        )
+        val misto = extrairCompartilhamento(
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(privado, valido))
+            }
+        )
+        assertEquals(listOf(valido), misto!!.uris)
+    }
+
     @Test fun prepararCompartilhamentoCopiaParaCachePrivadoEEnforcaLimitesAnexo() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val arquivoValido = criarArquivoExterno("Cotação_Consórcio_Beta.txt", "Taxa de administração: 14%\nPrazo: 80 meses".toByteArray())
