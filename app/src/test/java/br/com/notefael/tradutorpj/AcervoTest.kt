@@ -250,6 +250,102 @@ class AcervoTest {
         }
     }
 
+    @Test fun migracaoVersao3Para4PreservaDadosECriaIndices() {
+        val arquivo = contexto.getDatabasePath("biblioteca.db").apply { parentFile!!.mkdirs() }
+        val revisaoJson = Revisao("r1", "g1", 1, null, Conteudo("Texto", emptyList(), mapOf("valor" to 1000.0), emptyList())).paraJson()
+        val excluidaEm = 1_800_000_000_000L
+        SQLiteDatabase.openOrCreateDatabase(arquivo, null).use { db ->
+            db.execSQL("CREATE TABLE `Ficha` (`id` TEXT NOT NULL, `grupo` TEXT NOT NULL, `produto` TEXT NOT NULL, `cliente` TEXT NOT NULL, `versao` INTEGER NOT NULL, `dados` TEXT NOT NULL, `data` INTEGER NOT NULL, `prompt` INTEGER NOT NULL, `modelo` INTEGER NOT NULL, `aprovada` INTEGER NOT NULL, `excluidaEm` INTEGER, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE `Preferencia` (`chave` TEXT NOT NULL, `valor` TEXT NOT NULL, PRIMARY KEY(`chave`))")
+            db.execSQL("CREATE TABLE `RevisaoGravada` (`id` TEXT NOT NULL, `atendimentoId` TEXT NOT NULL, `numero` INTEGER NOT NULL, `origemId` TEXT, `conteudo` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE `Aprovacao` (`atendimentoId` TEXT NOT NULL, `revisaoId` TEXT NOT NULL, PRIMARY KEY(`atendimentoId`))")
+            db.execSQL("INSERT INTO Ficha VALUES ('f1','g1','Consórcio','Padaria Aurora Ltda',1,'{}',10,10,9,1,NULL)")
+            db.execSQL("INSERT INTO Ficha VALUES ('f2','g2','Consórcio','Oficina Boreal',1,'{}',20,10,9,1,$excluidaEm)")
+            db.execSQL("INSERT INTO Preferencia VALUES ('tema','Claro')")
+            db.execSQL("INSERT INTO RevisaoGravada VALUES ('r1','g1',1,NULL,?)", arrayOf(revisaoJson))
+            db.execSQL("INSERT INTO Aprovacao VALUES ('g1','r1')")
+            db.version = 3
+        }
+        noFundo { b ->
+            val ativa = b.dao.todas().single()
+            assertEquals("f1", ativa.id)
+            assertNull(ativa.excluidaEm)
+            val lixeira = b.dao.lixeira().single()
+            assertEquals("f2", lixeira.id)
+            assertEquals(excluidaEm, lixeira.excluidaEm)
+            assertEquals(Preferencia("tema", "Claro"), b.dao.preferencias().single())
+            assertEquals(1, b.revisoes.listar("g1").size)
+            assertEquals("r1", b.revisoes.aprovada("g1"))
+
+            val indices = mutableSetOf<String>()
+            b.db.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'index'").use { cursor ->
+                while (cursor.moveToNext()) {
+                    indices += cursor.getString(0)
+                }
+            }
+            assertTrue(indices.contains("index_Ficha_grupo"))
+            assertTrue(indices.contains("index_Ficha_excluidaEm"))
+            assertTrue(indices.contains("index_RevisaoGravada_atendimentoId"))
+        }
+    }
+
+    @Test fun expurgoEEsvaziamentoComMaisDeMilGruposFatiaLotesEPreservaGruposMistos() = noFundo { b ->
+        val t0 = 1_800_000_000_000L
+        val conteudo = Conteudo("Revisão em lote", emptyList(), mapOf("valor" to 1000.0), emptyList())
+
+        fun popularLixeiraGrande(prefixo: String, totalOrfaos: Int, totalMistos: Int, excluidaEm: Long) {
+            b.db.runInTransaction {
+                for (i in 1..totalOrfaos) {
+                    val g = "$prefixo-orfao-$i"
+                    b.dao.gravar(ficha("$prefixo-o-$i", grupo = g).copy(excluidaEm = excluidaEm))
+                    val revId = "rev-$g"
+                    b.db.revisoes().gravar(RevisaoGravada(revId, g, 1, null, Revisao(revId, g, 1, null, conteudo).paraJson()))
+                    b.db.revisoes().aprovar(Aprovacao(g, revId))
+                }
+                for (i in 1..totalMistos) {
+                    val g = "$prefixo-misto-$i"
+                    b.dao.gravar(ficha("$prefixo-ma-$i", grupo = g, versao = 1))
+                    b.dao.gravar(ficha("$prefixo-ml-$i", grupo = g, versao = 2).copy(excluidaEm = excluidaEm))
+                    val revId = "rev-$g"
+                    b.db.revisoes().gravar(RevisaoGravada(revId, g, 1, null, Revisao(revId, g, 1, null, conteudo).paraJson()))
+                    b.db.revisoes().aprovar(Aprovacao(g, revId))
+                }
+            }
+        }
+
+        // 1. Expurgo automático com 1.050 grupos vencidos (> limite de 999 variáveis do SQLite)
+        popularLixeiraGrande("exp", totalOrfaos = 1030, totalMistos = 20, excluidaEm = t0)
+        assertEquals(1050, b.expurgarLixeiraExpirada(agora = t0 + 30 * MS_POR_DIA))
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(20, b.dao.todas().size)
+        for (i in listOf(1, 500, 501, 1000, 1030)) {
+            val g = "exp-orfao-$i"
+            assertTrue(b.revisoes.listar(g).isEmpty())
+            assertNull(b.revisoes.aprovada(g))
+        }
+        for (i in listOf(1, 10, 20)) {
+            val g = "exp-misto-$i"
+            assertEquals(1, b.revisoes.listar(g).size)
+            assertEquals("rev-$g", b.revisoes.aprovada(g))
+        }
+
+        // 2. Esvaziar lixeira com 1.050 grupos (> limite de 999 variáveis do SQLite)
+        popularLixeiraGrande("esv", totalOrfaos = 1030, totalMistos = 20, excluidaEm = t0 + 10 * MS_POR_DIA)
+        assertEquals(1050, b.esvaziarLixeira())
+        assertTrue(b.dao.lixeira().isEmpty())
+        assertEquals(40, b.dao.todas().size)
+        for (i in listOf(1, 500, 501, 1000, 1030)) {
+            val g = "esv-orfao-$i"
+            assertTrue(b.revisoes.listar(g).isEmpty())
+            assertNull(b.revisoes.aprovada(g))
+        }
+        for (i in listOf(1, 10, 20)) {
+            val g = "esv-misto-$i"
+            assertEquals(1, b.revisoes.listar(g).size)
+            assertEquals("rev-$g", b.revisoes.aprovada(g))
+        }
+    }
+
     @Test fun lixeiraMoveTodasAsVersoesRestauraEApagaDefinitivamente() = noFundo { b ->
         val v1 = ficha("v1", cliente = "Padaria Aurora Ltda", aprovada = true, versao = 1, grupo = "g-aurora")
         val v2 = ficha("v2", cliente = "Padaria Aurora Ltda", aprovada = false, versao = 2, grupo = "g-aurora")

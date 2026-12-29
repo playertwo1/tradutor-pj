@@ -72,6 +72,9 @@ class ConsultasBibliotecaTest {
 
         override fun moverParaLixeira(grupo: String, excluidaEm: Long): Int = real.moverParaLixeira(grupo, excluidaEm)
         override fun restaurarDaLixeira(grupo: String): Int = real.restaurarDaLixeira(grupo)
+        override fun itensExpiradosNaLixeira(limite: Long): List<IdEGrupo> = real.itensExpiradosNaLixeira(limite)
+        override fun itensNaLixeira(): List<IdEGrupo> = real.itensNaLixeira()
+        override fun gruposExistentes(grupos: List<String>): List<String> = real.gruposExistentes(grupos)
         override fun gruposExpiradosNaLixeira(limite: Long): List<String> = real.gruposExpiradosNaLixeira(limite)
         override fun gruposNaLixeira(): List<String> = real.gruposNaLixeira()
         override fun idsNaLixeiraDoGrupo(grupo: String): List<String> = real.idsNaLixeiraDoGrupo(grupo)
@@ -110,12 +113,23 @@ class ConsultasBibliotecaTest {
             normalizado.startsWith("SELECT * FROM Ficha", ignoreCase = true) &&
                 (!normalizado.contains(" WHERE ", ignoreCase = true) || normalizado.contains("WHERE excluidaEm IS NULL", ignoreCase = true))
         }
+
+        fun consultasDadosSql(): List<String> = sqls.filter { sql ->
+            val normalizado = sql.trim().uppercase()
+            val ehDmlOuSelect = normalizado.startsWith("SELECT ") ||
+                normalizado.startsWith("DELETE ") ||
+                normalizado.startsWith("UPDATE ") ||
+                normalizado.startsWith("INSERT ")
+            ehDmlOuSelect &&
+                normalizado != "SELECT CHANGES()" &&
+                !normalizado.contains("ROOM_TABLE_MODIFICATION_LOG")
+        }
     }
 
     private fun criarAmbiente(nomeBanco: String = "teste-${System.nanoTime()}.db"): AmbienteTeste {
         val sqls = CopyOnWriteArrayList<String>()
         val db = Room.databaseBuilder(contexto, Banco::class.java, nomeBanco)
-            .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3)
+            .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4)
             .setQueryCallback(
                 RoomDatabase.QueryCallback { sql, _ -> sqls.add(sql) },
                 Executor { it.run() }
@@ -583,6 +597,221 @@ class ConsultasBibliotecaTest {
                 "draft10x=${nsRascunhoAntes / 1_000_000}ms(${bytesRascunhoAntes / 1024}KiB)->${nsRascunhoDepois / 1_000_000}ms(${bytesRascunhoDepois}B), " +
                 "delete=${nsExclusaoAntes / 1_000_000}ms(${bytesExclusaoAntes / 1024}KiB)->${nsExclusaoDepois / 1_000_000}ms(${bytesExclusaoDepois}B), " +
                 "pointLookup=${nsPontoAntes / 1_000_000}ms(${bytesPontoAntes / 1024}KiB,todas=$leiturasPontoAntes)->${nsPontoDepois / 1_000_000}ms(${bytesPontoDepois / 1024}KiB,todas=$leiturasPontoDepois,porId=$chamadasPorIdDepois,maxVersao=$chamadasMaxVersaoDepois)"
+        )
+    }
+
+    @Test
+    fun expurgoEEsvaziamentoDaLixeiraExecutamConsultasEmLoteLimitadas() = noFundo {
+        val amb = criarAmbiente()
+        val b = amb.bib
+        val t0 = 1_800_000_000_000L
+        val conteudo = Conteudo("Explicação fictícia", emptyList(), mapOf("valor" to 1000.0), emptyList())
+
+        fun gravarRevisaoEAprovacao(grupo: String, sufixo: String) {
+            val revId = "rev-$grupo-$sufixo"
+            b.db.revisoes().gravar(RevisaoGravada(revId, grupo, 1, null, Revisao(revId, grupo, 1, null, conteudo).paraJson()))
+            b.db.revisoes().aprovar(Aprovacao(grupo, revId))
+        }
+
+        // 40 grupos só-lixeira vencidos, 10 grupos mistos vencidos, 10 grupos só-lixeira recentes, 5 grupos ativos
+        b.db.runInTransaction {
+            for (i in 1..40) {
+                val g = "g-exp-$i"
+                val f = ficha("exp-$i", grupo = g, aprovada = true).copy(excluidaEm = t0)
+                b.dao.gravar(f)
+                b.arquivo(f).writeText("<html>$g</html>")
+                File(contexto.filesDir, nomeTemp(f.id)).writeText("<html>tmp-$g</html>")
+                gravarRevisaoEAprovacao(g, "1")
+            }
+            for (i in 1..10) {
+                val g = "g-misto-$i"
+                val ativa = ficha("misto-ativa-$i", grupo = g, versao = 1, aprovada = true)
+                val expirada = ficha("misto-exp-$i", grupo = g, versao = 2, aprovada = true).copy(excluidaEm = t0)
+                b.dao.gravar(ativa)
+                b.dao.gravar(expirada)
+                b.arquivo(ativa).writeText("<html>ativa-$g</html>")
+                b.arquivo(expirada).writeText("<html>exp-$g</html>")
+                File(contexto.filesDir, nomeTemp(expirada.id)).writeText("<html>tmp-$g</html>")
+                gravarRevisaoEAprovacao(g, "1")
+            }
+            for (i in 1..10) {
+                val g = "g-rec-$i"
+                val f = ficha("rec-$i", grupo = g, aprovada = true).copy(excluidaEm = t0 + 15 * MS_POR_DIA)
+                b.dao.gravar(f)
+                b.arquivo(f).writeText("<html>$g</html>")
+                gravarRevisaoEAprovacao(g, "1")
+            }
+            for (i in 1..5) {
+                val g = "g-ativo-$i"
+                b.dao.gravar(ficha("ativo-$i", grupo = g, aprovada = true))
+                gravarRevisaoEAprovacao(g, "1")
+            }
+        }
+
+        // 1. Expurgo automático de 50 grupos vencidos (40 órfãos + 10 mistos) deve rodar no máximo 5 consultas SQL
+        amb.limparMetricas()
+        val expurgados = b.expurgarLixeiraExpirada(agora = t0 + 30 * MS_POR_DIA)
+        val sqlsExpurgo = amb.consultasDadosSql()
+
+        assertEquals(50, expurgados)
+        assertTrue("Esperado <= 5 consultas SQL, obtido ${sqlsExpurgo.size}: $sqlsExpurgo", sqlsExpurgo.size <= 5)
+        assertEquals(0, amb.dao.chamadasIdsDoGrupo.get())
+
+        for (i in 1..40) {
+            val g = "g-exp-$i"
+            assertTrue(b.revisoes.listar(g).isEmpty())
+            assertNull(b.revisoes.aprovada(g))
+            assertFalse(File(contexto.filesDir, "exp-$i.html").exists())
+            assertFalse(File(contexto.filesDir, nomeTemp("exp-$i")).exists())
+        }
+        for (i in 1..10) {
+            val g = "g-misto-$i"
+            assertEquals(1, b.revisoes.listar(g).size)
+            assertEquals("rev-$g-1", b.revisoes.aprovada(g))
+            assertTrue(File(contexto.filesDir, "misto-ativa-$i.html").exists())
+            assertFalse(File(contexto.filesDir, "misto-exp-$i.html").exists())
+            assertFalse(File(contexto.filesDir, nomeTemp("misto-exp-$i")).exists())
+        }
+        assertEquals(10, b.dao.lixeira().size)
+
+        // 2. Esvaziar lixeira com 10 grupos só-lixeira + 5 grupos mistos deve rodar no máximo 5 consultas SQL
+        b.db.runInTransaction {
+            for (i in 1..5) {
+                val g = "g-misto-$i"
+                val extra = ficha("misto-lixo-$i", grupo = g, versao = 3, aprovada = true).copy(excluidaEm = t0 + 20 * MS_POR_DIA)
+                b.dao.gravar(extra)
+                b.arquivo(extra).writeText("<html>extra-$g</html>")
+            }
+        }
+
+        amb.limparMetricas()
+        val esvaziados = b.esvaziarLixeira()
+        val sqlsEsvaziar = amb.consultasDadosSql()
+
+        assertEquals(15, esvaziados)
+        assertTrue("Esperado <= 5 consultas SQL, obtido ${sqlsEsvaziar.size}: $sqlsEsvaziar", sqlsEsvaziar.size <= 5)
+        assertEquals(0, amb.dao.chamadasIdsDoGrupo.get())
+        assertTrue(b.dao.lixeira().isEmpty())
+
+        for (i in 1..10) {
+            val g = "g-rec-$i"
+            assertTrue(b.revisoes.listar(g).isEmpty())
+            assertNull(b.revisoes.aprovada(g))
+            assertFalse(File(contexto.filesDir, "rec-$i.html").exists())
+        }
+        for (i in 1..5) {
+            val g = "g-misto-$i"
+            assertEquals(1, b.revisoes.listar(g).size)
+            assertEquals("rev-$g-1", b.revisoes.aprovada(g))
+            assertTrue(File(contexto.filesDir, "misto-ativa-$i.html").exists())
+            assertFalse(File(contexto.filesDir, "misto-lixo-$i.html").exists())
+        }
+
+        // 3. Lixeira vazia executa apenas 1 SELECT e nenhum IN ()
+        amb.limparMetricas()
+        assertEquals(0, b.expurgarLixeiraExpirada(agora = t0 + 60 * MS_POR_DIA))
+        assertEquals(1, amb.consultasDadosSql().size)
+
+        amb.limparMetricas()
+        assertEquals(0, b.esvaziarLixeira())
+        assertEquals(1, amb.consultasDadosSql().size)
+    }
+
+    @Test
+    fun benchmarkExpurgoLixeiraConfirmaReducaoDeConsultasEIndices() = noFundo {
+        val totalGruposLixeira = 100
+        val totalGruposAtivos = 20
+        val t0 = 1_800_000_000_000L
+        val conteudo = Conteudo("Explicação de benchmark", emptyList(), mapOf("valor" to 2500.0), emptyList())
+
+        fun popular(b: Biblioteca) {
+            b.db.runInTransaction {
+                for (i in 1..totalGruposAtivos) {
+                    val g = "bench-ativo-$i"
+                    b.dao.gravar(ficha("ba-$i", grupo = g, aprovada = true))
+                    val revId = "rev-$g"
+                    b.db.revisoes().gravar(RevisaoGravada(revId, g, 1, null, Revisao(revId, g, 1, null, conteudo).paraJson()))
+                    b.db.revisoes().aprovar(Aprovacao(g, revId))
+                }
+                for (i in 1..totalGruposLixeira) {
+                    val g = "bench-lixo-$i"
+                    b.dao.gravar(ficha("bl-$i", grupo = g, aprovada = true).copy(excluidaEm = t0))
+                    val revId = "rev-$g"
+                    b.db.revisoes().gravar(RevisaoGravada(revId, g, 1, null, Revisao(revId, g, 1, null, conteudo).paraJson()))
+                    b.db.revisoes().aprovar(Aprovacao(g, revId))
+                }
+            }
+        }
+
+        fun explainPlan(db: Banco, sql: String): String {
+            val linhas = mutableListOf<String>()
+            db.openHelper.readableDatabase.query("EXPLAIN QUERY PLAN $sql").use { cursor ->
+                while (cursor.moveToNext()) {
+                    linhas += cursor.getString(cursor.columnCount - 1)
+                }
+            }
+            return linhas.joinToString(" | ")
+        }
+
+        // Antes: laço N+1 (3 consultas iniciais + 3 consultas por grupo)
+        val ambAntes = criarAmbiente("bench-antes-${System.nanoTime()}.db")
+        popular(ambAntes.bib)
+        ambAntes.limparMetricas()
+        val tAntes = System.nanoTime()
+        ambAntes.bib.db.runInTransaction {
+            val grupos = ambAntes.bib.dao.gruposNaLixeira()
+            ambAntes.bib.dao.idsNaLixeira()
+            ambAntes.bib.dao.excluirTodaLixeira()
+            grupos.forEach { grupo ->
+                if (ambAntes.bib.dao.idsDoGrupo(grupo).isEmpty()) {
+                    ambAntes.bib.db.revisoes().excluir(grupo)
+                    ambAntes.bib.db.revisoes().excluirAprovacao(grupo)
+                }
+            }
+        }
+        val msAntes = (System.nanoTime() - tAntes) / 1_000_000.0
+        val consultasAntes = ambAntes.consultasDadosSql().size
+
+        // Depois: consultas em lote com índices Room
+        val ambDepois = criarAmbiente("bench-depois-${System.nanoTime()}.db")
+        popular(ambDepois.bib)
+
+        val planoExcluidaEm = explainPlan(
+            ambDepois.bib.db,
+            "SELECT id, grupo FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= $t0"
+        )
+        val planoGrupo = explainPlan(
+            ambDepois.bib.db,
+            "SELECT DISTINCT grupo FROM Ficha WHERE grupo IN ('bench-lixo-1', 'bench-lixo-2')"
+        )
+        val planoRevisao = explainPlan(
+            ambDepois.bib.db,
+            "DELETE FROM RevisaoGravada WHERE atendimentoId IN ('bench-lixo-1', 'bench-lixo-2')"
+        )
+
+        ambDepois.limparMetricas()
+        val tDepois = System.nanoTime()
+        val removidos = ambDepois.bib.esvaziarLixeira()
+        val msDepois = (System.nanoTime() - tDepois) / 1_000_000.0
+        val consultasDepois = ambDepois.consultasDadosSql().size
+
+        assertEquals(totalGruposLixeira, removidos)
+        assertEquals(3 + 3 * totalGruposLixeira, consultasAntes)
+        assertTrue("Esperado <= 5 consultas SQL, obtido $consultasDepois", consultasDepois <= 5)
+        assertTrue("Plano esperado com index_Ficha_excluidaEm: $planoExcluidaEm", planoExcluidaEm.contains("index_Ficha_excluidaEm"))
+        assertTrue("Plano esperado com index_Ficha_grupo: $planoGrupo", planoGrupo.contains("index_Ficha_grupo"))
+        assertTrue("Plano esperado com index_RevisaoGravada_atendimentoId: $planoRevisao", planoRevisao.contains("index_RevisaoGravada_atendimentoId"))
+        assertEquals(totalGruposAtivos, ambDepois.bib.dao.todas().size)
+        assertTrue(ambDepois.bib.dao.lixeira().isEmpty())
+        assertTrue(ambDepois.bib.revisoes.listar("bench-lixo-1").isEmpty())
+        assertNull(ambDepois.bib.revisoes.aprovada("bench-lixo-1"))
+        assertEquals(1, ambDepois.bib.revisoes.listar("bench-ativo-1").size)
+
+        println(
+            "BENCHMARK(lixeira $totalGruposLixeira grupos): " +
+                "queries=$consultasAntes->$consultasDepois, " +
+                "tempo=${"%.2f".format(msAntes)}ms->${"%.2f".format(msDepois)}ms, " +
+                "planos=[$planoExcluidaEm; $planoGrupo; $planoRevisao]"
         )
     }
 }
