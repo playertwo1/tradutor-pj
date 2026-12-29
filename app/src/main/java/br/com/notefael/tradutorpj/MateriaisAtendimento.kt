@@ -1012,7 +1012,7 @@ class MateriaisAtendimentoEstado(
     }
 }
 
-internal enum class AbaMateriais(val rotulo: String) {
+enum class AbaMateriais(val rotulo: String) {
     ARQUIVOS("Arquivos"),
     BASE("Base"),
     LINK_PUBLICO("Link público"),
@@ -1096,6 +1096,12 @@ private val iconeRecolher: ImageVector by lazy {
 @Composable
 fun MateriaisAtendimento(
     recarregar: Int = 0,
+    expandirSolicitacao: Int = 0,
+    abaSolicitada: AbaMateriais? = null,
+    compartilhamentoPendente: EntregaArquivosCompartilhados? = null,
+    aoConsumirCompartilhamento: (String) -> Unit = {},
+    avisoBaseExterno: String? = null,
+    avisoBaseExternoErro: Boolean = false,
     aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {}
 ) {
     val contexto = LocalContext.current
@@ -1103,6 +1109,7 @@ fun MateriaisAtendimento(
     val repositorio = remember { repositorioDeMateriais(contexto) }
     var falhaNaCarga by remember { mutableStateOf(false) }
     var expandido by rememberSaveable { mutableStateOf(false) }
+    var ultimoExpandirAplicado by rememberSaveable { mutableStateOf(0) }
     var abaAtiva by rememberSaveable { mutableStateOf(AbaMateriais.ARQUIVOS) }
     // Identidade do atendimento: lida do disco e igual até a ficha ser gerada (ver vincularRascunhoAoGrupo).
     val atendimentoId by produceState<String?>(null, repositorio, recarregar) {
@@ -1138,6 +1145,34 @@ fun MateriaisAtendimento(
     var procurarLink by rememberSaveable { mutableStateOf("") }
     DisposableEffect(consulta) { onDispose { consulta.cancelar() } }
 
+    fun lerAnexo(alvo: MateriaisAtendimentoEstado, id: String, aoTerminar: () -> Unit = {}) {
+        escopo.launch {
+            alvo.atualizar()
+            var revisao: RevisaoOcrAnexo? = null
+            try {
+                revisao = withContext(Dispatchers.IO) { alvo.processarEmSegundoPlano(id) }
+            } catch (cancelado: CancellationException) {
+                throw cancelado
+            } catch (_: Exception) {
+                // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
+            } finally {
+                withContext(NonCancellable) {
+                    alvo.aplicarRevisaoOcr(id, revisao)
+                    alvo.atualizar()
+                    alvo.salvar()
+                    withContext(Dispatchers.IO) { aoTerminar() }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(expandirSolicitacao, abaSolicitada) {
+        if (expandirSolicitacao > ultimoExpandirAplicado) {
+            ultimoExpandirAplicado = expandirSolicitacao
+            expandido = true
+            abaSolicitada?.let { abaAtiva = it }
+        }
+    }
     LaunchedEffect(estado, recarregar) {
         val alvo = estado ?: return@LaunchedEffect
         falhaNaCarga = false
@@ -1146,6 +1181,46 @@ fun MateriaisAtendimento(
             alvo.aplicar(dados)
         } catch (e: Exception) {
             falhaNaCarga = true
+        }
+    }
+    LaunchedEffect(estado, estado?.carregado, compartilhamentoPendente) {
+        val entrega = compartilhamentoPendente ?: return@LaunchedEffect
+        val alvo = estado ?: return@LaunchedEffect
+        if (!alvo.carregado) return@LaunchedEffect
+        if (entrega.atendimentoIdAlvo != null && alvo.atendimentoId != entrega.atendimentoIdAlvo) return@LaunchedEffect
+        expandido = true
+        abaAtiva = AbaMateriais.ARQUIVOS
+        aoConsumirCompartilhamento(entrega.id)
+        val fontes = withContext(Dispatchers.IO) {
+            entrega.arquivos.mapNotNull { item ->
+                val arquivo = item.arquivoTemporario ?: return@mapNotNull null
+                if (!arquivo.exists()) return@mapNotNull null
+                FonteUri.de(
+                    contexto = contexto,
+                    uri = Uri.fromFile(arquivo),
+                    origem = OrigemAnexo.COMPARTILHADO,
+                    nomeInformado = item.nome,
+                    mimeInformado = item.mime,
+                    tamanhoInformado = item.tamanho
+                )
+            }
+        }
+        if (fontes.isEmpty()) {
+            withContext(NonCancellable + Dispatchers.IO) { entrega.limpar() }
+            return@LaunchedEffect
+        }
+        val ids = alvo.receber(fontes)
+        if (ids.isEmpty()) {
+            withContext(NonCancellable + Dispatchers.IO) { entrega.limpar() }
+        } else {
+            val restantes = java.util.concurrent.atomic.AtomicInteger(ids.size)
+            ids.forEach { id ->
+                lerAnexo(alvo, id) {
+                    if (restantes.decrementAndGet() == 0) {
+                        entrega.limpar()
+                    }
+                }
+            }
         }
     }
     LaunchedEffect(estado?.carregado, estado?.incluidos) {
@@ -1213,24 +1288,7 @@ fun MateriaisAtendimento(
             }
 
             fun ler(id: String, aoTerminar: () -> Unit = {}) {
-                escopo.launch {
-                    e.atualizar()
-                    var revisao: RevisaoOcrAnexo? = null
-                    try {
-                        revisao = withContext(Dispatchers.IO) { e.processarEmSegundoPlano(id) }
-                    } catch (cancelado: CancellationException) {
-                        throw cancelado
-                    } catch (_: Exception) {
-                        // Falha de leitura já fica registrada no próprio anexo ou no estado atual.
-                    } finally {
-                        withContext(NonCancellable) {
-                            e.aplicarRevisaoOcr(id, revisao)
-                            e.atualizar()
-                            e.salvar()
-                            withContext(Dispatchers.IO) { aoTerminar() }
-                        }
-                    }
-                }
+                lerAnexo(e, id, aoTerminar)
             }
 
             fun escolher(uris: List<Uri>) {
@@ -1363,7 +1421,9 @@ fun MateriaisAtendimento(
                         aoAlterarBase = { nova -> e.alterarBase(nova) },
                         aoAlternarTrecho = { t -> e.alternarTrecho(t) },
                         aoAlterarSessao = { nova -> e.alterarSessao(nova) },
-                        aoRemoverFonte = { id -> e.removerFonte(id) }
+                        aoRemoverFonte = { id -> e.removerFonte(id) },
+                        avisoExterno = avisoBaseExterno,
+                        avisoExternoErro = avisoBaseExternoErro
                     )
                     AbaMateriais.LINK_PUBLICO -> BlocoLinkPublico(
                         consulta = consulta,

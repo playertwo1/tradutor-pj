@@ -18,7 +18,7 @@ const val promptVersao = 10
 const val modeloVersao = 9
 val produtos = listOf("Consórcio", "SAC × Price", "Capital de giro", "Antecipação")
 
-@Entity
+@Entity(indices = [Index(value = ["grupo"]), Index(value = ["excluidaEm"])])
 data class Ficha(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val grupo: String,
@@ -39,6 +39,8 @@ data class Ficha(
 
 @Entity
 data class Preferencia(@PrimaryKey val chave: String, val valor: String)
+
+data class IdEGrupo(val id: String, val grupo: String)
 
 @Dao interface Catalogo {
     @Query("SELECT * FROM Ficha WHERE excluidaEm IS NULL ORDER BY data DESC")
@@ -61,6 +63,15 @@ data class Preferencia(@PrimaryKey val chave: String, val valor: String)
 
     @Query("UPDATE Ficha SET excluidaEm = NULL WHERE grupo = :grupo AND excluidaEm IS NOT NULL")
     fun restaurarDaLixeira(grupo: String): Int
+
+    @Query("SELECT id, grupo FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
+    fun itensExpiradosNaLixeira(limite: Long): List<IdEGrupo>
+
+    @Query("SELECT id, grupo FROM Ficha WHERE excluidaEm IS NOT NULL")
+    fun itensNaLixeira(): List<IdEGrupo>
+
+    @Query("SELECT DISTINCT grupo FROM Ficha WHERE grupo IN (:grupos)")
+    fun gruposExistentes(grupos: List<String>): List<String>
 
     @Query("SELECT DISTINCT grupo FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
     fun gruposExpiradosNaLixeira(limite: Long): List<String>
@@ -99,14 +110,15 @@ data class Preferencia(@PrimaryKey val chave: String, val valor: String)
     fun excluir(grupo: String)
 }
 
-@Database(entities = [Ficha::class, Preferencia::class, RevisaoGravada::class, Aprovacao::class], version = 3, exportSchema = false)
+@Database(entities = [Ficha::class, Preferencia::class, RevisaoGravada::class, Aprovacao::class], version = 4, exportSchema = false)
 abstract class Banco : RoomDatabase() {
     abstract fun catalogo(): Catalogo
     abstract fun revisoes(): CatalogoRevisoes
 }
 class Biblioteca internal constructor(val contexto: Context, val db: Banco, val dao: Catalogo = db.catalogo()) {
-    constructor(contexto: Context) : this(contexto, Room.databaseBuilder(contexto, Banco::class.java, "biblioteca.db").addMigrations(MIGRACAO_1_2, MIGRACAO_2_3).build())
+    constructor(contexto: Context) : this(contexto, Room.databaseBuilder(contexto, Banco::class.java, "biblioteca.db").addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4).build())
     companion object {
+        internal const val TAMANHO_LOTE_SQLITE = 500
         private var doApp: Biblioteca? = null
         private val gravacao = Mutex()
 
@@ -122,22 +134,33 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
     }
     val revisoes = RepositorioRoom(db.revisoes())
 
+    private fun excluirRevisoesDeGruposOrfaos(grupos: List<String>) {
+        if (grupos.isEmpty()) return
+        val existentes = HashSet<String>()
+        grupos.chunked(TAMANHO_LOTE_SQLITE).forEach { lote ->
+            existentes.addAll(dao.gruposExistentes(lote))
+        }
+        val orfaos = grupos.filterNot { it in existentes }
+        if (orfaos.isEmpty()) return
+        val catalogoRevisoes = db.revisoes()
+        orfaos.chunked(TAMANHO_LOTE_SQLITE).forEach { lote ->
+            catalogoRevisoes.excluirEmLote(lote)
+            catalogoRevisoes.excluirAprovacoesEmLote(lote)
+        }
+    }
+
     /** Remove definitivamente apenas versões na lixeira há 30 dias ou mais, preservando versões ativas ou não vencidas. */
     fun expurgarLixeiraExpirada(agora: Long = System.currentTimeMillis()): Int {
         val limite = agora - RETENCAO_LIXEIRA_MS
         var grupos = emptyList<String>()
         var ids = emptyList<String>()
         db.runInTransaction {
-            grupos = dao.gruposExpiradosNaLixeira(limite)
-            if (grupos.isEmpty()) return@runInTransaction
-            ids = dao.idsExpiradosNaLixeira(limite)
+            val itens = dao.itensExpiradosNaLixeira(limite)
+            if (itens.isEmpty()) return@runInTransaction
+            ids = itens.map { it.id }
+            grupos = itens.mapTo(LinkedHashSet()) { it.grupo }.toList()
             dao.excluirExpiradosDaLixeira(limite)
-            grupos.forEach { grupo ->
-                if (dao.idsDoGrupo(grupo).isEmpty()) {
-                    db.revisoes().excluir(grupo)
-                    db.revisoes().excluirAprovacao(grupo)
-                }
-            }
+            excluirRevisoesDeGruposOrfaos(grupos)
         }
         ids.forEach {
             arquivoPorId(it).delete()
@@ -170,16 +193,12 @@ class Biblioteca internal constructor(val contexto: Context, val db: Banco, val 
         var grupos = emptyList<String>()
         var ids = emptyList<String>()
         db.runInTransaction {
-            grupos = dao.gruposNaLixeira()
-            if (grupos.isEmpty()) return@runInTransaction
-            ids = dao.idsNaLixeira()
+            val itens = dao.itensNaLixeira()
+            if (itens.isEmpty()) return@runInTransaction
+            ids = itens.map { it.id }
+            grupos = itens.mapTo(LinkedHashSet()) { it.grupo }.toList()
             dao.excluirTodaLixeira()
-            grupos.forEach { grupo ->
-                if (dao.idsDoGrupo(grupo).isEmpty()) {
-                    db.revisoes().excluir(grupo)
-                    db.revisoes().excluirAprovacao(grupo)
-                }
-            }
+            excluirRevisoesDeGruposOrfaos(grupos)
         }
         ids.forEach {
             arquivoPorId(it).delete()

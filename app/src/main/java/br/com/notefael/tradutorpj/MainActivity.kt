@@ -47,10 +47,35 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    internal var compartilhamentoIntentPendente by mutableStateOf<IntentCompartilhadoPendente?>(null)
+        private set
+    private var tokenCompartilhamento = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) {
+            registrarIntentCompartilhamento(intent)
+        }
         setContent { Aplicativo() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        registrarIntentCompartilhamento(intent)
+    }
+
+    private fun registrarIntentCompartilhamento(intent: Intent?) {
+        val origem = origemAppDoCompartilhamento(this, referrer)
+        val bruto = extrairCompartilhamento(intent, origemApp = origem) ?: return
+        compartilhamentoIntentPendente = IntentCompartilhadoPendente(++tokenCompartilhamento, bruto)
+    }
+
+    internal fun limparIntentCompartilhamento(token: Long) {
+        if (compartilhamentoIntentPendente?.token == token) {
+            compartilhamentoIntentPendente = null
+        }
     }
 }
 
@@ -403,6 +428,13 @@ fun MainActivity.Aplicativo() {
     var escolhasHistorico by remember { mutableStateOf(listOf<String>()) }
     var diferencasHistorico by remember { mutableStateOf<List<ValorAlterado>?>(null) }
     var vistaHistorico by remember { mutableStateOf<RevisaoVista?>(null) }
+    fun fecharHistorico() {
+        historicoAberto = false
+        revisaoId = ""
+        escolhasHistorico = emptyList()
+        diferencasHistorico = null
+        vistaHistorico = null
+    }
     var painelRevisao by remember { mutableStateOf<PainelRevisao?>(null) }
     var conferenciaExplicita by remember(ficha?.id, ficha?.dados) { mutableStateOf(false) }
     var validacaoConferencia by remember { mutableStateOf(ValidacaoConferencia()) }
@@ -427,9 +459,7 @@ fun MainActivity.Aplicativo() {
     }
     fun abrirFicha(item: Ficha, destino: String, de: String) {
         if (item.id != fichaId) {
-            revisaoId = ""
-            historicoAberto = false
-            vistaHistorico = null
+            fecharHistorico()
         }
         origem = de
         saindo.value = false
@@ -444,9 +474,10 @@ fun MainActivity.Aplicativo() {
     var erroClienteDetalhe by remember(ficha?.id) { mutableStateOf<String?>(null) }
     var trocandoCliente by remember { mutableStateOf(false) }
     var apagandoDetalhe by remember { mutableStateOf(false) }
+    var restaurandoRevisao by remember { mutableStateOf(false) }
     val guardaTrocarCliente = remember { GuardaReentrada { trocandoCliente = it } }
     val guardaApagarDetalhe = remember { GuardaReentrada { apagandoDetalhe = it } }
-    val guardaRestaurarRevisao = remember { GuardaReentrada() }
+    val guardaRestaurarRevisao = remember { GuardaReentrada { restaurandoRevisao = it } }
     fun restaurarRevisao(fichaAtual: Ficha, revisaoAlvoId: String) {
         if (!guardaRestaurarRevisao.entrar()) return
         scope.launch {
@@ -479,11 +510,10 @@ fun MainActivity.Aplicativo() {
                 ficha = nova
                 fichaId = nova.id
                 cliente = nova.cliente
-                historicoAberto = false
-                revisaoId = ""
-                vistaHistorico = null
+                fecharHistorico()
                 saindo.value = false
                 tela = "Revisar"
+                avisoCurto("Revisão restaurada como novo rascunho v${nova.versao}.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -496,9 +526,7 @@ fun MainActivity.Aplicativo() {
     fun abrirModeloInicial(modelo: Ficha, de: String) {
         if (!entraEmApresentacao(modelo.aprovada))return
         if (modelo.id != fichaId) {
-            revisaoId = ""
-            historicoAberto = false
-            vistaHistorico = null
+            fecharHistorico()
         }
         origem = de
         saindo.value = false
@@ -541,9 +569,7 @@ fun MainActivity.Aplicativo() {
     }
     fun seguirContinuidade(item: Ficha, acao: AcaoContinuidade) {
         if (item.id != fichaId) {
-            revisaoId = ""
-            historicoAberto = false
-            vistaHistorico = null
+            fecharHistorico()
         }
         origem = TELA_BIBLIOTECA
         saindo.value = false
@@ -792,6 +818,25 @@ fun MainActivity.Aplicativo() {
         }
     }
     var recarregarPortavel by rememberSaveable { mutableStateOf(0) }
+    val compartilhamentoVm = obterReceberCompartilhamentoViewModel()
+    var expandirMateriais by rememberSaveable { mutableStateOf(0) }
+    var abaMateriaisSolicitada by rememberSaveable { mutableStateOf<AbaMateriais?>(null) }
+    var avisoBaseCompartilhamento by rememberSaveable { mutableStateOf<String?>(null) }
+    var avisoBaseCompartilhamentoErro by rememberSaveable { mutableStateOf(false) }
+    val intentCompartilhado = compartilhamentoIntentPendente
+    LaunchedEffect(intentCompartilhado?.token) {
+        val atual = intentCompartilhado ?: return@LaunchedEffect
+        if (atual.token <= compartilhamentoVm.ultimoTokenProcessado) {
+            limparIntentCompartilhamento(atual.token)
+            return@LaunchedEffect
+        }
+        compartilhamentoVm.ultimoTokenProcessado = atual.token
+        val lote = withContext(Dispatchers.IO) {
+            prepararCompartilhamento(ctx, atual.bruto)
+        }
+        compartilhamentoVm.definirLote(lote)
+        limparIntentCompartilhamento(atual.token)
+    }
     fun confirmarPortabilidade(substituir: Boolean, restaurarDaLixeira: Boolean = false) {
         val p = portabilidadeVm.previaPortavel ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1162,9 +1207,7 @@ fun MainActivity.Aplicativo() {
             if (sessaoControles.isNotBlank())sessaoControles = conservarControles(sessaoControles, PassoApresentacao.SAIR)
         }
         if (historicoAberto) {
-            historicoAberto = false
-            revisaoId = ""
-            vistaHistorico = null
+            fecharHistorico()
             return
         }
         saindo.value = true
@@ -1447,7 +1490,7 @@ fun MainActivity.Aplicativo() {
                                 }
                             }
                             val barraAcao: @Composable () -> Unit = {
-                                if (!historicoAberto && falhaLeitor.isEmpty()) {
+                                if (falhaLeitor.isEmpty()) {
                                     Surface(color = cores.surface, contentColor = cores.onSurface, tonalElevation = 2.dp) {
                                         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).imePadding()) {
                                             HorizontalDivider()
@@ -1609,10 +1652,10 @@ fun MainActivity.Aplicativo() {
                                             }
                                         }
                                         if (chrome.historico) {
-                                            TextButton(onClick = {
-                                                abrirHistorico()
-                                                abaRevisar = AbaRevisar.PREVIA
-                                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Histórico de revisões") }
+                                            TextButton(
+                                                onClick = { abrirHistorico() },
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) { Text("Histórico de revisões") }
                                         }
                                     }
                                 }
@@ -1629,42 +1672,7 @@ fun MainActivity.Aplicativo() {
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         Box(Modifier.fillMaxSize()) {
                                             key(f.id, f.aprovada) {
-                                                if (historicoAberto) {
-                                                    HistoricoPainel(linhasHistorico, escolhasHistorico, diferencasHistorico, vistaHistorico, corRascunho, {
-                                                        historicoAberto = false
-                                                        revisaoId = ""
-                                                        vistaHistorico = null
-                                                    }, { id ->
-                                                        val proxima = if (id in escolhasHistorico) {
-                                                            escolhasHistorico - id
-                                                        } else if (escolhasHistorico.size < 2) {
-                                                            escolhasHistorico + id
-                                                        } else {
-                                                            listOf(escolhasHistorico.last(), id)
-                                                        }
-                                                        escolhasHistorico = proxima
-                                                        diferencasHistorico = null
-                                                        if (proxima.size == 2) {
-                                                            scope.launch {
-                                                                val diff = runCatching {
-                                                                    withContext(Dispatchers.IO) {
-                                                                        val h = Historico(bib.revisoes, f.grupo)
-                                                                        val a = h.reabrir(proxima[0])
-                                                                        val b = h.reabrir(proxima[1])
-                                                                        val par = if (a.numero <= b.numero)a to b else b to a
-                                                                        valoresAlterados(h.comparar(par.first, par.second))
-                                                                    }
-                                                                }.getOrElse { emptyList() }
-                                                                if (escolhasHistorico == proxima)diferencasHistorico = diff
-                                                            }
-                                                        }
-                                                    }, { id ->
-                                                        revisaoId = id
-                                                        tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
-                                                    }, aoRestaurar = { id ->
-                                                        restaurarRevisao(f, id)
-                                                    }, modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp))
-                                                } else if (falhaLeitor.isNotEmpty()) {
+                                                if (falhaLeitor.isNotEmpty()) {
                                                     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                                         Text(falhaLeitor)
                                                         Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
@@ -1760,6 +1768,43 @@ fun MainActivity.Aplicativo() {
                                         }
                                     }
                                 }
+                            }
+                            if (historicoAberto) {
+                                FolhaHistoricoRevisoes(
+                                    linhas = linhasHistorico,
+                                    escolhas = escolhasHistorico,
+                                    diferencas = diferencasHistorico,
+                                    vista = vistaHistorico,
+                                    corRascunho = corRascunho,
+                                    aoFechar = { fecharHistorico() },
+                                    aoEscolher = { id ->
+                                        val proxima = alternarEscolhaHistorico(escolhasHistorico, id)
+                                        escolhasHistorico = proxima
+                                        diferencasHistorico = null
+                                        if (proxima.size == 2) {
+                                            scope.launch {
+                                                val diff = runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        val h = Historico(bib.revisoes, f.grupo)
+                                                        val a = h.reabrir(proxima[0])
+                                                        val b = h.reabrir(proxima[1])
+                                                        val par = if (a.numero <= b.numero) a to b else b to a
+                                                        valoresAlterados(h.comparar(par.first, par.second))
+                                                    }
+                                                }.getOrElse { emptyList() }
+                                                if (escolhasHistorico == proxima) diferencasHistorico = diff
+                                            }
+                                        }
+                                    },
+                                    aoReabrir = { id ->
+                                        revisaoId = id
+                                        tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
+                                    },
+                                    aoRestaurar = { id ->
+                                        restaurarRevisao(f, id)
+                                    },
+                                    restaurando = restaurandoRevisao
+                                )
                             }
                         } else {
                             // Sem o efeito de esticar em Compartilhar: ele desenha a tela numa camada à parte e, com a WebView
@@ -1893,9 +1938,7 @@ fun MainActivity.Aplicativo() {
                                             aoSeguirContinuidade = { atual, acao -> seguirContinuidade(atual, acao) },
                                             aoAbrirDetalhes = { atual ->
                                                 if (atual.id != fichaId) {
-                                                    revisaoId = ""
-                                                    historicoAberto = false
-                                                    vistaHistorico = null
+                                                    fecharHistorico()
                                                 }
                                                 origem = TELA_BIBLIOTECA
                                                 saindo.value = false
@@ -2103,7 +2146,13 @@ fun MainActivity.Aplicativo() {
                                         HorizontalDivider()
                                         MateriaisAtendimento(
                                             aoIncluirNoPedido = { lista -> materiaisNoPedido = blocoDoPedido(lista) },
-                                            recarregar = recarregarPortavel
+                                            recarregar = recarregarPortavel,
+                                            expandirSolicitacao = expandirMateriais,
+                                            abaSolicitada = abaMateriaisSolicitada,
+                                            compartilhamentoPendente = compartilhamentoVm.entregaArquivos,
+                                            aoConsumirCompartilhamento = { id -> compartilhamentoVm.consumirEntrega(id) },
+                                            avisoBaseExterno = avisoBaseCompartilhamento,
+                                            avisoBaseExternoErro = avisoBaseCompartilhamentoErro
                                         )
                                     }
                                     "Confira antes de gerar" -> {
@@ -2535,40 +2584,42 @@ fun MainActivity.Aplicativo() {
                                     val previaModifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
                                     key(f.id, f.aprovada) {
                                         if (historicoAberto) {
-                                            HistoricoPainel(linhasHistorico, escolhasHistorico, diferencasHistorico, vistaHistorico, corRascunho, {
-                                                historicoAberto = false
-                                                revisaoId = ""
-                                                vistaHistorico = null
-                                            }, { id ->
-                                                val proxima = if (id in escolhasHistorico) {
-                                                    escolhasHistorico - id
-                                                } else if (escolhasHistorico.size < 2) {
-                                                    escolhasHistorico + id
-                                                } else {
-                                                    listOf(escolhasHistorico.last(), id)
-                                                }
-                                                escolhasHistorico = proxima
-                                                diferencasHistorico = null
-                                                if (proxima.size == 2) {
-                                                    scope.launch {
-                                                        val diff = runCatching {
-                                                            withContext(Dispatchers.IO) {
-                                                                val h = Historico(bib.revisoes, f.grupo)
-                                                                val a = h.reabrir(proxima[0])
-                                                                val b = h.reabrir(proxima[1])
-                                                                val par = if (a.numero <= b.numero)a to b else b to a
-                                                                valoresAlterados(h.comparar(par.first, par.second))
-                                                            }
-                                                        }.getOrElse { emptyList() }
-                                                        if (escolhasHistorico == proxima)diferencasHistorico = diff
+                                            HistoricoPainel(
+                                                linhasHistorico,
+                                                escolhasHistorico,
+                                                diferencasHistorico,
+                                                vistaHistorico,
+                                                corRascunho,
+                                                { fecharHistorico() },
+                                                { id ->
+                                                    val proxima = alternarEscolhaHistorico(escolhasHistorico, id)
+                                                    escolhasHistorico = proxima
+                                                    diferencasHistorico = null
+                                                    if (proxima.size == 2) {
+                                                        scope.launch {
+                                                            val diff = runCatching {
+                                                                withContext(Dispatchers.IO) {
+                                                                    val h = Historico(bib.revisoes, f.grupo)
+                                                                    val a = h.reabrir(proxima[0])
+                                                                    val b = h.reabrir(proxima[1])
+                                                                    val par = if (a.numero <= b.numero) a to b else b to a
+                                                                    valoresAlterados(h.comparar(par.first, par.second))
+                                                                }
+                                                            }.getOrElse { emptyList() }
+                                                            if (escolhasHistorico == proxima) diferencasHistorico = diff
+                                                        }
                                                     }
-                                                }
-                                            }, { id ->
-                                                revisaoId = id
-                                                tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
-                                            }, aoRestaurar = { id ->
-                                                restaurarRevisao(f, id)
-                                            }, modifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO) else Modifier.weight(1f))
+                                                },
+                                                { id ->
+                                                    revisaoId = id
+                                                    tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
+                                                },
+                                                aoRestaurar = { id ->
+                                                    restaurarRevisao(f, id)
+                                                },
+                                                modifier = if (compartilharRolavel) Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO) else Modifier.weight(1f),
+                                                restaurando = restaurandoRevisao
+                                            )
                                         } else if (falhaLeitor.isNotEmpty()) {
                                             Text(falhaLeitor)
                                             Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
@@ -2905,6 +2956,112 @@ fun MainActivity.Aplicativo() {
                         tela = it
                     }
                 }
+            }
+            compartilhamentoVm.lotePendente?.let { lote ->
+                FolhaImportarCompartilhamento(
+                    lote = lote,
+                    ocupado = compartilhamentoVm.salvandoBase,
+                    aoEscolherDestino = { destino ->
+                        if (compartilhamentoVm.salvandoBase) return@FolhaImportarCompartilhamento
+                        when (destino) {
+                            DestinoCompartilhamento.RASCUNHO_ATUAL -> {
+                                if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
+                                val texto = lote.textoCompleto
+                                if (!texto.isNullOrBlank()) {
+                                    mudarPedido(anexarTextoAoPedido(pedido, texto))
+                                }
+                                val validos = lote.arquivosValidos
+                                if (validos.isNotEmpty()) {
+                                    compartilhamentoVm.entregarArquivos(
+                                        EntregaArquivosCompartilhados(
+                                            id = lote.id,
+                                            arquivos = validos,
+                                            pastaSessao = lote.pastaSessao,
+                                            atendimentoIdAlvo = null
+                                        )
+                                    )
+                                } else {
+                                    compartilhamentoVm.dispensarLote()
+                                }
+                                avisoBaseCompartilhamento = null
+                                avisoBaseCompartilhamentoErro = false
+                                abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
+                                expandirMateriais++
+                                navegou = true
+                                saindo.value = false
+                                tela = "Novo explicador"
+                            }
+                            DestinoCompartilhamento.NOVO_EXPLICADOR -> {
+                                if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
+                                scope.launch {
+                                    val novoAtendimentoId = withContext(Dispatchers.IO) {
+                                        runCatching { repositorioDeMateriais(ctx).novoRascunho() }.getOrNull()
+                                    }
+                                    ficha = null
+                                    fila = emptyList()
+                                    mudarPedido(lote.textoCompleto.orEmpty())
+                                    ajuste = ""
+                                    avisoAjuste = ""
+                                    produto = ""
+                                    produtoManual = ""
+                                    cliente = ""
+                                    valor = ""
+                                    prazo = ""
+                                    taxa = ""
+                                    reserva = "2"
+                                    materiaisNoPedido = ""
+                                    manuais = emptyList()
+                                    limparTroca()
+                                    val validos = lote.arquivosValidos
+                                    if (validos.isNotEmpty()) {
+                                        compartilhamentoVm.entregarArquivos(
+                                            EntregaArquivosCompartilhados(
+                                                id = lote.id,
+                                                arquivos = validos,
+                                                pastaSessao = lote.pastaSessao,
+                                                atendimentoIdAlvo = novoAtendimentoId
+                                            )
+                                        )
+                                    } else {
+                                        compartilhamentoVm.dispensarLote()
+                                    }
+                                    recarregarPortavel++
+                                    avisoBaseCompartilhamento = null
+                                    avisoBaseCompartilhamentoErro = false
+                                    abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
+                                    expandirMateriais++
+                                    navegou = true
+                                    saindo.value = false
+                                    tela = "Novo explicador"
+                                }
+                            }
+                            DestinoCompartilhamento.BASE_CONHECIMENTO -> {
+                                compartilhamentoVm.definirSalvandoBase(true)
+                                scope.launch {
+                                    try {
+                                        val resultado = withContext(Dispatchers.IO) {
+                                            salvarCompartilhamentoNaBase(ctx, lote)
+                                        }
+                                        compartilhamentoVm.definirLote(null)
+                                        recarregarPortavel++
+                                        val msg = resultado.mensagemResumo()
+                                        avisoBaseCompartilhamento = msg
+                                        avisoBaseCompartilhamentoErro = resultado.teveErro
+                                        abaMateriaisSolicitada = AbaMateriais.BASE
+                                        expandirMateriais++
+                                        navegou = true
+                                        saindo.value = false
+                                        tela = "Novo explicador"
+                                        snackbarHostState.showSnackbar(msg)
+                                    } finally {
+                                        compartilhamentoVm.definirSalvandoBase(false)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    aoDispensar = { compartilhamentoVm.dispensarLote() }
+                )
             }
         }
     }

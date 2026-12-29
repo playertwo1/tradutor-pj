@@ -56,6 +56,9 @@ class RepositorioMateriais(private val raiz: File) {
     /** Id do atendimento em edição. Cria um na primeira vez e devolve o mesmo nas seguintes. */
     fun rascunhoAtual(): String = noFundo { rascunhoSync() }
 
+    /** Abre um novo atendimento em edição sem apagar os materiais do rascunho anterior. */
+    fun novoRascunho(): String = noFundo { novoRascunhoSync() }
+
     /** Id do atendimento em edição, se já existir no disco. Não cria nem altera arquivos. */
     fun rascunhoExistente(): String? = noFundo {
         val texto = lerTextoSync(arquivoRascunho()) ?: return@noFundo null

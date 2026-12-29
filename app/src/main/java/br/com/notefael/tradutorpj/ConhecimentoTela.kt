@@ -43,7 +43,9 @@ fun ConhecimentoTela(
     aoAlterarSessao: (SessaoConhecimento) -> Unit,
     aoRemoverFonte: (String) -> Unit,
     dispatcherPesquisa: CoroutineDispatcher = Dispatchers.Default,
-    atrasoPesquisaMs: Long = 150L
+    atrasoPesquisaMs: Long = 150L,
+    avisoExterno: String? = null,
+    avisoExternoErro: Boolean = false
 ) {
     var titulo by rememberSaveable { mutableStateOf("") }
     var colecao by rememberSaveable { mutableStateOf("") }
@@ -84,6 +86,7 @@ fun ConhecimentoTela(
     }
 
     TituloSecao("Base de conhecimento")
+    avisoExterno?.let { AvisoDeStatus(it, erro = avisoExternoErro) }
     Text(base.persistencia(sessao).descricao, style = MaterialTheme.typography.bodyMedium)
     FilterChip(
         selected = sessao.temporaria,
