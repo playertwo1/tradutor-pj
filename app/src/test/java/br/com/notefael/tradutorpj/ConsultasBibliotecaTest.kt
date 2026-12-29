@@ -76,11 +76,7 @@ class ConsultasBibliotecaTest {
         override fun itensExpiradosNaLixeira(limite: Long): List<IdEGrupo> = real.itensExpiradosNaLixeira(limite)
         override fun itensNaLixeira(): List<IdEGrupo> = real.itensNaLixeira()
         override fun gruposExistentes(grupos: List<String>): List<String> = real.gruposExistentes(grupos)
-        override fun gruposExpiradosNaLixeira(limite: Long): List<String> = real.gruposExpiradosNaLixeira(limite)
-        override fun gruposNaLixeira(): List<String> = real.gruposNaLixeira()
         override fun idsNaLixeiraDoGrupo(grupo: String): List<String> = real.idsNaLixeiraDoGrupo(grupo)
-        override fun idsExpiradosNaLixeira(limite: Long): List<String> = real.idsExpiradosNaLixeira(limite)
-        override fun idsNaLixeira(): List<String> = real.idsNaLixeira()
         override fun excluirDaLixeira(grupo: String): Int = real.excluirDaLixeira(grupo)
         override fun excluirExpiradosDaLixeira(limite: Long): Int = real.excluirExpiradosDaLixeira(limite)
         override fun excluirTodaLixeira(): Int = real.excluirTodaLixeira()
@@ -774,8 +770,17 @@ class ConsultasBibliotecaTest {
         ambAntes.limparMetricas()
         val tAntes = System.nanoTime()
         ambAntes.bib.db.runInTransaction {
-            val grupos = ambAntes.bib.dao.gruposNaLixeira()
-            ambAntes.bib.dao.idsNaLixeira()
+            val grupos = mutableListOf<String>()
+            ambAntes.bib.db.openHelper.writableDatabase
+                .query("SELECT DISTINCT grupo FROM Ficha WHERE excluidaEm IS NOT NULL")
+                .use { cursor ->
+                    while (cursor.moveToNext()) grupos += cursor.getString(0)
+                }
+            ambAntes.bib.db.openHelper.writableDatabase
+                .query("SELECT id FROM Ficha WHERE excluidaEm IS NOT NULL")
+                .use { cursor ->
+                    while (cursor.moveToNext()) cursor.getString(0)
+                }
             ambAntes.bib.dao.excluirTodaLixeira()
             grupos.forEach { grupo ->
                 if (ambAntes.bib.dao.idsDoGrupo(grupo).isEmpty()) {
