@@ -302,5 +302,12 @@ fun restaurarNaBiblioteca(
     bib: Biblioteca,
     previa: PreviaRestauracao,
     confirmado: Boolean,
-    substituirConflitos: Boolean
-): ResultadoRestauracao = restaurarPortavel(previa, bib.destinoDeRestauracao(), confirmado = confirmado, substituirConflitos = substituirConflitos)
+    substituirConflitos: Boolean,
+    restaurarDaLixeira: Boolean = false
+): ResultadoRestauracao = restaurarPortavel(
+    previa,
+    bib.destinoDeRestauracao(),
+    confirmado = confirmado,
+    substituirConflitos = substituirConflitos,
+    restaurarDaLixeira = restaurarDaLixeira
+)

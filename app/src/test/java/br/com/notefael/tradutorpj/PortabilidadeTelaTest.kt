@@ -684,9 +684,11 @@ class PortabilidadeTelaTest {
         assertNull(vm.previaPortavel)
         assertFalse(vm.substituirConflitos)
 
-        // Sem prévia ativa, marcar substituição não tem efeito.
+        // Sem prévia ativa, marcar substituição ou restauração da lixeira não tem efeito.
         vm.definirSubstituirConflitos(true)
+        vm.definirRestaurarDaLixeira(true)
         assertFalse(vm.substituirConflitos)
+        assertFalse(vm.restaurarDaLixeira)
 
         val previa1 = previaRestauracao(pacote().texto, listOf(ficha("b", "gb", d = dados("Texto local"))))
         val previa2 = previaRestauracao(pacote().texto, emptyList())
@@ -694,20 +696,57 @@ class PortabilidadeTelaTest {
         vm.definirPrevia(previa1)
         assertEquals(previa1, vm.previaPortavel)
         assertFalse(vm.substituirConflitos)
+        assertFalse(vm.restaurarDaLixeira)
 
         vm.definirSubstituirConflitos(true)
+        vm.definirRestaurarDaLixeira(true)
         assertTrue(vm.substituirConflitos)
+        assertTrue(vm.restaurarDaLixeira)
 
-        // Carregar uma nova prévia reinicia a escolha de substituição.
+        // Carregar uma nova prévia reinicia ambas as escolhas.
         vm.definirPrevia(previa2)
         assertEquals(previa2, vm.previaPortavel)
         assertFalse(vm.substituirConflitos)
+        assertFalse(vm.restaurarDaLixeira)
 
-        // Cancelar ou encerrar restauração limpa prévia e substituição.
+        // Cancelar ou encerrar restauração limpa prévia e escolhas.
         vm.definirSubstituirConflitos(true)
+        vm.definirRestaurarDaLixeira(true)
         assertTrue(vm.substituirConflitos)
+        assertTrue(vm.restaurarDaLixeira)
         vm.limparPrevia()
         assertNull(vm.previaPortavel)
         assertFalse(vm.substituirConflitos)
+        assertFalse(vm.restaurarDaLixeira)
+    }
+
+    @Test fun resumoDaPreviaEMensagemResultadoInformamItensNaLixeiraERetencao() {
+        val tLixo = 1_800_000_000_000L
+        val agora = tLixo + 10 * MS_POR_DIA
+        val naLixeira1 = ficha("a1", "ga", 1).copy(excluidaEm = tLixo)
+        val naLixeira2 = ficha("b", "gb").copy(excluidaEm = tLixo + 5 * MS_POR_DIA)
+        val ativaEmConflito = ficha("outra", "gr", cliente = "Cliente Exemplo Dois", d = dados("Alterada localmente"))
+        val previa = previaRestauracao(pacote().texto, listOf(naLixeira1, naLixeira2, ativaEmConflito))
+
+        val resumo = resumoDaPrevia(previa, agora = agora)
+        assertEquals(1, resumo.conflitosAtivos)
+        assertEquals(2, resumo.conflitosNaLixeira)
+        assertEquals(3, resumo.conflitos)
+        assertTrue(resumo.linhas.first().contains("Conflitos ativos: 1 · Na lixeira: 2"))
+        assertNotNull(resumo.avisoLixeira)
+        assertTrue(resumo.avisoLixeira!!.contains("2 explicadores deste backup estão na lixeira"))
+        assertTrue(resumo.avisoLixeira!!.contains("expiram em até 20 dias"))
+
+        val msgVazioComLixeira = mensagemResultado(
+            ResultadoRestauracao.Restaurada(gravadas = emptyList(), mantidosNaLixeira = 2)
+        )
+        assertTrue(msgVazioComLixeira.contains("2 explicadores deste backup continuaram na lixeira"))
+        assertTrue(msgVazioComLixeira.contains("30 dias"))
+
+        val msgImportadoComUmNaLixeira = mensagemResultado(
+            ResultadoRestauracao.Restaurada(gravadas = listOf(ficha("novo")), mantidosNaLixeira = 1)
+        )
+        assertTrue(msgImportadoComUmNaLixeira.contains("1 explicador(es) importado(s)"))
+        assertTrue(msgImportadoComUmNaLixeira.contains("1 explicador deste backup continuou na lixeira"))
     }
 }

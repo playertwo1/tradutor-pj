@@ -329,6 +329,45 @@ class BibliotecaTelaTest {
         vezes("A lixeira está vazia.", 1)
     }
 
+    @Test fun dialogosDaLixeiraSobrevivemARestauracaoDeEstado() {
+        val t0 = 1_800_000_000_000L
+        val item1 = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", excluidaEm = t0)
+        val item2 = ficha("Oficina Boreal", "g-2", aprovada = true).copy(id = "f-2-1", excluidaEm = t0)
+        val restauracao = androidx.compose.ui.test.junit4.StateRestorationTester(tela)
+        restauracao.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LixeiraConteudo(
+                        fichasNaLixeira = listOf(item1, item2),
+                        corRascunho = Color(0xFF984700),
+                        agora = t0 + MS_POR_DIA,
+                        aoRestaurar = {},
+                        aoApagarDefinitivamente = {},
+                        aoEsvaziarLixeira = {}
+                    )
+                }
+            }
+        }
+
+        // Diálogo "Apagar definitivamente?" sobrevive à rotação com o mesmo grupo alvo.
+        tela.onAllNodesWithText("Apagar definitivamente")[1].performScrollTo().performClick()
+        vezes("Apagar definitivamente?", 1)
+        tela.onNodeWithText("Isso apagará Oficina Boreal (1 versão)", substring = true).assertExists()
+
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.waitForIdle()
+        vezes("Apagar definitivamente?", 1)
+        tela.onNodeWithText("Isso apagará Oficina Boreal (1 versão)", substring = true).assertExists()
+        tela.onNodeWithText("Cancelar").performClick()
+
+        // Diálogo "Esvaziar lixeira?" sobrevive à rotação.
+        tocar("Esvaziar lixeira")
+        vezes("Esvaziar lixeira?", 1)
+        restauracao.emulateSavedInstanceStateRestore()
+        tela.waitForIdle()
+        vezes("Esvaziar lixeira?", 1)
+    }
+
     @Test fun snackbarDesfazerRestauraExplicadorMovidoParaLixeira() {
         var restaurado = false
         tela.setContent {

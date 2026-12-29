@@ -206,7 +206,15 @@ data class Conflito(val local: Ficha, val importada: Ficha)
 
 /** `posicao` começa em 1. O motivo não repete o conteúdo recusado. */
 data class Rejeitado(val posicao: Int, val motivo: String)
-data class AnaliseAcervo(val novos: List<Ficha>, val duplicadas: Int, val conflitos: List<Conflito>, val rejeitados: List<Rejeitado>)
+data class AnaliseAcervo(
+    val novos: List<Ficha>,
+    val duplicadas: Int,
+    val conflitos: List<Conflito>,
+    val rejeitados: List<Rejeitado>
+) {
+    val conflitosAtivos: List<Conflito> get() = conflitos.filter { it.local.excluidaEm == null }
+    val conflitosNaLixeira: List<Conflito> get() = conflitos.filter { it.local.excluidaEm != null }
+}
 
 private val idSeguro = Regex("[A-Za-z0-9-]{1,64}")
 
@@ -290,9 +298,15 @@ fun Biblioteca.analisarAcervo(texto: String): AnaliseAcervo = analisarAcervo(tex
  * Grava os itens novos como rascunho e devolve o que foi gravado, para revisão.
  * Registro local só é substituído com `confirmarSubstituicao`; sem ela os conflitos não alteram nada.
  */
-fun Biblioteca.gravarImportacao(analise: AnaliseAcervo, confirmarSubstituicao: Boolean = false): List<Ficha> {
-    val trocas = if (confirmarSubstituicao) analise.conflitos.distinctBy { it.local.id } else emptyList()
-    val substitutas = trocas.map { it.importada.copy(id = it.local.id, grupo = it.local.grupo, aprovada = false) }
+fun Biblioteca.gravarImportacao(
+    analise: AnaliseAcervo,
+    confirmarSubstituicao: Boolean = false,
+    restaurarDaLixeira: Boolean = false
+): List<Ficha> {
+    val trocasAtivas = if (confirmarSubstituicao) analise.conflitosAtivos.distinctBy { it.local.id } else emptyList()
+    val trocasLixeira = if (restaurarDaLixeira) analise.conflitosNaLixeira.distinctBy { it.local.id } else emptyList()
+    val trocas = (trocasAtivas + trocasLixeira).distinctBy { it.local.id }
+    val substitutas = trocas.map { it.importada.copy(id = it.local.id, grupo = it.local.grupo, aprovada = false, excluidaEm = null) }
     val gravadas = analise.novos.map { it.copy(aprovada = false) } + substitutas
     db.runInTransaction {
         gravadas.forEach(dao::gravar)
