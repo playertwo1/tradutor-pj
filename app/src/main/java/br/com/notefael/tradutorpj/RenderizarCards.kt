@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -37,9 +38,14 @@ class PreviaImagens(val linhas: List<String>, val miniatura: ImageBitmap)
 
 /** Prévia do primeiro card e a ordem da série. Gera fora da main; o erro aparece como bloqueio. */
 @Composable
-fun PreviaDeImagens(f: Ficha, indice: Int?, unica: Boolean) {
-    val previa by produceState<Result<PreviaImagens>?>(null, f.id, f.dados, indice, unica) {
-        value = withContext(Dispatchers.IO) {
+fun PreviaDeImagens(
+    f: Ficha,
+    indice: Int?,
+    unica: Boolean,
+    emSegundoPlano: CoroutineDispatcher = Dispatchers.IO
+) {
+    val previa by produceState<Result<PreviaImagens>?>(null, f.id, f.dados, indice, unica, emSegundoPlano) {
+        value = withContext(emSegundoPlano) {
             runCatching {
                 val cards = cardsDoCentral(f, indice, unica)
                 val bytes = pngDoCard(cards.first())

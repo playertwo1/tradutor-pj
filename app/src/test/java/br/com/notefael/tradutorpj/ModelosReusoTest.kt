@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -273,7 +274,7 @@ class ModelosReusoTest {
         )
     }
 
-    @Test fun benchmarkIndexadoVsDiretoEm50HibridosAprovados() {
+    private fun cenario50HibridosAprovados(): Pair<List<Ficha>, List<PedidoDeReuso>> {
         val base = envelope()
         val fichas = (1..50).map { i ->
             val dados = JSONObject(base.dados)
@@ -292,6 +293,22 @@ class ModelosReusoTest {
             PedidoDeReuso("Consórcio", setOf("prazo"), false),
             PedidoDeReuso("Consórcio", setOf("valor", "prazo", "taxa", "faturamentoMensal"), true)
         )
+        return fichas to consultas
+    }
+
+    @Test fun indexadoMantemParidadeComDiretoEm50HibridosAprovados() {
+        val (fichas, consultas) = cenario50HibridosAprovados()
+        val indexadas = indexarEstruturas(fichas, "Consórcio", memoriaLigada = true)
+        assertEquals(50, indexadas.size)
+        val resultadosDireto = consultas.map { sugerirEstruturas(fichas, it, memoriaLigada = true) }
+        val resultadosIndexado = consultas.map { sugerirEstruturas(indexadas, it) }
+        assertEquals(resultadosDireto, resultadosIndexado)
+    }
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun benchmarkIndexadoVsDiretoEm50HibridosAprovados() {
+        val (fichas, consultas) = cenario50HibridosAprovados()
 
         // Aquecimento
         val indexadas = indexarEstruturas(fichas, "Consórcio", memoriaLigada = true)

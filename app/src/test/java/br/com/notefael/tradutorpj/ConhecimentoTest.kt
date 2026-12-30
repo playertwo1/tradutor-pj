@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 /** M35. Dados fictícios. */
 class ConhecimentoTest {
@@ -286,7 +287,7 @@ class ConhecimentoTest {
         assertEquals(base, BaseConhecimento.deJson(base.paraJson()))
     }
 
-    @Test fun consultaAquecidaEmCincoDocumentosLongosCompletaAbaixoDoQuadro() {
+    private fun basesCincoDocumentosLongos(): Pair<BaseConhecimento, BaseConhecimento> {
         val blocoPontuado = "O consórcio empresarial usa lance livre e prazo de 120 meses com reserva. ".repeat(830)
         val blocoSemPonto = "consorcio empresarial lance prazo reserva taxa administracao ".repeat(980).trim()
         var basePontuada = BaseConhecimento()
@@ -295,13 +296,26 @@ class ConhecimentoTest {
             basePontuada = basePontuada.com(a, "p$i", novo("Doc $i", blocoPontuado))
             baseSemPonto = baseSemPonto.com(a, "s$i", novo("SemPonto $i", blocoSemPonto))
         }
+        return basePontuada to baseSemPonto
+    }
+
+    @Test fun consultaEmCincoDocumentosLongosRetornaTrechosComESemPontuacao() {
+        val (basePontuada, baseSemPonto) = basesCincoDocumentosLongos()
+        assertFalse(baseSemPonto.consultar(a, "lance prazo", hoje).trechos.isEmpty())
+        assertFalse(basePontuada.consultar(a, "lance", hoje).trechos.isEmpty())
+        assertFalse(basePontuada.consultar(a, "lance prazo reserva", hoje).trechos.isEmpty())
+    }
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun consultaAquecidaEmCincoDocumentosLongosCompletaAbaixoDoQuadro() {
+        val (basePontuada, baseSemPonto) = basesCincoDocumentosLongos()
 
         // Consulta fria no corpus sem pontuação (baseline era ~1202.9 ms)
         val inicioFria = System.nanoTime()
         val rSemPonto = baseSemPonto.consultar(a, "lance prazo", hoje)
         val friaMs = (System.nanoTime() - inicioFria) / 1_000_000.0
         assertFalse(rSemPonto.trechos.isEmpty())
-        assertTrue("Consulta fria sem pontuação demorou ${friaMs}ms", friaMs < 1000.0)
 
         // Aquece índice pontuado e mede consulta aquecida
         assertFalse(basePontuada.consultar(a, "lance", hoje).trechos.isEmpty())
@@ -310,6 +324,11 @@ class ConhecimentoTest {
             assertFalse(basePontuada.consultar(a, "lance prazo reserva", hoje).trechos.isEmpty())
         }
         val mediaQuenteMs = ((System.nanoTime() - inicioQuente) / 1_000_000.0) / 5.0
+        println(
+            "BENCHMARK_CONHECIMENTO_5_DOCS: friaSemPonto=${"%.2f".format(friaMs)}ms, " +
+                "mediaQuente=${"%.2f".format(mediaQuenteMs)}ms"
+        )
+        assertTrue("Consulta fria sem pontuação demorou ${friaMs}ms", friaMs < 1000.0)
         assertTrue("Consulta aquecida demorou ${mediaQuenteMs}ms", mediaQuenteMs < 16.6)
     }
 }

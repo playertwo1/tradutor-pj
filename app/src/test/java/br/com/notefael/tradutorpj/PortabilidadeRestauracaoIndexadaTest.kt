@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -487,7 +488,7 @@ class PortabilidadeRestauracaoIndexadaTest {
         return destino.estado to destino.aprovacoesExcluidas
     }
 
-    @Test fun benchmarkQuinhentasFichasPreviaERestauracaoIndexadasReduzemLatenciaMantendoEstadoIdentico() {
+    private fun executarCenarioRestauracao500(verificarLatencia: Boolean) {
         val detalhe = "Simulação de capital de giro e fluxo de caixa empresarial com revisão periódica çãõéáíóú. ".repeat(40)
         val textoMaterial = "Condições gerais de linha de crédito empresarial, prazos, carência e garantias aceitas. ".repeat(20)
         // 500 locais: 400 ativas + 100 na lixeira
@@ -625,6 +626,19 @@ class PortabilidadeRestauracaoIndexadaTest {
                             return destino.estado to destino.aprovacoesExcluidas
                         }
 
+                        if (!verificarLatencia) {
+                            val (estadoBaseline, aprovacoesBaseline) = executarBaselineRestauracao(
+                                pacote.texto,
+                                local,
+                                substituirConflitos = true,
+                                simularLeitura = { lerDoRoom() }
+                            )
+                            val (estadoOtimizado, aprovacoesOtimizadas) = executarOtimizado()
+                            assertEquals(estadoBaseline, estadoOtimizado)
+                            assertEquals(aprovacoesBaseline, aprovacoesOtimizadas)
+                            return@Callable
+                        }
+
                         // Aquecimento de JIT + validação de paridade completa
                         repeat(2) {
                             val (estadoBaselineWarm, aprovacoesBaselineWarm) = executarBaselineRestauracao(
@@ -689,5 +703,15 @@ class PortabilidadeRestauracaoIndexadaTest {
         } finally {
             bib.db.close()
         }
+    }
+
+    @Test fun quinhentasFichasPreviaERestauracaoIndexadasMantemEstadoIdenticoELeituraUnica() {
+        executarCenarioRestauracao500(verificarLatencia = false)
+    }
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun benchmarkQuinhentasFichasPreviaERestauracaoIndexadasReduzemLatenciaMantendoEstadoIdentico() {
+        executarCenarioRestauracao500(verificarLatencia = true)
     }
 }

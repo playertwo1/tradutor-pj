@@ -40,6 +40,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -138,12 +139,15 @@ class CentralCompartilhamentoUiTest {
                             aoPdf = { _, _ -> },
                             aoHtmlExplicador = { _, _ -> },
                             reler = { f },
-                            painelMp4 = { _, _, _ -> }
+                            painelMp4 = { _, _, _ -> },
+                            emSegundoPlano = Dispatchers.Unconfined
                         )
                     }
                 }
             }
         }
+
+        compose.waitForIdle()
 
         compose.onNodeWithTag("previa_webview")
             .assertIsDisplayed()
@@ -152,26 +156,14 @@ class CentralCompartilhamentoUiTest {
         compose.onNodeWithText("4. Arquivo").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Preparar Cards").performScrollTo().assertIsDisplayed()
 
-        // Aguarda a geração assíncrona de PreviaDeImagens (ou confirma que a prévia apareceu).
-        compose.waitUntil(timeoutMillis = 5_000L) {
-            runCatching {
-                compose.onNodeWithContentDescription("Prévia do primeiro card").fetchSemanticsNode()
-                true
-            }.getOrDefault(false)
-        }
         compose.onNodeWithContentDescription("Prévia do primeiro card").performScrollTo().assertIsDisplayed()
 
         // Histórico de preparações deve ficar alcançável via rolagem.
-        compose.waitUntil(timeoutMillis = 5_000L) {
-            runCatching {
-                compose.onNodeWithText("Histórico de preparações").fetchSemanticsNode()
-                true
-            }.getOrDefault(false)
-        }
         compose.onNodeWithText("Histórico de preparações").performScrollTo().assertIsDisplayed()
 
         // Alterna para Mensagem e verifica o OutlinedTextField alcançável.
         compose.onNodeWithText("Mensagem").performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("4. Mensagem").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Texto que será compartilhado").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Abrir folha com a mensagem").performScrollTo().assertIsDisplayed()

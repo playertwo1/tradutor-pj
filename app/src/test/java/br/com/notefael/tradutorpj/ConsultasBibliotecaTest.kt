@@ -14,6 +14,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -452,8 +453,7 @@ class ConsultasBibliotecaTest {
         assertEquals(1, amb.dao.chamadasMaiorVersaoDoGrupo.get())
     }
 
-    @Test
-    fun benchmarkBibliotecaPopuladaConfirmaMenorLatenciaEMenosBytesLidos() = noFundo {
+    private fun executarCenarioBibliotecaPopulada(verificarLatencia: Boolean) = noFundo {
         val amb = criarAmbiente()
         val b = amb.bib
         val totalFichas = 60
@@ -526,7 +526,9 @@ class ConsultasBibliotecaTest {
         assertEquals(edicoes, leiturasRascunhoAntes)
         assertEquals(0, leiturasRascunhoDepois)
         assertEquals(0L, bytesRascunhoDepois)
-        assertTrue(nsRascunhoDepois < nsRascunhoAntes)
+        if (verificarLatencia) {
+            assertTrue(nsRascunhoDepois < nsRascunhoAntes)
+        }
 
         // 3. Exclusão de grupo: antes (todas + filtro) vs depois (idsDoGrupo + removerGrupoDaLista)
         val grupoAlvo = "grupo-1"
@@ -549,7 +551,9 @@ class ConsultasBibliotecaTest {
         assertEquals(1, leiturasExclusaoAntes)
         assertEquals(0, leiturasExclusaoDepois)
         assertTrue(bytesExclusaoDepois < bytesExclusaoAntes / 1000)
-        assertTrue(nsExclusaoDepois < nsExclusaoAntes)
+        if (verificarLatencia) {
+            assertTrue(nsExclusaoDepois < nsExclusaoAntes)
+        }
 
         // 4. Buscas pontuais (porId e maiorVersaoDoGrupo): antes (todas + filtro) vs depois (porId + maiorVersaoDoGrupo)
         val fichaAlvo = estadoDepois.first { it.grupo == grupoAlvo }
@@ -586,19 +590,30 @@ class ConsultasBibliotecaTest {
         assertEquals(2, chamadasPorIdDepois)
         assertEquals(1, chamadasMaxVersaoDepois)
         assertTrue(bytesPontoDepois < bytesPontoAntes / 20)
-        assertTrue(nsPontoDepois < nsPontoAntes)
+        if (verificarLatencia) {
+            assertTrue(nsPontoDepois < nsPontoAntes)
+        }
 
         b.excluir(grupoAlvo)
         assertEquals(b.dao.todas(), estadoSemGrupo)
 
-        println(
-            "BENCHMARK(60 fichas, ${bytesTabela / 1024} KiB): " +
-                "startup=${nsInicioAntes / 1_000_000}ms(${bytesInicioAntes / 1024}KiB)->${nsInicioDepois / 1_000_000}ms(${bytesInicioDepois / 1024}KiB), " +
-                "draft10x=${nsRascunhoAntes / 1_000_000}ms(${bytesRascunhoAntes / 1024}KiB)->${nsRascunhoDepois / 1_000_000}ms(${bytesRascunhoDepois}B), " +
-                "delete=${nsExclusaoAntes / 1_000_000}ms(${bytesExclusaoAntes / 1024}KiB)->${nsExclusaoDepois / 1_000_000}ms(${bytesExclusaoDepois}B), " +
-                "pointLookup=${nsPontoAntes / 1_000_000}ms(${bytesPontoAntes / 1024}KiB,todas=$leiturasPontoAntes)->${nsPontoDepois / 1_000_000}ms(${bytesPontoDepois / 1024}KiB,todas=$leiturasPontoDepois,porId=$chamadasPorIdDepois,maxVersao=$chamadasMaxVersaoDepois)"
-        )
+        if (verificarLatencia) {
+            println(
+                "BENCHMARK(60 fichas, ${bytesTabela / 1024} KiB): " +
+                    "startup=${nsInicioAntes / 1_000_000}ms(${bytesInicioAntes / 1024}KiB)->${nsInicioDepois / 1_000_000}ms(${bytesInicioDepois / 1024}KiB), " +
+                    "draft10x=${nsRascunhoAntes / 1_000_000}ms(${bytesRascunhoAntes / 1024}KiB)->${nsRascunhoDepois / 1_000_000}ms(${bytesRascunhoDepois}B), " +
+                    "delete=${nsExclusaoAntes / 1_000_000}ms(${bytesExclusaoAntes / 1024}KiB)->${nsExclusaoDepois / 1_000_000}ms(${bytesExclusaoDepois}B), " +
+                    "pointLookup=${nsPontoAntes / 1_000_000}ms(${bytesPontoAntes / 1024}KiB,todas=$leiturasPontoAntes)->${nsPontoDepois / 1_000_000}ms(${bytesPontoDepois / 1024}KiB,todas=$leiturasPontoDepois,porId=$chamadasPorIdDepois,maxVersao=$chamadasMaxVersaoDepois)"
+            )
+        }
     }
+
+    @Test
+    fun bibliotecaPopuladaConfirmaMenosConsultasEMenosBytesLidos() = executarCenarioBibliotecaPopulada(verificarLatencia = false)
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun benchmarkBibliotecaPopuladaConfirmaMenorLatenciaEMenosBytesLidos() = executarCenarioBibliotecaPopulada(verificarLatencia = true)
 
     @Test
     fun expurgoEEsvaziamentoDaLixeiraExecutamConsultasEmLoteLimitadas() = noFundo {
