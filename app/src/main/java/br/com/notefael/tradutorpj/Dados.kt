@@ -73,20 +73,8 @@ data class IdEGrupo(val id: String, val grupo: String)
     @Query("SELECT DISTINCT grupo FROM Ficha WHERE grupo IN (:grupos)")
     fun gruposExistentes(grupos: List<String>): List<String>
 
-    @Query("SELECT DISTINCT grupo FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
-    fun gruposExpiradosNaLixeira(limite: Long): List<String>
-
-    @Query("SELECT DISTINCT grupo FROM Ficha WHERE excluidaEm IS NOT NULL")
-    fun gruposNaLixeira(): List<String>
-
     @Query("SELECT id FROM Ficha WHERE grupo = :grupo AND excluidaEm IS NOT NULL")
     fun idsNaLixeiraDoGrupo(grupo: String): List<String>
-
-    @Query("SELECT id FROM Ficha WHERE excluidaEm IS NOT NULL AND excluidaEm <= :limite")
-    fun idsExpiradosNaLixeira(limite: Long): List<String>
-
-    @Query("SELECT id FROM Ficha WHERE excluidaEm IS NOT NULL")
-    fun idsNaLixeira(): List<String>
 
     @Query("DELETE FROM Ficha WHERE grupo = :grupo AND excluidaEm IS NOT NULL")
     fun excluirDaLixeira(grupo: String): Int
