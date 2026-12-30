@@ -1829,7 +1829,6 @@ fun MainActivity.Aplicativo() {
                                 if (!apresentar && tela != TELA_INICIO && tela != TELA_BOAS_VINDAS && tela != TELA_BIBLIOTECA && tela != TELA_COLECOES && tela != TELA_LIXEIRA) {
                                     Text(
                                         when (tela) {
-                                            "Revisar" -> f?.produto ?: ""
                                             "Erro" -> if (erroMateriais)"Não consegui salvar os materiais" else erro.titulo(prov)
                                             else -> tela
                                         },
@@ -2469,41 +2468,8 @@ fun MainActivity.Aplicativo() {
                                     }
                                 }
                                 if (ver && f != null) {
-                                    if (!apresentar)Text(if (f.aprovada)"✓ Aprovado v" + f.versao else "Rascunho · Revisar", color = if (f.aprovada)cores.primary else corRascunho)
-                                    val laudoRevisao = if (chrome.laudo && tela == "Revisar")laudoParaRevisao(f.produto, f.dados) else null
-                                    if (laudoRevisao != null) {
-                                        Text(
-                                            textoLaudo(laudoRevisao),
-                                            color = when (laudoRevisao.classificacao) {
-                                                ClassificacaoConferencia.Verificado -> cores.primary
-                                                ClassificacaoConferencia.RevisaoNecessaria -> corRascunho
-                                                ClassificacaoConferencia.Inconsistencia -> cores.error
-                                            }
-                                        )
-                                    }
-                                    if (chrome.notas && tela == "Revisar" && !historicoAberto) {
-                                        val p = painelRevisao
-                                        Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
-                                            if (p == null) {
-                                                Text("Carregando revisão…")
-                                            } else {
-                                                Text("Revisão ativa", fontWeight = FontWeight.Bold)
-                                                Text(p.ativa)
-                                                Text("Comparação com a anterior", fontWeight = FontWeight.Bold)
-                                                Text(p.comparacao)
-                                                Text("Memória", fontWeight = FontWeight.Bold)
-                                                Text(p.memoria)
-                                                Text("Fontes", fontWeight = FontWeight.Bold)
-                                                Text(p.fontes)
-                                                Text("Riscos", fontWeight = FontWeight.Bold)
-                                                Text(p.riscos)
-                                            }
-                                        }
-                                        AcessoPesquisaAuditoria(f, bib.revisoes, cofre, persistirRascunho = persistirRascunho) { guardarLocal(it) }
-                                    }
+                                    if (!apresentar) Text("✓ Aprovado v" + f.versao, color = cores.primary)
                                     var web by remember { mutableStateOf<WebViewIsolada?>(null) }
-                                    val guardaAprovacao = remember(f.id) { GuardaReentrada() }
-                                    correcao?.takeIf { it.first == f.id && !f.aprovada }?.let { Text("Correção automática aplicada (${it.second}). Confira antes de aprovar.") }
                                     fun transitar(destino: String) {
                                         if (!podeExportarOuApresentar(f.aprovada, destino)) {
                                             tela = "Revisar"
@@ -2741,62 +2707,7 @@ fun MainActivity.Aplicativo() {
                                             }
                                         }
                                     }
-                                    if (!historicoAberto && falhaLeitor.isEmpty() && !f.aprovada) {
-                                        if (chrome.edicao && fila.isEmpty())TextButton({ tela = "Ajustar pedido" }) { Text("Ajustar pedido") }
-                                        if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
-                                        val liberado = laudoRevisao == null || podeAprovar(laudoRevisao.classificacao, conferenciaExplicita)
-                                        if (laudoRevisao?.classificacao == ClassificacaoConferencia.RevisaoNecessaria && !conferenciaExplicita)Botao("Conferi esta revisão") { conferenciaExplicita = true }
-                                        if (liberado) {
-                                            Botao("Aprovar e salvar") {
-                                                if (!guardaAprovacao.entrar())return@Botao
-                                                val atual = web
-                                                if (atual == null) {
-                                                    guardaAprovacao.liberar()
-                                                    avisoCurto("Aguarde o carregamento do explicador.")
-                                                    return@Botao
-                                                }
-                                                val base = f
-                                                atual.capturar { raw ->
-                                                    val dados = runCatching { org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0).also { validar(JSONObject(it)) } }.getOrNull()
-                                                    if (dados == null) {
-                                                        guardaAprovacao.liberar()
-                                                        avisoCurto("Aguarde o carregamento do explicador.")
-                                                        return@capturar
-                                                    }
-                                                    val gravado = comVisualPreservado(base.dados, dados)
-                                                    val laudoSalvo = laudoParaRevisao(base.produto, gravado)
-                                                    if (laudoSalvo != null && !podeAprovar(laudoSalvo.classificacao, conferenciaExplicita)) {
-                                                        guardaAprovacao.liberar()
-                                                        avisoCurto("Inconsistência impede aprovar. Não há liberação manual.")
-                                                        return@capturar
-                                                    }
-                                                    val agora = if (fila.isEmpty())System.currentTimeMillis() else base.data
-                                                    val congelado = runCatching { congelar(base, dados, agora) }.getOrElse {
-                                                        guardaAprovacao.liberar()
-                                                        avisoCurto("Não consegui salvar. Tente de novo.")
-                                                        return@capturar
-                                                    }
-                                                    scope.launch {
-                                                        runCatching {
-                                                            withContext(Dispatchers.IO) {
-                                                                Biblioteca.emOrdem { bib.aprovarCongelado(congelado) }
-                                                            }
-                                                        }.onSuccess {
-                                                            lista = atualizarListaComFicha(lista, congelado.ficha)
-                                                            definirFila(PassoFila.Aprovou)
-                                                            ficha = fila.firstOrNull() ?: congelado.ficha
-                                                            avisoCurto("Aprovado e salvo na biblioteca")
-                                                        }.onFailure {
-                                                            guardaAprovacao.liberar()
-                                                            avisoCurto("Não consegui salvar. Tente de novo.")
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } else if (laudoRevisao?.classificacao == ClassificacaoConferencia.Inconsistencia) {
-                                            Text("Inconsistência impede aprovar. Não há liberação manual.")
-                                        }
-                                    } else if (!historicoAberto && falhaLeitor.isEmpty() && tela == "Compartilhar com o cliente" && f.aprovada) {
+                                    if (!historicoAberto && falhaLeitor.isEmpty() && tela == "Compartilhar com o cliente" && f.aprovada) {
                                         if (erroCompartilhar.isNotEmpty()) {
                                             Surface(color = cores.errorContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
