@@ -18,13 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -403,25 +403,21 @@ class ReceberCompartilhamentoTest {
                         expandirSolicitacao = 1,
                         abaSolicitada = AbaMateriais.ARQUIVOS,
                         compartilhamentoPendente = pendente,
-                        aoConsumirCompartilhamento = { pendente = null }
+                        aoConsumirCompartilhamento = { pendente = null },
+                        emSegundoPlano = Dispatchers.Unconfined
                     )
                 }
             }
         }
 
-        tela.waitUntil(timeoutMillis = 5_000L) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            tela.onAllNodesWithText("Proposta_Cliente.txt").fetchSemanticsNodes().isNotEmpty() &&
-                tela.onAllNodesWithText("Prévia pronta").fetchSemanticsNodes().isNotEmpty()
-        }
+        tela.waitForIdle()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        tela.waitForIdle()
+
         tela.onNodeWithText("Proposta_Cliente.txt").assertIsDisplayed()
         tela.onNodeWithText("Texto · Compartilhado · 33 B").assertIsDisplayed()
         tela.onNodeWithText("Prévia pronta").assertIsDisplayed()
         assertNull(pendente)
-
-        tela.waitUntil(timeoutMillis = 5_000L) {
-            !pasta.exists()
-        }
         assertFalse("Pasta temporária do compartilhamento deve ser apagada após cópia", pasta.exists())
     }
 

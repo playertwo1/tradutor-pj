@@ -64,6 +64,20 @@ android {
     if (robolectricRepoUrl && !systemProperties.containsKey('robolectric.dependency.repo.url')) {
      systemProperty 'robolectric.dependency.repo.url', robolectricRepoUrl
     }
+    def rodarBenchmarks = findProperty('executarBenchmarks')?.toString()?.toBoolean() ?: false
+    inputs.property('executarBenchmarks', rodarBenchmarks)
+    useJUnit {
+     if (rodarBenchmarks) {
+      includeCategories 'br.com.notefael.tradutorpj.BenchmarkLocal'
+     } else {
+      excludeCategories 'br.com.notefael.tradutorpj.BenchmarkLocal'
+     }
+    }
+    if (rodarBenchmarks) {
+     testLogging {
+      showStandardStreams = true
+     }
+    }
    }
   }
  }

@@ -48,6 +48,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -203,7 +204,8 @@ fun CentralCompartilhamento(
     edicoesCapitulos: EdicoesDeCenario = emptyMap(),
     iniciarEmCapitulos: Boolean = false,
     escuro: Boolean = false,
-    abrirFolhaArquivo: (Context, File, String) -> Unit = ::abrirFolhaCompartilhamento
+    abrirFolhaArquivo: (Context, File, String) -> Unit = ::abrirFolhaCompartilhamento,
+    emSegundoPlano: CoroutineDispatcher = Dispatchers.IO
 ) {
     val scope = rememberCoroutineScope()
     val listaDeCenarios = remember(f.id, f.versao, f.dados) { runCatching { cenariosDePreparacao(f) } }
@@ -228,8 +230,8 @@ fun CentralCompartilhamento(
     var ultimaMensagemGerada by rememberSaveable(f.id) { mutableStateOf<String?>(null) }
     var comparacao by rememberSaveable(f.id, stateSaver = comparacaoSaver) { mutableStateOf<Pair<String, List<String>>?>(null) }
     var versaoDoHistorico by remember(f.id) { mutableIntStateOf(0) }
-    val historico by produceState(emptyList<RegistroPreparacao>(), f.id, versaoDoHistorico) {
-        value = withContext(Dispatchers.IO) {
+    val historico by produceState(emptyList<RegistroPreparacao>(), f.id, versaoDoHistorico, emSegundoPlano) {
+        value = withContext(emSegundoPlano) {
             runCatching { lerPreparacoesOuFalhar(ctx).filter { it.fichaId == f.id }.sortedByDescending { it.data } }.getOrDefault(emptyList())
         }
     }
@@ -259,7 +261,7 @@ fun CentralCompartilhamento(
     }
 
     suspend fun conferir(): String? = try {
-        impedimentoDaReleitura(f, withContext(Dispatchers.IO) { reler(f.id) })
+        impedimentoDaReleitura(f, withContext(emSegundoPlano) { reler(f.id) })
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -282,7 +284,7 @@ fun CentralCompartilhamento(
     /* Escopo próprio: a folha do explicador pode abrir depois que a tela saiu, e o registro não pode se perder. */
     fun guardar(registro: () -> RegistroPreparacao) {
         MainScope().launch {
-            runCatching { withContext(Dispatchers.IO) { gravarHistorico(ctx, registro()) } }
+            runCatching { withContext(emSegundoPlano) { gravarHistorico(ctx, registro()) } }
                 .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
         }
     }
@@ -518,7 +520,7 @@ fun CentralCompartilhamento(
             else -> Secao("4. Arquivo") {
                 if (escolha.formato == FormatoCentral.PNG || escolha.formato == FormatoCentral.CARDS) {
                     val primeiro = cenarios.firstOrNull { it.id in escolha.ids }?.id?.let(::indiceDoPacote)
-                    PreviaDeImagens(f, primeiro, unica = escolha.formato == FormatoCentral.PNG)
+                    PreviaDeImagens(f, primeiro, unica = escolha.formato == FormatoCentral.PNG, emSegundoPlano = emSegundoPlano)
                 }
                 val atual = pronto
                 if (atual == null) {
@@ -538,7 +540,7 @@ fun CentralCompartilhamento(
                                         val impedimentos = impedimentosDaCentral(f, escolhaCapturada, mat)
                                         require(impedimentos.isEmpty()) { impedimentos.joinToString(" ") }
                                         val arquivos = prepararArquivos(ctx, f, formato, ids, mat)
-                                        withContext(Dispatchers.IO) {
+                                        withContext(emSegundoPlano) {
                                             gravarHistorico(ctx, registrarPreparacao(registroId, System.currentTimeMillis(), mat, formato))
                                         }
                                         Preparado(registroId, arquivos, mimeDoFormato(formato))
@@ -594,7 +596,7 @@ fun CentralCompartilhamento(
                             runCatching { abrirFolhaArquivos(ctx, atual.arquivos, atual.mime) }
                                 .onSuccess {
                                     scope.launch {
-                                        runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, atual.registroId, ::aoAbrirFolha) } }
+                                        runCatching { withContext(emSegundoPlano) { atualizarPreparacao(ctx, atual.registroId, ::aoAbrirFolha) } }
                                             .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
                                     }
                                 }
@@ -644,7 +646,7 @@ fun CentralCompartilhamento(
                                 TextButton(
                                     onClick = {
                                         scope.launch {
-                                            runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.CANCELADO) } } }
+                                            runCatching { withContext(emSegundoPlano) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.CANCELADO) } } }
                                                 .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
                                         }
                                     },
@@ -655,7 +657,7 @@ fun CentralCompartilhamento(
                                 TextButton(
                                     onClick = {
                                         scope.launch {
-                                            runCatching { withContext(Dispatchers.IO) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.ENTREGA_DECLARADA) } } }
+                                            runCatching { withContext(emSegundoPlano) { atualizarPreparacao(ctx, r.id) { mudarEstado(it, EstadoPreparacao.ENTREGA_DECLARADA) } } }
                                                 .onSuccess { versaoDoHistorico++ }.onFailure { historicoFalhou(it) }
                                         }
                                     },

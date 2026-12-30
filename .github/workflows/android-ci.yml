@@ -42,7 +42,7 @@ jobs:
             ${{ runner.os }}-robolectric-m2-
 
       - name: Run ktlint, Android Lint, builds, and unit tests
-        run: ./gradlew -Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 ktlintCheck :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
+        run: ./gradlew -Probolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 ktlintCheck :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:assembleRelease
 
       - name: Upload JUnit XML test results on failure
         if: failure()

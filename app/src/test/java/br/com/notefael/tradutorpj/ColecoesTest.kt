@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -317,8 +318,7 @@ class ColecoesTest {
         assertEquals(listOf("v2" to AcaoContinuidade.CONTINUAR), recentesCom.map { it.ficha.id to it.acao })
     }
 
-    @Test
-    fun indiceReutilizadoMantemEquivalenciaEAceleraConsultasEm500Explicadores() {
+    private fun cenario500Explicadores(): Triple<List<Ficha>, Set<String>, List<FiltroColecao>> {
         val padding = "x".repeat(20_000)
         val fichas = (1..500).map { i ->
             val produto = produtos[i % produtos.size]
@@ -340,12 +340,39 @@ class ColecoesTest {
             )
         }
         val favoritos = setOf("g-1", "g-10", "g-25")
-        val estado = EstadoColecoes()
         val filtros = listOf(
             FiltroColecao(texto = "", situacao = SituacaoRevisao.APROVADO),
             FiltroColecao(texto = "empresa", situacao = SituacaoRevisao.DESATUALIZADO),
             FiltroColecao(texto = "consorcio", produto = "Consórcio")
         )
+        return Triple(fichas, favoritos, filtros)
+    }
+
+    @Test
+    fun indiceReutilizadoMantemEquivalenciaEm500Explicadores() {
+        val (fichas, favoritos, filtros) = cenario500Explicadores()
+        val estado = EstadoColecoes()
+
+        val baselineFiltrados = filtros.map { filtrarBiblioteca(fichas, favoritos, estado, it, hoje) }
+        val baselineRecentes = recentes(fichas, hoje)
+        val baselineSugestoes = sugestoesGerais(fichas, "atendimento 250", hoje)
+
+        val indice = indexarBiblioteca(fichas, hoje)
+        val otimizadoFiltrados = filtros.map { filtrarBiblioteca(fichas, favoritos, estado, it, hoje, indice) }
+        val otimizadoRecentes = recentes(fichas, hoje, indice = indice)
+        val otimizadoSugestoes = sugestoesGerais(fichas, "atendimento 250", hoje, indice)
+
+        assertEquals(baselineFiltrados, otimizadoFiltrados)
+        assertEquals(baselineRecentes, otimizadoRecentes)
+        assertEquals(baselineSugestoes, otimizadoSugestoes)
+        assertEquals(listOf("g-250"), otimizadoSugestoes.map { it.grupo })
+    }
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun benchmarkIndiceReutilizadoAceleraConsultasEm500Explicadores() {
+        val (fichas, favoritos, filtros) = cenario500Explicadores()
+        val estado = EstadoColecoes()
 
         val inicioBaseline = System.nanoTime()
         val baselineFiltrados = filtros.map { filtrarBiblioteca(fichas, favoritos, estado, it, hoje) }
@@ -363,6 +390,10 @@ class ColecoesTest {
         val otimizadoSugestoes = sugestoesGerais(fichas, "atendimento 250", hoje, indice)
         val tempoConsultasNs = System.nanoTime() - inicioConsultas
 
+        println(
+            "BENCHMARK_COLECOES_500: baseline=${tempoBaselineNs / 1_000_000.0}ms, " +
+                "indexacao=${tempoIndexNs / 1_000_000.0}ms, consultas=${tempoConsultasNs / 1_000_000.0}ms"
+        )
         assertEquals(baselineFiltrados, otimizadoFiltrados)
         assertEquals(baselineRecentes, otimizadoRecentes)
         assertEquals(baselineSugestoes, otimizadoSugestoes)

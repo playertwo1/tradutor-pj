@@ -1102,6 +1102,7 @@ fun MateriaisAtendimento(
     aoConsumirCompartilhamento: (String) -> Unit = {},
     avisoBaseExterno: String? = null,
     avisoBaseExternoErro: Boolean = false,
+    emSegundoPlano: CoroutineDispatcher = Dispatchers.IO,
     aoIncluirNoPedido: (List<TrechoIncluido>) -> Unit = {}
 ) {
     val contexto = LocalContext.current
@@ -1114,7 +1115,7 @@ fun MateriaisAtendimento(
     // Identidade do atendimento: lida do disco e igual até a ficha ser gerada (ver vincularRascunhoAoGrupo).
     val atendimentoId by produceState<String?>(null, repositorio, recarregar) {
         value = try {
-            withContext(Dispatchers.IO) { repositorio.rascunhoAtual() }
+            withContext(emSegundoPlano) { repositorio.rascunhoAtual() }
         } catch (e: Exception) {
             falhaNaCarga = true
             null
@@ -1140,7 +1141,7 @@ fun MateriaisAtendimento(
     }
     var comparados by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var comparacaoAtiva by rememberSaveable { mutableStateOf(false) }
-    val consulta = remember { ConsultaDeLink() }
+    val consulta = remember(emSegundoPlano) { ConsultaDeLink(emSegundoPlano = emSegundoPlano) }
     var enderecoLink by rememberSaveable { mutableStateOf("") }
     var procurarLink by rememberSaveable { mutableStateOf("") }
     DisposableEffect(consulta) { onDispose { consulta.cancelar() } }
@@ -1150,7 +1151,7 @@ fun MateriaisAtendimento(
             alvo.atualizar()
             var revisao: RevisaoOcrAnexo? = null
             try {
-                revisao = withContext(Dispatchers.IO) { alvo.processarEmSegundoPlano(id) }
+                revisao = withContext(emSegundoPlano) { alvo.processarEmSegundoPlano(id) }
             } catch (cancelado: CancellationException) {
                 throw cancelado
             } catch (_: Exception) {
@@ -1160,7 +1161,7 @@ fun MateriaisAtendimento(
                     alvo.aplicarRevisaoOcr(id, revisao)
                     alvo.atualizar()
                     alvo.salvar()
-                    withContext(Dispatchers.IO) { aoTerminar() }
+                    withContext(emSegundoPlano) { aoTerminar() }
                 }
             }
         }
@@ -1177,7 +1178,7 @@ fun MateriaisAtendimento(
         val alvo = estado ?: return@LaunchedEffect
         falhaNaCarga = false
         try {
-            val dados = withContext(Dispatchers.IO) { alvo.carregarDoDisco() }
+            val dados = withContext(emSegundoPlano) { alvo.carregarDoDisco() }
             alvo.aplicar(dados)
         } catch (e: Exception) {
             falhaNaCarga = true
@@ -1191,7 +1192,7 @@ fun MateriaisAtendimento(
         expandido = true
         abaAtiva = AbaMateriais.ARQUIVOS
         aoConsumirCompartilhamento(entrega.id)
-        val fontes = withContext(Dispatchers.IO) {
+        val fontes = withContext(emSegundoPlano) {
             entrega.arquivos.mapNotNull { item ->
                 val arquivo = item.arquivoTemporario ?: return@mapNotNull null
                 if (!arquivo.exists()) return@mapNotNull null
@@ -1206,12 +1207,12 @@ fun MateriaisAtendimento(
             }
         }
         if (fontes.isEmpty()) {
-            withContext(NonCancellable + Dispatchers.IO) { entrega.limpar() }
+            withContext(NonCancellable + emSegundoPlano) { entrega.limpar() }
             return@LaunchedEffect
         }
         val ids = alvo.receber(fontes)
         if (ids.isEmpty()) {
-            withContext(NonCancellable + Dispatchers.IO) { entrega.limpar() }
+            withContext(NonCancellable + emSegundoPlano) { entrega.limpar() }
         } else {
             val restantes = java.util.concurrent.atomic.AtomicInteger(ids.size)
             ids.forEach { id ->
@@ -1293,7 +1294,7 @@ fun MateriaisAtendimento(
 
             fun escolher(uris: List<Uri>) {
                 escopo.launch {
-                    val fontes = withContext(Dispatchers.IO) { uris.map { FonteUri.de(contexto, it) } }
+                    val fontes = withContext(emSegundoPlano) { uris.map { FonteUri.de(contexto, it) } }
                     e.receber(fontes).forEach { ler(it) }
                 }
             }
@@ -1305,7 +1306,7 @@ fun MateriaisAtendimento(
                         arquivoTemporario = arquivoTemporario,
                         substituirId = substituirId,
                         carregarFonte = {
-                            withContext(Dispatchers.IO) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
+                            withContext(emSegundoPlano) { FonteUri.de(contexto, uri, OrigemAnexo.CAMERA) }
                         },
                         iniciarLeitura = { id, aoTerminar -> ler(id, aoTerminar) }
                     )
@@ -1397,7 +1398,7 @@ fun MateriaisAtendimento(
                         aoCorrigirLinhaOcr = { id, numero, novoTexto -> e.corrigirLinhaOcr(id, numero, novoTexto) },
                         aoConfirmarLinhaOcr = { id, numero -> e.confirmarLinhaOcr(id, numero) },
                         carregarRecorte = { anexo, regiao ->
-                            withContext(Dispatchers.IO) {
+                            withContext(emSegundoPlano) {
                                 val bmp = anexo.caminho?.let { caminho ->
                                     val arquivo = File(File(contexto.filesDir, "materiais"), caminho)
                                     if (arquivo.exists()) recortarRegiaoDoAnexo(contexto, arquivo, anexo.tipo, regiao) else null

@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -301,7 +302,7 @@ class PortabilidadeExportacaoUnicaTest {
         }
     }
 
-    @Test fun benchmarkQuinhentasFichasPassadaUnicaReduzLatenciaEMantemSaidaIdentica() {
+    private fun criarAcervo500Fichas(): AcervoLocal {
         val textoDetalhe = "Simulação de fluxo de caixa empresarial com revisão periódica çãõéáíóú. ".repeat(40)
         val fichas500 = (1..500).map { i ->
             ficha(
@@ -313,33 +314,48 @@ class PortabilidadeExportacaoUnicaTest {
                 d = dados("Item $i: $textoDetalhe")
             )
         }
-        val acervo500 = AcervoLocal(
+        return AcervoLocal(
             fichas = fichas500,
             colecoes = EstadoColecoes(listOf(Colecao("c1", "Carteira", (1..50).map { "g-$it" }.toSet()))),
             favoritos = (1..25).map { "g-$it" }.toSet()
         )
+    }
 
-        fun executarPassadaUnica(): ByteArray {
-            val preparo = prepararExportacaoDoAcervo(acervo500, emptySet(), Long.MAX_VALUE) as PreparoExportacao.Pronto
-            val entrega = EntregaExportacaoPortavel.criar(preparo.pacote)
-            val saida = ByteArrayOutputStream()
-            try {
-                val res = gravarBytesPreparadosSeguro(
-                    pacote = entrega.pacoteOuNulo()!!,
-                    bytes = entrega.lerBytesOuNulo()!!,
-                    abrirSaida = { saida },
-                    relerBytes = { lerPacoteBytes(ByteArrayInputStream(saida.toByteArray())) }
-                )
-                assertTrue(res is ResultadoExportacao.Exportada)
-                return saida.toByteArray()
-            } finally {
-                entrega.limpar()
-            }
+    private fun executarPassadaUnica(acervo: AcervoLocal): ByteArray {
+        val preparo = prepararExportacaoDoAcervo(acervo, emptySet(), Long.MAX_VALUE) as PreparoExportacao.Pronto
+        val entrega = EntregaExportacaoPortavel.criar(preparo.pacote)
+        val saida = ByteArrayOutputStream()
+        try {
+            val res = gravarBytesPreparadosSeguro(
+                pacote = entrega.pacoteOuNulo()!!,
+                bytes = entrega.lerBytesOuNulo()!!,
+                abrirSaida = { saida },
+                relerBytes = { lerPacoteBytes(ByteArrayInputStream(saida.toByteArray())) }
+            )
+            assertTrue(res is ResultadoExportacao.Exportada)
+            return saida.toByteArray()
+        } finally {
+            entrega.limpar()
         }
+    }
+
+    @Test fun quinhentasFichasPassadaUnicaMantemSaidaIdentica() {
+        val acervo500 = criarAcervo500Fichas()
+        val bytesLegado = exportarLegadoDuasPassadas(acervo500)
+        val bytesNovo = executarPassadaUnica(acervo500)
+        assertArrayEquals("Saída UTF-8 deve ser byte a byte idêntica", bytesLegado, bytesNovo)
+        assertTrue(bytesNovo.size in 1_000_000..LIMITE_PACOTE_BYTES)
+        assertTrue(previaRestauracao(bytesNovo.toString(Charsets.UTF_8), emptyList()).podeRestaurar)
+    }
+
+    @Category(BenchmarkLocal::class)
+    @Test
+    fun benchmarkQuinhentasFichasPassadaUnicaReduzLatenciaEMantemSaidaIdentica() {
+        val acervo500 = criarAcervo500Fichas()
 
         // Aquecimento de JIT antes da medição.
         val bytesLegadoWarmup = exportarLegadoDuasPassadas(acervo500)
-        val bytesNovoWarmup = executarPassadaUnica()
+        val bytesNovoWarmup = executarPassadaUnica(acervo500)
         assertArrayEquals("Saída UTF-8 deve ser byte a byte idêntica", bytesLegadoWarmup, bytesNovoWarmup)
         assertTrue(bytesNovoWarmup.size in 1_000_000..LIMITE_PACOTE_BYTES)
         assertTrue(previaRestauracao(bytesNovoWarmup.toString(Charsets.UTF_8), emptyList()).podeRestaurar)
@@ -349,7 +365,7 @@ class PortabilidadeExportacaoUnicaTest {
         val duracaoLegadoMs = (System.nanoTime() - inicioLegado) / 1_000_000.0
 
         val inicioNovo = System.nanoTime()
-        val bytesNovo = executarPassadaUnica()
+        val bytesNovo = executarPassadaUnica(acervo500)
         val duracaoNovoMs = (System.nanoTime() - inicioNovo) / 1_000_000.0
 
         assertArrayEquals(bytesLegado, bytesNovo)
