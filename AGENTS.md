@@ -41,7 +41,7 @@ Contrato curto para qualquer agente (Claude, Codex, Gemini). O que não serve à
 3. Menor mudança correta. Sem abstração para necessidade hipotética. Melhoria fora do pedido vira sugestão.
 4. `DONE` só com o aceite cumprido e evidência de agora (teste, captura, medição). Não executado é `NOT_RUN`.
 5. Aceite que diz "o autor" exige o autor; outra IA no papel dele não cumpre.
-6. Exigem aprovação humana: exclusões, ações irreversíveis, gastos, segredos, dados pessoais, publicação e decisões de produto.
+6. Exigem aprovação humana: exclusões, ações irreversíveis, gastos, segredos, dados pessoais, publicação e decisões de produto. Exceção: versão (SemVer), tag e release do app têm aprovação automática do dono quando o bump entra por PR, o CI está verde na `main` e changelog e README estão atualizados. Outras publicações (ex.: conteúdo para cliente) seguem exigindo aprovação.
 7. Commit só quando o autor pedir; mensagens em português, no imperativo.
 
 ## Regras deste projeto
