@@ -22,7 +22,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.*
 import androidx.lifecycle.Lifecycle
@@ -1189,6 +1187,20 @@ fun MainActivity.Aplicativo() {
         vistaHistorico = null
         historicoAberto = true
     }
+    fun prepararNovaVersao(f: Ficha) {
+        val campos = camposDaFicha(f)
+        cliente = f.cliente
+        produto = f.produto
+        produtoManual = f.produto
+        valor = campos.valor
+        prazo = campos.prazo
+        taxa = campos.taxa
+        reserva = campos.reserva
+        pedido = "Explique " + produto
+        ajuste = ""
+        avisoAjuste = ""
+        tela = "Ajustar pedido"
+    }
     LaunchedEffect(historicoAberto, ficha?.grupo, ficha?.id) {
         val atual = ficha
         if (!historicoAberto || atual == null)return@LaunchedEffect
@@ -1346,31 +1358,17 @@ fun MainActivity.Aplicativo() {
                             val indicadorRevisao = indicadorAbaRevisao(laudoRevisao, avisoCorrecao != null || apontamentos.isNotEmpty())
                             val grupoAcao = grupoAcaoRevisar(f.aprovada, laudoRevisao, conferenciaExplicita, chrome.compartilhar)
                             fun transitarRevisar(destino: String) {
-                                if (!podeExportarOuApresentar(f.aprovada, destino)) {
-                                    tela = "Revisar"
-                                    return
-                                }
-                                f.verificar()
-                                val leitor = web ?: run {
-                                    avisoCurto("Aguarde o carregamento do explicador.")
-                                    return
-                                }
-                                leitor.capturar { raw ->
-                                    runCatching {
-                                        val dados = org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0)
-                                        validar(JSONObject(dados))
-                                        if (webViewJsonEquivalente(dados, f.dadosDoLeitor())) {
-                                            tela = destino
-                                        } else {
-                                            val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
-                                            if (copia != null) {
-                                                ficha = copia
-                                                guardarLocal(copia)
-                                            }
-                                            tela = "Revisar"
-                                        }
-                                    }.onFailure { avisoCurto("Aguarde o carregamento do explicador.") }
-                                }
+                                transitarComCaptura(
+                                    f = f,
+                                    destino = destino,
+                                    web = web,
+                                    aoNavegar = { tela = it },
+                                    aoSalvarRascunho = { copia ->
+                                        ficha = copia
+                                        guardarLocal(copia)
+                                    },
+                                    aoAvisar = ::avisoCurto
+                                )
                             }
                             fun aprovarAgora() {
                                 if (!guardaAprovacao.entrar())return
@@ -1635,20 +1633,10 @@ fun MainActivity.Aplicativo() {
                                             }
                                         } else {
                                             if (chrome.edicao && fila.isEmpty()) {
-                                                TextButton(onClick = {
-                                                    val campos = camposDaFicha(f)
-                                                    cliente = f.cliente
-                                                    produto = f.produto
-                                                    produtoManual = f.produto
-                                                    valor = campos.valor
-                                                    prazo = campos.prazo
-                                                    taxa = campos.taxa
-                                                    reserva = campos.reserva
-                                                    pedido = "Explique " + produto
-                                                    ajuste = ""
-                                                    avisoAjuste = ""
-                                                    tela = "Ajustar pedido"
-                                                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Criar nova versão") }
+                                                TextButton(
+                                                    onClick = { prepararNovaVersao(f) },
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                ) { Text("Criar nova versão") }
                                             }
                                         }
                                         if (chrome.historico) {
@@ -1672,90 +1660,41 @@ fun MainActivity.Aplicativo() {
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         Box(Modifier.fillMaxSize()) {
                                             key(f.id, f.aprovada) {
-                                                if (falhaLeitor.isNotEmpty()) {
-                                                    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                        Text(falhaLeitor)
-                                                        Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
-                                                            falhaLeitor = ""
-                                                            web = null
-                                                            reabertura++
+                                                LeitorFichaWebView(
+                                                    f = f,
+                                                    bib = bib,
+                                                    escuro = escuro,
+                                                    falhaLeitor = falhaLeitor,
+                                                    definirFalhaLeitor = { falhaLeitor = it },
+                                                    reabertura = reabertura,
+                                                    aoIncrementarReabertura = { reabertura++ },
+                                                    webAtual = { web },
+                                                    definirWeb = { web = it },
+                                                    lerDadosEstaveis = { dadosEstaveis },
+                                                    atualizarDadosEstaveis = { dadosEstaveis = it },
+                                                    fichaAtual = { ficha },
+                                                    deixouFicha = ::deixouFicha,
+                                                    atualizarFicha = { nova, salvarLocal ->
+                                                        ficha = nova
+                                                        if (salvarLocal) guardarLocal(nova)
+                                                    },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    carregandoModifier = Modifier.fillMaxSize().padding(18.dp),
+                                                    envolverErro = { conteudo ->
+                                                        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                            conteudo()
                                                         }
-                                                    }
-                                                } else {
-                                                    key(reabertura, escuro) {
-                                                        var htmlAberto by remember { mutableStateOf<String?>(null) }
-                                                        LaunchedEffect(escuro) {
-                                                            val item = f
-                                                            val lido = runCatching {
-                                                                withContext(Dispatchers.IO) {
-                                                                    bib.recuperarPendencia(item)
-                                                                    bib.reabrir(item, escuro)
-                                                                }
-                                                            }.getOrElse {
-                                                                falhaLeitor = "Não foi possível abrir o explicador."
-                                                                return@LaunchedEffect
-                                                            }
-                                                            if (ficha?.id != item.id || ficha?.aprovada != item.aprovada)return@LaunchedEffect
-                                                            val html = documentoDeAbertura(lido)
-                                                            if (html == null) {
-                                                                falhaLeitor = "O arquivo aprovado não está no aparelho. Nada foi regenerado."
-                                                            } else {
-                                                                htmlAberto = html
-                                                            }
-                                                        }
-                                                        val html = htmlAberto
-                                                        if (html == null) {
-                                                            Box(Modifier.fillMaxSize().padding(18.dp)) { Text("Abrindo explicador…") }
+                                                    },
+                                                    aoAtualizarView = { leitor ->
+                                                        val visivel = lado || abaRevisar == AbaRevisar.PREVIA
+                                                        leitor.visibility = if (visivel) View.VISIBLE else View.INVISIBLE
+                                                        leitor.importantForAccessibility = if (visivel) {
+                                                            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                                                         } else {
-                                                            AndroidView(
-                                                                factory = { c ->
-                                                                    WebViewIsolada(c).also { leitor ->
-                                                                        web = leitor
-                                                                        leitor.abrir(html, aoReceberSnapshot = { raw ->
-                                                                            runCatching { org.json.JSONArray("[$raw]").getString(0).also { validar(JSONObject(it)) } }
-                                                                                .onSuccess { dados ->
-                                                                                    if (!webViewJsonEquivalente(dados, dadosEstaveis)) {
-                                                                                        dadosEstaveis = dados
-                                                                                        if (!deixouFicha()) {
-                                                                                            val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
-                                                                                            if (copia != null) {
-                                                                                                ficha = copia
-                                                                                                guardarLocal(copia)
-                                                                                            } else if (!f.aprovada) {
-                                                                                                val atualizada = f.copy(dados = comVisualPreservado(f.dados, dados))
-                                                                                                ficha = atualizada
-                                                                                                guardarLocal(atualizada)
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                        }, aoFalhar = { motivo ->
-                                                                            val atual = ficha ?: f
-                                                                            val recuperado = webViewDadosAposFalha(atual.aprovada, atual.dados, dadosEstaveis)
-                                                                            val seguinte = atual.copy(dados = if (atual.aprovada)recuperado else comVisualPreservado(atual.dados, recuperado))
-                                                                            if (!deixouFicha()) {
-                                                                                ficha = seguinte
-                                                                                if (!seguinte.aprovada)guardarLocal(seguinte)
-                                                                            }
-                                                                            falhaLeitor = motivo
-                                                                        })
-                                                                    }
-                                                                },
-                                                                update = { leitor ->
-                                                                    val visivel = lado || abaRevisar == AbaRevisar.PREVIA
-                                                                    leitor.visibility = if (visivel)View.VISIBLE else View.INVISIBLE
-                                                                    leitor.importantForAccessibility = if (visivel)View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                                                                },
-                                                                modifier = Modifier.fillMaxSize().clipToBounds(),
-                                                                onReset = null,
-                                                                onRelease = { leitor ->
-                                                                    leitor.encerrar()
-                                                                    if (web === leitor)web = null
-                                                                }
-                                                            )
+                                                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                                         }
                                                     }
-                                                }
+                                                )
                                             }
                                         }
                                         if (!lado && abaRevisar == AbaRevisar.REVISAO)abaDeRevisao()
@@ -1770,6 +1709,19 @@ fun MainActivity.Aplicativo() {
                                 }
                             }
                             if (historicoAberto) {
+                                val acoesHistorico = criarAcoesHistoricoRevisoes(
+                                    f = f,
+                                    revisoes = bib.revisoes,
+                                    scope = scope,
+                                    lerEscolhas = { escolhasHistorico },
+                                    definirEscolhas = { escolhasHistorico = it },
+                                    definirDiferencas = { diferencasHistorico = it },
+                                    aoAbrirRevisao = { id, proximaTela ->
+                                        revisaoId = id
+                                        tela = proximaTela
+                                    },
+                                    aoRestaurarRevisao = ::restaurarRevisao
+                                )
                                 FolhaHistoricoRevisoes(
                                     linhas = linhasHistorico,
                                     escolhas = escolhasHistorico,
@@ -1777,32 +1729,9 @@ fun MainActivity.Aplicativo() {
                                     vista = vistaHistorico,
                                     corRascunho = corRascunho,
                                     aoFechar = { fecharHistorico() },
-                                    aoEscolher = { id ->
-                                        val proxima = alternarEscolhaHistorico(escolhasHistorico, id)
-                                        escolhasHistorico = proxima
-                                        diferencasHistorico = null
-                                        if (proxima.size == 2) {
-                                            scope.launch {
-                                                val diff = runCatching {
-                                                    withContext(Dispatchers.IO) {
-                                                        val h = Historico(bib.revisoes, f.grupo)
-                                                        val a = h.reabrir(proxima[0])
-                                                        val b = h.reabrir(proxima[1])
-                                                        val par = if (a.numero <= b.numero) a to b else b to a
-                                                        valoresAlterados(h.comparar(par.first, par.second))
-                                                    }
-                                                }.getOrElse { emptyList() }
-                                                if (escolhasHistorico == proxima) diferencasHistorico = diff
-                                            }
-                                        }
-                                    },
-                                    aoReabrir = { id ->
-                                        revisaoId = id
-                                        tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
-                                    },
-                                    aoRestaurar = { id ->
-                                        restaurarRevisao(f, id)
-                                    },
+                                    aoEscolher = acoesHistorico.aoEscolher,
+                                    aoReabrir = acoesHistorico.aoReabrir,
+                                    aoRestaurar = acoesHistorico.aoRestaurar,
                                     restaurando = restaurandoRevisao
                                 )
                             }
@@ -2471,42 +2400,32 @@ fun MainActivity.Aplicativo() {
                                     if (!apresentar) Text("✓ Aprovado v" + f.versao, color = cores.primary)
                                     var web by remember { mutableStateOf<WebViewIsolada?>(null) }
                                     fun transitar(destino: String) {
-                                        if (!podeExportarOuApresentar(f.aprovada, destino)) {
-                                            tela = "Revisar"
-                                            return
-                                        }
-                                        f.verificar()
-                                        val leitor = web ?: run {
-                                            avisoCurto("Aguarde o carregamento do explicador.")
-                                            return
-                                        }
-                                        leitor.capturar { raw ->
-                                            runCatching {
-                                                val dados = org.json.JSONArray("[${raw ?: throw IllegalStateException()}]").getString(0)
-                                                validar(JSONObject(dados))
+                                        transitarComCaptura(
+                                            f = f,
+                                            destino = destino,
+                                            web = web,
+                                            aoNavegar = { tela = it },
+                                            aoSalvarRascunho = { copia ->
+                                                ficha = copia
+                                                guardarLocal(copia)
+                                            },
+                                            aoAvisar = ::avisoCurto,
+                                            aoTratarAoVivo = { dados ->
                                                 val aoVivo = tela == "Apresentar" && entraEmApresentacao(f.aprovada)
                                                 if (aoVivo) {
                                                     val gravada = versaoGravada(f.dadosDoLeitor())
-                                                    val explorado = if (webViewJsonEquivalente(dados, gravada))gravada else estadoDeExploracao(gravada, dados, f.controlesDoPacote())
+                                                    val explorado = if (webViewJsonEquivalente(dados, gravada)) gravada else estadoDeExploracao(gravada, dados, f.controlesDoPacote())
                                                     if (explorado == null) {
                                                         avisoCurto("A exploração ficou fora dos limites aprovados.")
-                                                        return@capturar
+                                                    } else {
+                                                        sessaoFicha = f.id
+                                                        sessaoControles = conservarControles(explorado, PassoApresentacao.ABRIR_PREVIA)
+                                                        tela = destino
                                                     }
-                                                    sessaoFicha = f.id
-                                                    sessaoControles = conservarControles(explorado, PassoApresentacao.ABRIR_PREVIA)
-                                                    tela = destino
-                                                } else if (webViewJsonEquivalente(dados, f.dadosDoLeitor())) {
-                                                    tela = destino
-                                                } else {
-                                                    val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
-                                                    if (copia != null) {
-                                                        ficha = copia
-                                                        guardarLocal(copia)
-                                                    }
-                                                    tela = "Revisar"
                                                 }
-                                            }.onFailure { avisoCurto("Aguarde o carregamento do explicador.") }
-                                        }
+                                                aoVivo
+                                            }
+                                        )
                                     }
                                     var dadosEstaveis by remember(f.id) { mutableStateOf(f.dados) }
                                     var falhaLeitor by remember(f.id) { mutableStateOf("") }
@@ -2550,6 +2469,19 @@ fun MainActivity.Aplicativo() {
                                     val previaModifier = if (compartilharRolavel)Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
                                     key(f.id, f.aprovada) {
                                         if (historicoAberto) {
+                                            val acoesHistorico = criarAcoesHistoricoRevisoes(
+                                                f = f,
+                                                revisoes = bib.revisoes,
+                                                scope = scope,
+                                                lerEscolhas = { escolhasHistorico },
+                                                definirEscolhas = { escolhasHistorico = it },
+                                                definirDiferencas = { diferencasHistorico = it },
+                                                aoAbrirRevisao = { id, proximaTela ->
+                                                    revisaoId = id
+                                                    tela = proximaTela
+                                                },
+                                                aoRestaurarRevisao = ::restaurarRevisao
+                                            )
                                             HistoricoPainel(
                                                 linhasHistorico,
                                                 escolhasHistorico,
@@ -2557,127 +2489,59 @@ fun MainActivity.Aplicativo() {
                                                 vistaHistorico,
                                                 corRascunho,
                                                 { fecharHistorico() },
-                                                { id ->
-                                                    val proxima = alternarEscolhaHistorico(escolhasHistorico, id)
-                                                    escolhasHistorico = proxima
-                                                    diferencasHistorico = null
-                                                    if (proxima.size == 2) {
-                                                        scope.launch {
-                                                            val diff = runCatching {
-                                                                withContext(Dispatchers.IO) {
-                                                                    val h = Historico(bib.revisoes, f.grupo)
-                                                                    val a = h.reabrir(proxima[0])
-                                                                    val b = h.reabrir(proxima[1])
-                                                                    val par = if (a.numero <= b.numero) a to b else b to a
-                                                                    valoresAlterados(h.comparar(par.first, par.second))
-                                                                }
-                                                            }.getOrElse { emptyList() }
-                                                            if (escolhasHistorico == proxima) diferencasHistorico = diff
-                                                        }
-                                                    }
-                                                },
-                                                { id ->
-                                                    revisaoId = id
-                                                    tela = telaDeAcesso(OrigemAcesso.HISTORICO, f.aprovada, "Apresentar")
-                                                },
-                                                aoRestaurar = { id ->
-                                                    restaurarRevisao(f, id)
-                                                },
+                                                acoesHistorico.aoEscolher,
+                                                acoesHistorico.aoReabrir,
+                                                aoRestaurar = acoesHistorico.aoRestaurar,
                                                 modifier = if (compartilharRolavel) Modifier.height(ALTURA_PREVIA_COMPARTILHAMENTO) else Modifier.weight(1f),
                                                 restaurando = restaurandoRevisao
                                             )
-                                        } else if (falhaLeitor.isNotEmpty()) {
-                                            Text(falhaLeitor)
-                                            Botao(if (f.aprovada)"Reabrir versão aprovada" else "Reabrir último rascunho estável") {
-                                                falhaLeitor = ""
-                                                web = null
-                                                reabertura++
-                                            }
                                         } else {
-                                            key(reabertura, escuro) {
-                                                var htmlAberto by remember { mutableStateOf<String?>(null) }
-                                                LaunchedEffect(escuro) {
-                                                    val item = f
-                                                    val lido = runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            bib.recuperarPendencia(item)
-                                                            bib.reabrir(item, escuro)
-                                                        }
-                                                    }.getOrElse {
-                                                        falhaLeitor = "Não foi possível abrir o explicador."
-                                                        return@LaunchedEffect
-                                                    }
-                                                    if (ficha?.id != item.id || ficha?.aprovada != item.aprovada)return@LaunchedEffect
-                                                    val html = documentoDeAbertura(lido)
-                                                    if (html == null) {
-                                                        falhaLeitor = "O arquivo aprovado não está no aparelho. Nada foi regenerado."
-                                                    } else {
-                                                        htmlAberto = html
-                                                    }
-                                                }
-                                                val html = htmlAberto
-                                                if (html == null) {
-                                                    Text("Abrindo explicador…", previaModifier)
-                                                } else {
-                                                    AndroidView(factory = { c ->
-                                                        WebViewIsolada(c).also { leitor ->
-                                                            web = leitor
-                                                            leitor.abrir(html, aoReceberSnapshot = { raw ->
-                                                                runCatching { org.json.JSONArray("[$raw]").getString(0).also { validar(JSONObject(it)) } }
-                                                                    .onSuccess { dados ->
-                                                                        if (!webViewJsonEquivalente(dados, dadosEstaveis)) {
-                                                                            dadosEstaveis = dados
-                                                                            val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && f.aprovada
-                                                                            if (aoVivo) {
-                                                                                if (!leitor.aplicacaoEmCurso) {
-                                                                                    val transicao = avaliarSnapshotAoVivo(tela, f.aprovada, modoExportacao, dados, f.dadosDoLeitor(), f.controlesDoPacote())
-                                                                                    if (transicao.atualizarSessao && transicao.sessaoControles != null) {
-                                                                                        val novo = transicao.sessaoControles
-                                                                                        if (sessaoFicha != f.id || !webViewJsonEquivalente(novo, sessaoControles)) {
-                                                                                            sessaoFicha = f.id
-                                                                                            sessaoControles = novo
-                                                                                            edicoesCapitulos.value = "{}"
-                                                                                        }
-                                                                                        if (modoExportacao != transicao.modoExportacao) {
-                                                                                            modoExportacao = transicao.modoExportacao
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            } else if (!deixouFicha()) {
-                                                                                val copia = rascunhoDaAlteracao(f, dados, System.currentTimeMillis(), UUID.randomUUID().toString())
-                                                                                if (copia != null) {
-                                                                                    ficha = copia
-                                                                                    guardarLocal(copia)
-                                                                                } else if (!f.aprovada) {
-                                                                                    val atualizada = f.copy(dados = comVisualPreservado(f.dados, dados))
-                                                                                    ficha = atualizada
-                                                                                    guardarLocal(atualizada)
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                            }, aoFalhar = { motivo ->
-                                                                val atual = ficha ?: f
-                                                                val recuperado = webViewDadosAposFalha(atual.aprovada, atual.dados, dadosEstaveis)
-                                                                val seguinte = atual.copy(dados = if (atual.aprovada)recuperado else comVisualPreservado(atual.dados, recuperado))
-                                                                if (!deixouFicha()) {
-                                                                    ficha = seguinte
-                                                                    if (!seguinte.aprovada)guardarLocal(seguinte)
-                                                                }
-                                                                falhaLeitor = motivo
-                                                            })
-                                                            val estado = sessaoControles
-                                                            val aplicarAoAbrir = tela == "Apresentar" || (tela == "Compartilhar com o cliente" && modoExportacao == ModoExportacao.EXPLORACAO)
-                                                            if (aplicarAoAbrir && sessaoFicha == f.id && estado.isNotBlank() && !webViewJsonEquivalente(estado, f.dadosDoLeitor())) {
-                                                                leitor.aplicarEstado(conservarControles(estado, if (tela == "Apresentar")PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
+                                            LeitorFichaWebView(
+                                                f = f,
+                                                bib = bib,
+                                                escuro = escuro,
+                                                falhaLeitor = falhaLeitor,
+                                                definirFalhaLeitor = { falhaLeitor = it },
+                                                reabertura = reabertura,
+                                                aoIncrementarReabertura = { reabertura++ },
+                                                webAtual = { web },
+                                                definirWeb = { web = it },
+                                                lerDadosEstaveis = { dadosEstaveis },
+                                                atualizarDadosEstaveis = { dadosEstaveis = it },
+                                                fichaAtual = { ficha },
+                                                deixouFicha = ::deixouFicha,
+                                                atualizarFicha = { nova, salvarLocal ->
+                                                    ficha = nova
+                                                    if (salvarLocal) guardarLocal(nova)
+                                                },
+                                                modifier = previaModifier,
+                                                carregandoModifier = previaModifier,
+                                                aoSnapshotAoVivo = { leitor, dados ->
+                                                    val aoVivo = (tela == "Apresentar" || tela == "Compartilhar com o cliente") && f.aprovada
+                                                    if (aoVivo && !leitor.aplicacaoEmCurso) {
+                                                        val transicao = avaliarSnapshotAoVivo(tela, f.aprovada, modoExportacao, dados, f.dadosDoLeitor(), f.controlesDoPacote())
+                                                        if (transicao.atualizarSessao && transicao.sessaoControles != null) {
+                                                            val novo = transicao.sessaoControles
+                                                            if (sessaoFicha != f.id || !webViewJsonEquivalente(novo, sessaoControles)) {
+                                                                sessaoFicha = f.id
+                                                                sessaoControles = novo
+                                                                edicoesCapitulos.value = "{}"
+                                                            }
+                                                            if (modoExportacao != transicao.modoExportacao) {
+                                                                modoExportacao = transicao.modoExportacao
                                                             }
                                                         }
-                                                    }, modifier = previaModifier.clipToBounds(), onReset = null, onRelease = { leitor ->
-                                                        leitor.encerrar()
-                                                        if (web === leitor)web = null
-                                                    })
+                                                    }
+                                                    aoVivo
+                                                },
+                                                aoPrepararLeitor = { leitor ->
+                                                    val estado = sessaoControles
+                                                    val aplicarAoAbrir = tela == "Apresentar" || (tela == "Compartilhar com o cliente" && modoExportacao == ModoExportacao.EXPLORACAO)
+                                                    if (aplicarAoAbrir && sessaoFicha == f.id && estado.isNotBlank() && !webViewJsonEquivalente(estado, f.dadosDoLeitor())) {
+                                                        leitor.aplicarEstado(conservarControles(estado, if (tela == "Apresentar") PassoApresentacao.APRESENTAR else PassoApresentacao.ABRIR_PREVIA))
+                                                    }
                                                 }
-                                            }
+                                            )
                                         }
                                     }
                                     val restaurarAprovados: () -> Unit = {
@@ -2782,20 +2646,7 @@ fun MainActivity.Aplicativo() {
                                         )
                                     } else if (!historicoAberto && falhaLeitor.isEmpty() && f.aprovada) {
                                         if (chrome.edicao && fila.isEmpty()) {
-                                            TextButton({
-                                                val campos = camposDaFicha(f)
-                                                cliente = f.cliente
-                                                produto = f.produto
-                                                produtoManual = f.produto
-                                                valor = campos.valor
-                                                prazo = campos.prazo
-                                                taxa = campos.taxa
-                                                reserva = campos.reserva
-                                                pedido = "Explique " + produto
-                                                ajuste = ""
-                                                avisoAjuste = ""
-                                                tela = "Ajustar pedido"
-                                            }) { Text("Criar nova versão") }
+                                            TextButton({ prepararNovaVersao(f) }) { Text("Criar nova versão") }
                                         }
                                         if (chrome.historico)TextButton({ abrirHistorico() }) { Text("Histórico de revisões") }
                                         if (!apresentar)Botao("Apresentar") { transitar("Apresentar") }
