@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
@@ -250,9 +252,11 @@ fun extrairCompartilhamento(intent: Intent?, origemApp: String? = null): Compart
 
     val uris = LinkedHashSet<Uri>()
     if (action == Intent.ACTION_SEND) {
-        extrairUriUnica(intent)?.let { uris.add(it) }
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uris.add(it) }
     } else {
-        extrairUrisMultiplas(intent).forEach { uris.add(it) }
+        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
+            .forEach { uris.add(it) }
     }
     if (uris.isEmpty()) {
         val clip = intent.clipData
@@ -276,27 +280,18 @@ fun extrairCompartilhamento(intent: Intent?, origemApp: String? = null): Compart
     )
 }
 
-@Suppress("DEPRECATION")
-private fun extrairUriUnica(intent: Intent): Uri? = if (Build.VERSION.SDK_INT >= 33) {
-    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-} else {
-    intent.getParcelableExtra(Intent.EXTRA_STREAM)
-}
-
-@Suppress("DEPRECATION")
-private fun extrairUrisMultiplas(intent: Intent): List<Uri> = if (Build.VERSION.SDK_INT >= 33) {
-    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-} else {
-    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-}
-
 /** Tenta resolver o nome amigável do app remetente a partir do referrer da Activity. */
 internal fun origemAppDoCompartilhamento(contexto: Context, referrer: Uri?): String? {
     if (referrer == null || referrer.scheme != "android-app") return null
     val pacote = referrer.host?.takeIf { it.isNotBlank() && it != contexto.packageName } ?: return null
     return runCatching {
         val pm = contexto.packageManager
-        val appInfo = pm.getApplicationInfo(pacote, 0)
+        val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getApplicationInfo(pacote, PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getApplicationInfo(pacote, 0)
+        }
         pm.getApplicationLabel(appInfo).toString().trim().takeIf { it.isNotEmpty() }
     }.getOrNull()
 }

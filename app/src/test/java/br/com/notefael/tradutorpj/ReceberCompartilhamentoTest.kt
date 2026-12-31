@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -444,5 +446,79 @@ class ReceberCompartilhamentoTest {
         assertNotNull(pendenteWarm)
         assertTrue(pendenteWarm!!.token > pendenteCold.token)
         assertEquals(listOf(uri1, uri2), pendenteWarm.bruto.uris)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34], application = Application::class)
+class ReceberCompartilhamentoApiCompatTest {
+    private fun registrarPacote(app: Application, pacote: String, rotulo: String) {
+        val packageInfo = PackageInfo().apply {
+            packageName = pacote
+            applicationInfo = ApplicationInfo().apply {
+                packageName = pacote
+                nonLocalizedLabel = rotulo
+            }
+        }
+        Shadows.shadowOf(app.packageManager).installPackage(packageInfo)
+    }
+
+    @Test fun origemAppDoCompartilhamentoResolveReferrerValidoEIgnoraCasosInvalidos() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        registrarPacote(app, "com.exemplo.mensageiro", "  Mensageiro Fictício  ")
+        registrarPacote(app, "com.exemplo.semnome", "   ")
+
+        assertEquals(
+            "Mensageiro Fictício",
+            origemAppDoCompartilhamento(app, Uri.parse("android-app://com.exemplo.mensageiro"))
+        )
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("android-app://com.exemplo.semnome")))
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("android-app://com.exemplo.desconhecido")))
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("android-app://${app.packageName}")))
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("https://com.exemplo.mensageiro")))
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("content://com.exemplo.mensageiro/item")))
+        assertNull(origemAppDoCompartilhamento(app, Uri.parse("android-app://")))
+        assertNull(origemAppDoCompartilhamento(app, null))
+    }
+
+    @Test fun extrairCompartilhamentoExtraiStreamsUnicoMultiploEFallbackClipData() {
+        val uri1 = Uri.parse("content://teste/cotacao.pdf")
+        val uri2 = Uri.parse("content://teste/taxas.png")
+        val privado = Uri.parse("file:///data/data/br.com.notefael.tradutorpj/databases/biblioteca.db")
+
+        val unico = extrairCompartilhamento(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri1)
+            }
+        )
+        assertNotNull(unico)
+        assertEquals(listOf(uri1), unico!!.uris)
+
+        val multiplo = extrairCompartilhamento(
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(uri1, privado, uri2, uri1))
+            }
+        )
+        assertNotNull(multiplo)
+        assertEquals(listOf(uri1, uri2), multiplo!!.uris)
+
+        val tipoInvalidoComClip = extrairCompartilhamento(
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, "valor-invalido")
+                clipData = ClipData.newRawUri("pdf", uri1)
+            }
+        )
+        assertNotNull(tipoInvalidoComClip)
+        assertEquals(listOf(uri1), tipoInvalidoComClip!!.uris)
+
+        val semStreamESemClip = extrairCompartilhamento(
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "application/pdf"
+            }
+        )
+        assertNull(semStreamESemClip)
     }
 }
