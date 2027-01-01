@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -34,6 +35,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -62,8 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -450,6 +455,8 @@ private val IconeSetaBaixo: ImageVector by lazy {
     }.build()
 }
 
+internal fun descricaoMenuOrdenacao(criterio: CriterioOrdenacao): String = "Ordenar por ${criterio.rotulo}. Abrir menu de ordenação"
+
 internal fun descricaoDirecaoOrdenacao(ordenacao: OrdenacaoBiblioteca): String = when (ordenacao.criterio) {
     CriterioOrdenacao.DATA -> if (ordenacao.crescente) "Ordem crescente: mais antigos primeiro" else "Ordem decrescente: mais recentes primeiro"
     CriterioOrdenacao.CLIENTE -> if (ordenacao.crescente) "Ordem crescente: A a Z" else "Ordem decrescente: Z a A"
@@ -475,7 +482,7 @@ private fun contagemExplicadores(quantidade: Int): String = if (quantidade == 1)
 
 private fun contagemVersoes(quantidade: Int): String = if (quantidade == 1) "1 versão" else "$quantidade versões"
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BibliotecaConteudo(
     lista: List<Ficha>,
@@ -632,27 +639,25 @@ fun BibliotecaConteudo(
         }
     }
 
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             abaAtual.subtituloSecao,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.padding(end = 8.dp),
             style = MaterialTheme.typography.labelSmall,
             color = cores.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            fontWeight = FontWeight.SemiBold
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
-                FilterChip(
-                    selected = false,
+                AssistChip(
                     onClick = { menuOrdenacaoAberto = true },
                     label = { Text(ordenacao.criterio.rotulo, maxLines = 1) },
                     trailingIcon = {
@@ -663,7 +668,11 @@ fun BibliotecaConteudo(
                         )
                     },
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = descricaoMenuOrdenacao(ordenacao.criterio)
+                        }
                 )
                 DropdownMenu(
                     expanded = menuOrdenacaoAberto,
@@ -767,6 +776,17 @@ fun BibliotecaConteudo(
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Limpar filtros")
+                }
+            } else if (lista.isNotEmpty() && busca.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        sugestoesDispensadasPara = ""
+                        aoMudarBusca("")
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Limpar busca")
                 }
             }
         }
@@ -1775,14 +1795,17 @@ fun LixeiraConteudo(
     var confirmarExclusaoGrupo by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmarEsvaziar by rememberSaveable { mutableStateOf(false) }
 
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             "Lixeira",
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier
+                .padding(end = 8.dp)
+                .semantics { heading() },
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
@@ -1791,15 +1814,25 @@ fun LixeiraConteudo(
                 onClick = { confirmarEsvaziar = true },
                 enabled = !ocupado,
                 modifier = Modifier.heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = cores.error)
             ) {
                 Text(
                     "Esvaziar lixeira",
-                    color = cores.error,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
+    }
+
+    if (ocupado) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(
+            "Atualizando lixeira…",
+            style = MaterialTheme.typography.bodySmall,
+            color = cores.onSurfaceVariant,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
     }
 
     Surface(
@@ -1913,7 +1946,9 @@ fun LixeiraConteudo(
                             Button(
                                 onClick = { aoRestaurar(item.grupo) },
                                 enabled = !ocupado,
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "Restaurar ${atual.cliente}" },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = cores.secondaryContainer,
@@ -1925,12 +1960,14 @@ fun LixeiraConteudo(
                             TextButton(
                                 onClick = { confirmarExclusaoGrupo = item.grupo },
                                 enabled = !ocupado,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                shape = RoundedCornerShape(12.dp)
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "Apagar definitivamente ${atual.cliente}" },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.textButtonColors(contentColor = cores.error)
                             ) {
                                 Text(
                                     "Apagar definitivamente",
-                                    color = cores.error,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -1955,12 +1992,13 @@ fun LixeiraConteudo(
                 TextButton(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = cores.error),
                     onClick = {
                         confirmarExclusaoGrupo = null
                         aoApagarDefinitivamente(alvoExclusao.grupo)
                     }
                 ) {
-                    Text("Apagar definitivamente", color = cores.error)
+                    Text("Apagar definitivamente")
                 }
             },
             dismissButton = {
@@ -1988,12 +2026,13 @@ fun LixeiraConteudo(
                 TextButton(
                     enabled = !ocupado,
                     modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = cores.error),
                     onClick = {
                         confirmarEsvaziar = false
                         aoEsvaziarLixeira()
                     }
                 ) {
-                    Text("Esvaziar lixeira", color = cores.error)
+                    Text("Esvaziar lixeira")
                 }
             },
             dismissButton = {

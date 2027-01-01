@@ -2051,6 +2051,7 @@ fun MainActivity.Aplicativo() {
                                             aoRestaurar = { grupo ->
                                                 if (!guardaLixeira.entrar()) return@LixeiraConteudo
                                                 scope.launch {
+                                                    var mensagem: String? = null
                                                     try {
                                                         val resultado = runCatching {
                                                             withContext(NonCancellable) {
@@ -2063,22 +2064,29 @@ fun MainActivity.Aplicativo() {
                                                         resultado.onSuccess { (ok, ativas, naLixeira) ->
                                                             lista = ativas
                                                             lixeira = naLixeira
-                                                            if (ok) {
-                                                                avisoCurto("Explicador restaurado para a biblioteca.")
+                                                            mensagem = if (ok) {
+                                                                "Explicador restaurado para a biblioteca."
                                                             } else {
-                                                                avisoCurto("Não foi possível restaurar o explicador.")
+                                                                "Não foi possível restaurar o explicador."
                                                             }
                                                         }.onFailure {
-                                                            avisoCurto(it.message ?: "Não foi possível restaurar o explicador.")
+                                                            mensagem = it.message ?: "Não foi possível restaurar o explicador."
                                                         }
                                                     } finally {
                                                         guardaLixeira.liberar()
+                                                    }
+                                                    mensagem?.let { msg ->
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(msg)
+                                                        }
                                                     }
                                                 }
                                             },
                                             aoApagarDefinitivamente = { grupo ->
                                                 if (!guardaLixeira.entrar()) return@LixeiraConteudo
                                                 scope.launch {
+                                                    var mensagem: String? = null
                                                     try {
                                                         val resultado = runCatching {
                                                             withContext(NonCancellable) {
@@ -2090,22 +2098,29 @@ fun MainActivity.Aplicativo() {
                                                         }
                                                         resultado.onSuccess { (ok, naLixeira) ->
                                                             lixeira = naLixeira
-                                                            if (ok) {
-                                                                avisoCurto("Explicador apagado definitivamente.")
+                                                            mensagem = if (ok) {
+                                                                "Explicador apagado definitivamente."
                                                             } else {
-                                                                avisoCurto("Não foi possível apagar o explicador.")
+                                                                "Não foi possível apagar o explicador."
                                                             }
                                                         }.onFailure {
-                                                            avisoCurto(it.message ?: "Não foi possível apagar o explicador.")
+                                                            mensagem = it.message ?: "Não foi possível apagar o explicador."
                                                         }
                                                     } finally {
                                                         guardaLixeira.liberar()
+                                                    }
+                                                    mensagem?.let { msg ->
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(msg)
+                                                        }
                                                     }
                                                 }
                                             },
                                             aoEsvaziarLixeira = {
                                                 if (!guardaLixeira.entrar()) return@LixeiraConteudo
                                                 scope.launch {
+                                                    var mensagem: String? = null
                                                     try {
                                                         val resultado = runCatching {
                                                             withContext(NonCancellable) {
@@ -2117,12 +2132,18 @@ fun MainActivity.Aplicativo() {
                                                         }
                                                         resultado.onSuccess { (_, naLixeira) ->
                                                             lixeira = naLixeira
-                                                            avisoCurto("Lixeira esvaziada.")
+                                                            mensagem = "Lixeira esvaziada."
                                                         }.onFailure {
-                                                            avisoCurto(it.message ?: "Não foi possível esvaziar a lixeira.")
+                                                            mensagem = it.message ?: "Não foi possível esvaziar a lixeira."
                                                         }
                                                     } finally {
                                                         guardaLixeira.liberar()
+                                                    }
+                                                    mensagem?.let { msg ->
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(msg)
+                                                        }
                                                     }
                                                 }
                                             }
