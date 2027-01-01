@@ -15,11 +15,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -444,5 +450,355 @@ class ReceberCompartilhamentoTest {
         assertNotNull(pendenteWarm)
         assertTrue(pendenteWarm!!.token > pendenteCold.token)
         assertEquals(listOf(uri1, uri2), pendenteWarm.bruto.uris)
+    }
+
+    @Test fun viewModelTransicionaPorTodosEstadosEBloqueiaReentradaEDispensaEnquantoOcupado() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val arquivo = criarArquivoExterno("Proposta.txt", "Conteúdo válido".toByteArray())
+        val lote = prepararCompartilhamento(
+            app,
+            CompartilhamentoBruto(
+                texto = null,
+                assunto = null,
+                uris = listOf(Uri.fromFile(arquivo)),
+                mimeIntent = "text/plain",
+                origemApp = "WhatsApp"
+            ),
+            sessaoId = "sessao-vm-estados"
+        )
+        val pasta = lote.pastaSessao!!
+        assertTrue(pasta.exists())
+
+        val vm = ReceberCompartilhamentoViewModel()
+        assertEquals(EstadoCompartilhamento.Ocioso, vm.estado)
+
+        // Preparando bloqueia dispensa e processamento concorrente
+        vm.iniciarPreparo(origemApp = "WhatsApp", quantidadePrevista = 1)
+        assertEquals(EstadoCompartilhamento.Preparando("WhatsApp", 1), vm.estado)
+        assertTrue(vm.estado.ocupado)
+        assertFalse(vm.dispensar())
+        assertNull(vm.iniciarProcessamento(DestinoCompartilhamento.RASCUNHO_ATUAL))
+
+        // Pronto permite solicitar confirmação de limpar rascunho e voltar
+        vm.concluirPreparo(lote)
+        assertEquals(EstadoCompartilhamento.Pronto(lote), vm.estado)
+        assertFalse(vm.estado.ocupado)
+
+        assertTrue(vm.solicitarConfirmacaoLimparRascunho())
+        assertEquals(EstadoCompartilhamento.ConfirmandoLimparRascunho(lote), vm.estado)
+        vm.cancelarConfirmacaoLimparRascunho()
+        assertEquals(EstadoCompartilhamento.Pronto(lote), vm.estado)
+
+        // Processando bloqueia duplo toque e dispensa sem apagar arquivos temporários
+        assertTrue(vm.solicitarConfirmacaoLimparRascunho())
+        assertEquals(lote, vm.iniciarProcessamento(DestinoCompartilhamento.NOVO_EXPLICADOR))
+        assertEquals(
+            EstadoCompartilhamento.Processando(lote, DestinoCompartilhamento.NOVO_EXPLICADOR),
+            vm.estado
+        )
+        assertTrue(vm.estado.ocupado)
+        assertNull(vm.iniciarProcessamento(DestinoCompartilhamento.BASE_CONHECIMENTO))
+        assertFalse(vm.dispensar())
+        assertTrue("Dispensa bloqueada não pode apagar pasta temporária", pasta.exists())
+
+        // Erro mantém pasta temporária para retry
+        vm.registrarErro(lote, DestinoCompartilhamento.NOVO_EXPLICADOR, "Falha simulada")
+        assertEquals(
+            EstadoCompartilhamento.Erro(lote, DestinoCompartilhamento.NOVO_EXPLICADOR, "Falha simulada"),
+            vm.estado
+        )
+        assertTrue("Erro deve preservar arquivos temporários para nova tentativa", pasta.exists())
+
+        // Retry a partir de Erro volta para Processando
+        assertEquals(lote, vm.iniciarProcessamento(DestinoCompartilhamento.NOVO_EXPLICADOR))
+        assertEquals(
+            EstadoCompartilhamento.Processando(lote, DestinoCompartilhamento.NOVO_EXPLICADOR),
+            vm.estado
+        )
+
+        // Novo erro seguido de dispensa apaga a pasta temporária e volta a Ocioso
+        vm.registrarErro(lote, DestinoCompartilhamento.NOVO_EXPLICADOR, "Falha simulada 2")
+        assertTrue(vm.dispensar())
+        assertEquals(EstadoCompartilhamento.Ocioso, vm.estado)
+        assertFalse("Dispensar deve limpar pasta temporária", pasta.exists())
+    }
+
+    @Test fun viewModelLimpaArquivosTemporariosNoOnCleared() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val arquivo = criarArquivoExterno("Anexo.txt", "Dados".toByteArray())
+        val lote = prepararCompartilhamento(
+            app,
+            CompartilhamentoBruto(
+                texto = null,
+                assunto = null,
+                uris = listOf(Uri.fromFile(arquivo)),
+                mimeIntent = "text/plain"
+            ),
+            sessaoId = "sessao-vm-cleared"
+        )
+        val pasta = lote.pastaSessao!!
+        val vm = ReceberCompartilhamentoViewModel()
+        vm.concluirPreparo(lote)
+        assertTrue(pasta.exists())
+
+        val metodoOnCleared = ReceberCompartilhamentoViewModel::class.java.getDeclaredMethod("onCleared")
+        metodoOnCleared.isAccessible = true
+        metodoOnCleared.invoke(vm)
+
+        assertEquals(EstadoCompartilhamento.Ocioso, vm.estado)
+        assertFalse("onCleared deve apagar pasta temporária", pasta.exists())
+    }
+
+    @Test fun salvarCompartilhamentoNaBasePreservaArquivosTemporariosQuandoRepositorioFalhaEApagaNoRetry() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val arquivo = criarArquivoExterno("Contrato.txt", "Taxa de juros: 1,2% ao mês".toByteArray())
+        val lote = prepararCompartilhamento(
+            app,
+            CompartilhamentoBruto(
+                texto = null,
+                assunto = null,
+                uris = listOf(Uri.fromFile(arquivo)),
+                mimeIntent = "text/plain"
+            ),
+            sessaoId = "sessao-base-erro-retry"
+        )
+        val pasta = lote.pastaSessao!!
+        assertTrue(pasta.exists())
+
+        // Usa um arquivo comum como raiz para forçar falha de I/O no repositório
+        val raizInvalida = File(app.cacheDir, "raiz_invalida_${UUID.randomUUID().toString().take(8)}").apply {
+            writeText("não é diretório")
+        }
+        try {
+            val repoQuebrado = RepositorioMateriais(raizInvalida)
+            var lancou = false
+            try {
+                salvarCompartilhamentoNaBase(app, lote, repositorio = repoQuebrado, extrator = ExtratorTextoSimples())
+            } catch (_: Exception) {
+                lancou = true
+            }
+            assertTrue("Falha de I/O no repositório deve propagar para tratamento de erro", lancou)
+            assertTrue("Pasta temporária deve permanecer intacta após falha para permitir retry", pasta.exists())
+
+            val repoValido = repositorioDeMateriais(app)
+            val resultado = salvarCompartilhamentoNaBase(
+                app,
+                lote,
+                repositorio = repoValido,
+                extrator = ExtratorTextoSimples()
+            )
+            assertEquals(1, resultado.salvos)
+            assertFalse("Pasta temporária deve ser removida após retry bem-sucedido", pasta.exists())
+        } finally {
+            raizInvalida.delete()
+        }
+    }
+
+    @Test fun rascunhoTemConteudoAtivoEResumoLoteMistoCobremCasosDeBorda() {
+        assertFalse(rascunhoTemConteudoAtivo(pedido = ""))
+        assertFalse(rascunhoTemConteudoAtivo(pedido = "   ", reserva = "2"))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "Simular capital de giro"))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "", cliente = "Empresa Alpha"))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "", reserva = "5"))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "", materiaisNoPedido = "Trecho 1"))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "", temManuais = true))
+        assertTrue(rascunhoTemConteudoAtivo(pedido = "", temAnexos = true))
+
+        val valido = ArquivoCompartilhado(
+            id = "1",
+            nome = "a.pdf",
+            mime = "application/pdf",
+            tipo = TipoAnexo.PDF,
+            tamanho = 100L,
+            arquivoTemporario = File("/tmp/a.pdf")
+        )
+        val recusado1 = ArquivoCompartilhado(
+            id = "2",
+            nome = "b.mp4",
+            mime = "video/mp4",
+            tipo = null,
+            tamanho = 200L,
+            arquivoTemporario = null,
+            falha = FalhaAnexo.TIPO_INCOMPATIVEL
+        )
+        val recusado2 = recusado1.copy(id = "3", nome = "c.zip")
+
+        assertNull(resumoLoteMistoParaRascunho(LoteCompartilhado("1", null, null, listOf(valido))))
+        assertNull(resumoLoteMistoParaRascunho(LoteCompartilhado("2", null, null, listOf(recusado1))))
+        assertEquals(
+            "1 item incluído no rascunho · 1 arquivo recusado.",
+            resumoLoteMistoParaRascunho(LoteCompartilhado("3", null, null, listOf(valido, recusado1)))
+        )
+        assertEquals(
+            "2 itens incluídos no rascunho · 2 arquivos recusados.",
+            resumoLoteMistoParaRascunho(
+                LoteCompartilhado("4", "Resumo do cliente", null, listOf(valido, recusado1, recusado2))
+            )
+        )
+    }
+
+    @Test fun coresCartaoDestinoDiferenciaCartaoDesabilitadoDeHabilitado() {
+        listOf(false, true).forEach { escuro ->
+            val cores = coresDoApp(escuro)
+            listOf(true, false).forEach { destaque ->
+                val habilitado = coresCartaoDestino(cores, destaque = destaque, habilitado = true)
+                val desabilitado = coresCartaoDestino(cores, destaque = destaque, habilitado = false)
+                assertNotEquals(habilitado.borda, desabilitado.borda)
+                assertNotEquals(habilitado.fundoIcone, desabilitado.fundoIcone)
+                assertNotEquals(habilitado.corIcone, desabilitado.corIcone)
+                assertNotEquals(habilitado.corTitulo, desabilitado.corTitulo)
+                assertNotEquals(habilitado.corDescricao, desabilitado.corDescricao)
+                assertTrue(desabilitado.corTitulo.alpha <= 0.4f)
+                assertTrue(desabilitado.corDescricao.alpha <= 0.4f)
+                assertTrue(desabilitado.corIcone.alpha <= 0.4f)
+                assertTrue(desabilitado.borda.alpha <= 0.2f)
+            }
+        }
+    }
+
+    @Test fun folhaImportarCompartilhamentoEstadoPreparandoMostraCarregamentoComLiveRegionEDesabilitaCancelar() {
+        var dispensou = false
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                FolhaImportarCompartilhamento(
+                    estado = EstadoCompartilhamento.Preparando(origemApp = "WhatsApp", quantidadePrevista = 3),
+                    aoEscolherDestino = {},
+                    aoDispensar = { dispensou = true }
+                )
+            }
+        }
+
+        tela.onNodeWithText("Importar compartilhamento").assertIsDisplayed()
+        tela.onNodeWithText("Preparando 3 itens de WhatsApp").assertIsDisplayed()
+        tela.onNodeWithText("Preparando arquivos compartilhados…")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tela.onNodeWithText("Cancelar").assertIsNotEnabled()
+        assertFalse(dispensou)
+    }
+
+    @Test fun folhaImportarCompartilhamentoEstadoProcessandoBloqueiaDestinosECancelarComLiveRegion() {
+        var cliques = 0
+        val lote = LoteCompartilhado(
+            id = "lote-proc",
+            texto = "Texto compartilhado",
+            assunto = null,
+            arquivos = emptyList()
+        )
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                FolhaImportarCompartilhamento(
+                    estado = EstadoCompartilhamento.Processando(lote, DestinoCompartilhamento.NOVO_EXPLICADOR),
+                    aoEscolherDestino = { cliques++ },
+                    aoDispensar = {}
+                )
+            }
+        }
+
+        tela.onNodeWithText("Iniciando novo explicador…")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tela.onNodeWithText("Anexar ao rascunho atual").assertIsNotEnabled()
+        tela.onNodeWithText("Iniciar novo explicador").assertIsNotEnabled()
+        tela.onNodeWithText("Salvar na base de conhecimento").assertIsNotEnabled()
+        tela.onNodeWithText("Cancelar").assertIsNotEnabled()
+        assertEquals(0, cliques)
+    }
+
+    @Test fun folhaImportarCompartilhamentoConfirmacaoLimparRascunhoEErroComRetryEDispensar() {
+        val lote = LoteCompartilhado(
+            id = "lote-fluxo",
+            texto = "Cotação recebida",
+            assunto = null,
+            arquivos = emptyList()
+        )
+        var estado by mutableStateOf<EstadoCompartilhamento>(
+            EstadoCompartilhamento.ConfirmandoLimparRascunho(lote)
+        )
+        var confirmou = false
+        var voltou = false
+        var tentouNovamente = false
+        var dispensou = false
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                FolhaImportarCompartilhamento(
+                    estado = estado,
+                    aoEscolherDestino = {},
+                    aoConfirmarLimparRascunho = { confirmou = true },
+                    aoCancelarConfirmacao = { voltou = true },
+                    aoTentarNovamente = { tentouNovamente = true },
+                    aoDispensar = { dispensou = true }
+                )
+            }
+        }
+
+        tela.onNodeWithText("Substituir rascunho atual?").assertIsDisplayed()
+        tela.onNodeWithText("Anexar ao rascunho atual").assertIsNotEnabled()
+        tela.onNodeWithText("Voltar").performClick()
+        assertTrue(voltou)
+        tela.onNodeWithText("Limpar e iniciar novo").performClick()
+        assertTrue(confirmou)
+
+        // Transiciona para estado de erro recuperável
+        estado = EstadoCompartilhamento.Erro(
+            lote = lote,
+            destino = DestinoCompartilhamento.BASE_CONHECIMENTO,
+            mensagem = "Falha simulada ao gravar."
+        )
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Não foi possível concluir a importação").assertIsDisplayed()
+        tela.onNodeWithText("Falha simulada ao gravar.").assertIsDisplayed()
+        tela.onNodeWithText("Tentar novamente").assertIsEnabled().performClick()
+        assertTrue(tentouNovamente)
+        tela.onNodeWithText("Dispensar").performClick()
+        assertTrue(dispensou)
+    }
+
+    @Test fun linhaItemCompartilhadoMesclaDescendentesEAplicaNavigationBarsPadding() {
+        val lote = LoteCompartilhado(
+            id = "lote-a11y",
+            texto = null,
+            assunto = null,
+            arquivos = listOf(
+                ArquivoCompartilhado(
+                    id = "1",
+                    nome = "video_grande.mp4",
+                    mime = "video/mp4",
+                    tipo = null,
+                    tamanho = 2 * 1024 * 1024L,
+                    arquivoTemporario = null,
+                    falha = FalhaAnexo.TIPO_INCOMPATIVEL
+                )
+            )
+        )
+
+        tela.setContent {
+            MaterialTheme(colorScheme = coresDoApp(false)) {
+                FolhaImportarCompartilhamento(
+                    estado = EstadoCompartilhamento.Pronto(lote),
+                    aoEscolherDestino = {},
+                    aoDispensar = {}
+                )
+            }
+        }
+
+        // Verifica que LinhaItemCompartilhado mescla título, subtítulo e erro em um único nó TalkBack
+        val noLinha = tela.onNodeWithText("video_grande.mp4").fetchSemanticsNode()
+        val textosMesclados = noLinha.config[SemanticsProperties.Text].map { it.text }
+        assertTrue(textosMesclados.contains("video_grande.mp4"))
+        assertTrue(textosMesclados.any { it.contains("2,0 MB") || it.contains("2.0 MB") })
+        assertTrue(textosMesclados.contains(rotuloFalha(FalhaAnexo.TIPO_INCOMPATIVEL)))
+
+        // Verifica que a coluna de conteúdo da folha aplica navigationBarsPadding()
+        tela.onNodeWithText("Cancelar").performScrollTo().assertIsDisplayed()
+        val colunaConteudo = tela.onNodeWithText("Cancelar").fetchSemanticsNode().parent
+        assertNotNull(colunaConteudo)
+        val modificadores = colunaConteudo!!.layoutInfo.getModifierInfo().map { it.modifier.toString() }
+        assertTrue(
+            "Coluna da folha deve aplicar navigationBarsPadding(); encontrado: $modificadores",
+            modificadores.any { it.contains("navigationBars", ignoreCase = true) || it.contains("InsetsPadding", ignoreCase = true) }
+        )
     }
 }

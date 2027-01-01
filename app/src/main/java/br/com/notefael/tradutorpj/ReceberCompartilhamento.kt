@@ -15,19 +15,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +55,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -160,25 +165,132 @@ data class ResultadoBaseCompartilhada(
     }
 }
 
+sealed interface EstadoCompartilhamento {
+    data object Ocioso : EstadoCompartilhamento
+
+    data class Preparando(
+        val origemApp: String? = null,
+        val quantidadePrevista: Int = 0
+    ) : EstadoCompartilhamento
+
+    data class Pronto(
+        val lote: LoteCompartilhado
+    ) : EstadoCompartilhamento
+
+    data class ConfirmandoLimparRascunho(
+        val lote: LoteCompartilhado
+    ) : EstadoCompartilhamento
+
+    data class Processando(
+        val lote: LoteCompartilhado,
+        val destino: DestinoCompartilhamento
+    ) : EstadoCompartilhamento
+
+    data class Erro(
+        val lote: LoteCompartilhado,
+        val destino: DestinoCompartilhamento,
+        val mensagem: String
+    ) : EstadoCompartilhamento
+
+    val loteAtual: LoteCompartilhado?
+        get() = when (this) {
+            is Ocioso, is Preparando -> null
+            is Pronto -> lote
+            is ConfirmandoLimparRascunho -> lote
+            is Processando -> lote
+            is Erro -> lote
+        }
+
+    val ocupado: Boolean
+        get() = this is Preparando || this is Processando
+}
+
 class ReceberCompartilhamentoViewModel : ViewModel() {
-    var lotePendente by mutableStateOf<LoteCompartilhado?>(null)
+    var estado by mutableStateOf<EstadoCompartilhamento>(EstadoCompartilhamento.Ocioso)
         private set
     var entregaArquivos by mutableStateOf<EntregaArquivosCompartilhados?>(null)
         private set
-    var salvandoBase by mutableStateOf(false)
-        private set
     var ultimoTokenProcessado: Long = 0L
 
-    fun definirLote(novo: LoteCompartilhado?) {
-        if (lotePendente?.id != novo?.id) {
-            lotePendente?.limpar()
+    fun iniciarPreparo(origemApp: String? = null, quantidadePrevista: Int = 0) {
+        if (estado !is EstadoCompartilhamento.Processando) {
+            estado.loteAtual?.limpar()
         }
-        lotePendente = novo
+        estado = EstadoCompartilhamento.Preparando(
+            origemApp = origemApp,
+            quantidadePrevista = quantidadePrevista
+        )
     }
 
-    fun dispensarLote() {
-        lotePendente?.limpar()
-        lotePendente = null
+    fun concluirPreparo(lote: LoteCompartilhado) {
+        val anterior = estado.loteAtual
+        if (anterior != null && anterior.id != lote.id) {
+            anterior.limpar()
+        }
+        estado = EstadoCompartilhamento.Pronto(lote)
+    }
+
+    fun solicitarConfirmacaoLimparRascunho(loteAlvo: LoteCompartilhado? = null): Boolean {
+        val lote = when (val atual = estado) {
+            is EstadoCompartilhamento.Pronto -> atual.lote
+            is EstadoCompartilhamento.Erro -> atual.lote
+            is EstadoCompartilhamento.Processando ->
+                if (loteAlvo != null && atual.lote.id == loteAlvo.id) atual.lote else return false
+            else -> return false
+        }
+        if (!lote.temConteudoValido) return false
+        estado = EstadoCompartilhamento.ConfirmandoLimparRascunho(lote)
+        return true
+    }
+
+    fun cancelarConfirmacaoLimparRascunho() {
+        val atual = estado
+        if (atual is EstadoCompartilhamento.ConfirmandoLimparRascunho) {
+            estado = EstadoCompartilhamento.Pronto(atual.lote)
+        }
+    }
+
+    fun iniciarProcessamento(destino: DestinoCompartilhamento): LoteCompartilhado? {
+        val lote = when (val atual = estado) {
+            is EstadoCompartilhamento.Pronto -> atual.lote
+            is EstadoCompartilhamento.ConfirmandoLimparRascunho -> atual.lote
+            is EstadoCompartilhamento.Erro -> atual.lote
+            is EstadoCompartilhamento.Ocioso,
+            is EstadoCompartilhamento.Preparando,
+            is EstadoCompartilhamento.Processando -> return null
+        }
+        if (!lote.temConteudoValido) return null
+        estado = EstadoCompartilhamento.Processando(lote, destino)
+        return lote
+    }
+
+    fun registrarErro(
+        lote: LoteCompartilhado,
+        destino: DestinoCompartilhamento,
+        mensagem: String
+    ) {
+        val atual = estado
+        if (atual.loteAtual == null || atual.loteAtual?.id == lote.id) {
+            estado = EstadoCompartilhamento.Erro(lote, destino, mensagem)
+        }
+    }
+
+    fun concluirComSucesso(loteId: String? = null, limparArquivos: Boolean = true) {
+        val atual = estado
+        if (loteId != null && atual.loteAtual != null && atual.loteAtual?.id != loteId) {
+            return
+        }
+        if (limparArquivos) {
+            atual.loteAtual?.limpar()
+        }
+        estado = EstadoCompartilhamento.Ocioso
+    }
+
+    fun dispensar(): Boolean {
+        if (estado.ocupado) return false
+        estado.loteAtual?.limpar()
+        estado = EstadoCompartilhamento.Ocioso
+        return true
     }
 
     fun entregarArquivos(entrega: EntregaArquivosCompartilhados) {
@@ -186,7 +298,7 @@ class ReceberCompartilhamentoViewModel : ViewModel() {
             entregaArquivos?.limpar()
         }
         // Os arquivos passam a ser gerenciados por entregaArquivos; não apagar a pasta aqui.
-        lotePendente = null
+        estado = EstadoCompartilhamento.Ocioso
         entregaArquivos = entrega
     }
 
@@ -196,13 +308,9 @@ class ReceberCompartilhamentoViewModel : ViewModel() {
         }
     }
 
-    fun definirSalvandoBase(ativo: Boolean) {
-        salvandoBase = ativo
-    }
-
     override fun onCleared() {
-        lotePendente?.limpar()
-        lotePendente = null
+        estado.loteAtual?.limpar()
+        estado = EstadoCompartilhamento.Ocioso
         entregaArquivos?.limpar()
         entregaArquivos = null
         super.onCleared()
@@ -490,7 +598,7 @@ fun anexarTextoAoPedido(pedidoAtual: String, textoCompartilhado: String?): Strin
 /**
  * Extrai texto dos arquivos compartilhados localmente (sem rede) e/ou usa o texto recebido via `EXTRA_TEXT`,
  * salvando tudo no índice global da [BaseConhecimento] sem alterar o rascunho ativo.
- * Sempre apaga os arquivos temporários ao concluir.
+ * Apaga os arquivos temporários somente após concluir a persistência, mantendo-os em caso de falha para nova tentativa.
  */
 fun salvarCompartilhamentoNaBase(
     contexto: Context,
@@ -499,74 +607,28 @@ fun salvarCompartilhamentoNaBase(
     extrator: ExtratorAnexo? = null,
     limites: LimitesAnexo = LimitesAnexo()
 ): ResultadoBaseCompartilhada {
-    try {
-        val atendimentoId = repositorio.rascunhoAtual()
-        val dados = repositorio.carregar(atendimentoId)
-        val sessao = SessaoConhecimento(atendimentoId)
-        var base = dados.base
-        val titulosSalvos = mutableListOf<String>()
-        val avisos = mutableListOf<String>()
-        val origemTexto = lote.origemApp?.let { "Compartilhado de $it" } ?: "Compartilhado"
+    val atendimentoId = repositorio.rascunhoAtual()
+    val dados = repositorio.carregar(atendimentoId)
+    val sessao = SessaoConhecimento(atendimentoId)
+    var base = dados.base
+    val titulosSalvos = mutableListOf<String>()
+    val avisos = mutableListOf<String>()
+    val origemTexto = lote.origemApp?.let { "Compartilhado de $it" } ?: "Compartilhado"
 
-        val textoDireto = lote.textoCompleto
-        if (!textoDireto.isNullOrBlank()) {
-            if (textoDireto.length > limites.textoMaximo) {
-                avisos.add("O texto compartilhado ultrapassa o limite permitido e não foi salvo.")
-            } else {
-                val titulo = lote.assunto?.trim()?.takeIf { it.isNotEmpty() }?.take(TAMANHO_TITULO_TEXTO)
-                    ?: textoDireto.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-                        ?.take(TAMANHO_TITULO_TEXTO)
-                    ?: "Texto compartilhado"
-                val novo = MaterialNovo(
-                    titulo = titulo,
-                    colecao = COLECAO_COMPARTILHADOS,
-                    origem = origemTexto,
-                    texto = textoDireto,
-                    somenteReferencia = true
-                )
-                when (val r = base.cadastrar(sessao, novo, noIndiceGlobal = true)) {
-                    is ResultadoCadastro.Aceito -> {
-                        base = r.base
-                        titulosSalvos.add(r.material.titulo)
-                    }
-                    is ResultadoCadastro.Recusado -> avisos.add(r.causa.mensagem)
-                }
-            }
-        }
-
-        val extratorEfetivo = extrator ?: ExtratorDeMateriais(leitorMidia = leitorPdfOcrAndroid(contexto))
-        lote.arquivosValidos.forEach { item ->
-            val arquivo = item.arquivoTemporario ?: return@forEach
-            val tipo = item.tipo ?: return@forEach
-            val textoExtraido = try {
-                arquivo.inputStream().use { input ->
-                    extratorEfetivo.extrair(tipo, input, limites.textoMaximo, Cancelamento())
-                }
-            } catch (_: TextoGrandeDemais) {
-                avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.TEXTO_GRANDE)}")
-                return@forEach
-            } catch (_: DocumentoProtegido) {
-                avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.PROTEGIDO)}")
-                return@forEach
-            } catch (_: Exception) {
-                avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.EXTRACAO)}")
-                return@forEach
-            }
-
-            if (textoExtraido.isNullOrBlank()) {
-                avisos.add("“${item.nome}” não possui texto extraível para a base de conhecimento.")
-                return@forEach
-            }
-            if (textoExtraido.length > limites.textoMaximo) {
-                avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.TEXTO_GRANDE)}")
-                return@forEach
-            }
-
+    val textoDireto = lote.textoCompleto
+    if (!textoDireto.isNullOrBlank()) {
+        if (textoDireto.length > limites.textoMaximo) {
+            avisos.add("O texto compartilhado ultrapassa o limite permitido e não foi salvo.")
+        } else {
+            val titulo = lote.assunto?.trim()?.takeIf { it.isNotEmpty() }?.take(TAMANHO_TITULO_TEXTO)
+                ?: textoDireto.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+                    ?.take(TAMANHO_TITULO_TEXTO)
+                ?: "Texto compartilhado"
             val novo = MaterialNovo(
-                titulo = item.nome.take(TAMANHO_TITULO_TEXTO),
+                titulo = titulo,
                 colecao = COLECAO_COMPARTILHADOS,
                 origem = origemTexto,
-                texto = textoExtraido,
+                texto = textoDireto,
                 somenteReferencia = true
             )
             when (val r = base.cadastrar(sessao, novo, noIndiceGlobal = true)) {
@@ -574,27 +636,174 @@ fun salvarCompartilhamentoNaBase(
                     base = r.base
                     titulosSalvos.add(r.material.titulo)
                 }
-                is ResultadoCadastro.Recusado -> avisos.add("“${item.nome}”: ${r.causa.mensagem}")
+                is ResultadoCadastro.Recusado -> avisos.add(r.causa.mensagem)
             }
         }
-
-        lote.arquivosRecusados.forEach { recusado ->
-            recusado.falha?.let { falha ->
-                avisos.add("“${recusado.nome}”: ${rotuloFalha(falha)}")
-            }
-        }
-
-        if (titulosSalvos.isNotEmpty()) {
-            repositorio.gravar(dados.copy(base = base))
-        }
-        return ResultadoBaseCompartilhada(
-            salvos = titulosSalvos.size,
-            titulosSalvos = titulosSalvos,
-            avisos = avisos
-        )
-    } finally {
-        lote.limpar()
     }
+
+    val extratorEfetivo = extrator ?: ExtratorDeMateriais(leitorMidia = leitorPdfOcrAndroid(contexto))
+    lote.arquivosValidos.forEach { item ->
+        val arquivo = item.arquivoTemporario ?: return@forEach
+        val tipo = item.tipo ?: return@forEach
+        val textoExtraido = try {
+            arquivo.inputStream().use { input ->
+                extratorEfetivo.extrair(tipo, input, limites.textoMaximo, Cancelamento())
+            }
+        } catch (_: TextoGrandeDemais) {
+            avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.TEXTO_GRANDE)}")
+            return@forEach
+        } catch (_: DocumentoProtegido) {
+            avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.PROTEGIDO)}")
+            return@forEach
+        } catch (_: Exception) {
+            avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.EXTRACAO)}")
+            return@forEach
+        }
+
+        if (textoExtraido.isNullOrBlank()) {
+            avisos.add("“${item.nome}” não possui texto extraível para a base de conhecimento.")
+            return@forEach
+        }
+        if (textoExtraido.length > limites.textoMaximo) {
+            avisos.add("“${item.nome}”: ${rotuloFalha(FalhaAnexo.TEXTO_GRANDE)}")
+            return@forEach
+        }
+
+        val novo = MaterialNovo(
+            titulo = item.nome.take(TAMANHO_TITULO_TEXTO),
+            colecao = COLECAO_COMPARTILHADOS,
+            origem = origemTexto,
+            texto = textoExtraido,
+            somenteReferencia = true
+        )
+        when (val r = base.cadastrar(sessao, novo, noIndiceGlobal = true)) {
+            is ResultadoCadastro.Aceito -> {
+                base = r.base
+                titulosSalvos.add(r.material.titulo)
+            }
+            is ResultadoCadastro.Recusado -> avisos.add("“${item.nome}”: ${r.causa.mensagem}")
+        }
+    }
+
+    lote.arquivosRecusados.forEach { recusado ->
+        recusado.falha?.let { falha ->
+            avisos.add("“${recusado.nome}”: ${rotuloFalha(falha)}")
+        }
+    }
+
+    if (titulosSalvos.isNotEmpty()) {
+        repositorio.gravar(dados.copy(base = base))
+    }
+    lote.limpar()
+    return ResultadoBaseCompartilhada(
+        salvos = titulosSalvos.size,
+        titulosSalvos = titulosSalvos,
+        avisos = avisos
+    )
+}
+
+internal fun rascunhoTemConteudoAtivo(
+    pedido: String,
+    produto: String = "",
+    produtoManual: String = "",
+    cliente: String = "",
+    valor: String = "",
+    prazo: String = "",
+    taxa: String = "",
+    reserva: String = "2",
+    ajuste: String = "",
+    materiaisNoPedido: String = "",
+    temManuais: Boolean = false,
+    temAnexos: Boolean = false
+): Boolean = pedido.isNotBlank() ||
+    produto.isNotBlank() ||
+    produtoManual.isNotBlank() ||
+    cliente.isNotBlank() ||
+    valor.isNotBlank() ||
+    prazo.isNotBlank() ||
+    taxa.isNotBlank() ||
+    (reserva.trim().isNotEmpty() && reserva.trim() != "2") ||
+    ajuste.isNotBlank() ||
+    materiaisNoPedido.isNotBlank() ||
+    temManuais ||
+    temAnexos
+
+internal fun resumoLoteMistoParaRascunho(lote: LoteCompartilhado): String? {
+    val recusados = lote.arquivosRecusados.size
+    if (recusados == 0) return null
+    val aceitos = lote.arquivosValidos.size + if (!lote.textoCompleto.isNullOrBlank()) 1 else 0
+    if (aceitos == 0) return null
+    val parteAceitos = if (aceitos == 1) {
+        "1 item incluído no rascunho"
+    } else {
+        "$aceitos itens incluídos no rascunho"
+    }
+    val parteRecusados = if (recusados == 1) {
+        "1 arquivo recusado"
+    } else {
+        "$recusados arquivos recusados"
+    }
+    return "$parteAceitos · $parteRecusados."
+}
+
+internal fun mensagemErroCompartilhamento(destino: DestinoCompartilhamento): String = when (destino) {
+    DestinoCompartilhamento.RASCUNHO_ATUAL ->
+        "Não foi possível anexar ao rascunho atual. Os arquivos foram mantidos para tentar novamente."
+    DestinoCompartilhamento.NOVO_EXPLICADOR ->
+        "Não foi possível iniciar um novo explicador. Seu rascunho e os arquivos compartilhados foram mantidos."
+    DestinoCompartilhamento.BASE_CONHECIMENTO ->
+        "Não foi possível salvar na base de conhecimento. Os arquivos foram mantidos para tentar novamente."
+}
+
+internal fun subtituloPreparoCompartilhamento(origemApp: String?, quantidadePrevista: Int): String {
+    val origem = origemApp?.let { " de $it" }.orEmpty()
+    return when {
+        quantidadePrevista <= 0 -> "Recebendo compartilhamento$origem"
+        quantidadePrevista == 1 -> "Preparando 1 item$origem"
+        else -> "Preparando $quantidadePrevista itens$origem"
+    }
+}
+
+internal fun mensagemProcessamentoCompartilhamento(destino: DestinoCompartilhamento): String = when (destino) {
+    DestinoCompartilhamento.RASCUNHO_ATUAL -> "Anexando ao rascunho atual…"
+    DestinoCompartilhamento.NOVO_EXPLICADOR -> "Iniciando novo explicador…"
+    DestinoCompartilhamento.BASE_CONHECIMENTO -> "Salvando na base de conhecimento…"
+}
+
+internal data class CoresCartaoDestino(
+    val fundo: Color,
+    val borda: Color,
+    val larguraBorda: Dp,
+    val fundoIcone: Color,
+    val corIcone: Color,
+    val corTitulo: Color,
+    val corDescricao: Color
+)
+
+internal fun coresCartaoDestino(
+    cores: ColorScheme,
+    destaque: Boolean,
+    habilitado: Boolean
+): CoresCartaoDestino = if (habilitado) {
+    CoresCartaoDestino(
+        fundo = if (destaque) cores.surfaceVariant else cores.surface,
+        borda = if (destaque) cores.primary else cores.outlineVariant,
+        larguraBorda = if (destaque) 2.dp else 1.dp,
+        fundoIcone = if (destaque) cores.primary else cores.surfaceVariant,
+        corIcone = if (destaque) cores.onPrimary else cores.primary,
+        corTitulo = if (destaque) cores.primary else cores.onSurface,
+        corDescricao = cores.onSurfaceVariant
+    )
+} else {
+    CoresCartaoDestino(
+        fundo = cores.onSurface.copy(alpha = 0.04f),
+        borda = cores.onSurface.copy(alpha = 0.12f),
+        larguraBorda = 1.dp,
+        fundoIcone = cores.onSurface.copy(alpha = 0.12f),
+        corIcone = cores.onSurface.copy(alpha = 0.38f),
+        corTitulo = cores.onSurface.copy(alpha = 0.38f),
+        corDescricao = cores.onSurface.copy(alpha = 0.38f)
+    )
 }
 
 internal fun subtituloCompartilhamento(lote: LoteCompartilhado): String {
@@ -747,7 +956,6 @@ private val iconeSalvarBase: ImageVector by lazy {
     }.build()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolhaImportarCompartilhamento(
     lote: LoteCompartilhado,
@@ -755,9 +963,37 @@ fun FolhaImportarCompartilhamento(
     aoEscolherDestino: (DestinoCompartilhamento) -> Unit,
     aoDispensar: () -> Unit
 ) {
+    val estado = if (ocupado) {
+        EstadoCompartilhamento.Processando(lote, DestinoCompartilhamento.BASE_CONHECIMENTO)
+    } else {
+        EstadoCompartilhamento.Pronto(lote)
+    }
+    FolhaImportarCompartilhamento(
+        estado = estado,
+        aoEscolherDestino = aoEscolherDestino,
+        aoDispensar = aoDispensar
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolhaImportarCompartilhamento(
+    estado: EstadoCompartilhamento,
+    aoEscolherDestino: (DestinoCompartilhamento) -> Unit,
+    aoConfirmarLimparRascunho: () -> Unit = {},
+    aoCancelarConfirmacao: () -> Unit = {},
+    aoTentarNovamente: () -> Unit = {},
+    aoDispensar: () -> Unit
+) {
+    if (estado is EstadoCompartilhamento.Ocioso) return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val cores = MaterialTheme.colorScheme
-    val acoesHabilitadas = lote.temConteudoValido && !ocupado
+    val ocupado = estado.ocupado
+    val lote = estado.loteAtual
+    val acoesHabilitadas = lote != null &&
+        lote.temConteudoValido &&
+        !ocupado &&
+        estado !is EstadoCompartilhamento.ConfirmandoLimparRascunho
 
     ModalBottomSheet(
         onDismissRequest = { if (!ocupado) aoDispensar() },
@@ -768,6 +1004,7 @@ fun FolhaImportarCompartilhamento(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -781,114 +1018,235 @@ fun FolhaImportarCompartilhamento(
                     color = cores.onSurface
                 )
                 Text(
-                    text = subtituloCompartilhamento(lote),
+                    text = when (estado) {
+                        is EstadoCompartilhamento.Preparando ->
+                            subtituloPreparoCompartilhamento(estado.origemApp, estado.quantidadePrevista)
+                        else -> subtituloCompartilhamento(lote!!)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = cores.onSurfaceVariant
                 )
             }
 
-            // Prévia dos itens recebidos
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = cores.surfaceVariant
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    var precisaDivisor = false
-                    lote.arquivos.forEach { arquivo ->
-                        if (precisaDivisor) {
-                            HorizontalDivider(color = cores.outlineVariant.copy(alpha = 0.5f))
-                        }
-                        precisaDivisor = true
-                        LinhaItemCompartilhado(
-                            icone = if (arquivo.tipo == TipoAnexo.IMAGEM) iconeArquivoImagem else iconeArquivoDocumento,
-                            titulo = arquivo.nome,
-                            subtitulo = listOf(rotuloTipo(arquivo.tipo), tamanhoLegivel(arquivo.tamanho)).joinToString(" · "),
-                            erro = arquivo.falha?.let { rotuloFalha(it) }
-                        )
-                    }
-                    lote.textoCompleto?.let { texto ->
-                        if (precisaDivisor) {
-                            HorizontalDivider(color = cores.outlineVariant.copy(alpha = 0.5f))
-                        }
-                        val tituloTexto = lote.assunto?.takeIf { it.isNotBlank() } ?: "Texto compartilhado"
-                        LinhaItemCompartilhado(
-                            icone = iconeTextoNota,
-                            titulo = tituloTexto,
-                            subtitulo = texto.replace('\n', ' ').trim(),
-                            erro = null,
-                            maxLinhasSubtitulo = 2
-                        )
-                    }
-                }
-            }
-
-            if (!lote.temConteudoValido) {
-                Card(
+            if (estado is EstadoCompartilhamento.Preparando) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                    colors = CardDefaults.cardColors(containerColor = cores.errorContainer),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = "Nenhum arquivo aceito para importar. Confira os avisos acima e tente compartilhar novamente.",
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cores.onErrorContainer
-                    )
-                }
-            }
-
-            if (ocupado) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(
-                        text = "Processando compartilhamento…",
+                        text = "Preparando arquivos compartilhados…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cores.onSurfaceVariant
                     )
                 }
-            }
+            } else if (lote != null) {
+                // Prévia dos itens recebidos
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = cores.surfaceVariant
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        var precisaDivisor = false
+                        lote.arquivos.forEach { arquivo ->
+                            if (precisaDivisor) {
+                                HorizontalDivider(color = cores.outlineVariant.copy(alpha = 0.5f))
+                            }
+                            precisaDivisor = true
+                            LinhaItemCompartilhado(
+                                icone = if (arquivo.tipo == TipoAnexo.IMAGEM) iconeArquivoImagem else iconeArquivoDocumento,
+                                titulo = arquivo.nome,
+                                subtitulo = listOf(rotuloTipo(arquivo.tipo), tamanhoLegivel(arquivo.tamanho)).joinToString(" · "),
+                                erro = arquivo.falha?.let { rotuloFalha(it) }
+                            )
+                        }
+                        lote.textoCompleto?.let { texto ->
+                            if (precisaDivisor) {
+                                HorizontalDivider(color = cores.outlineVariant.copy(alpha = 0.5f))
+                            }
+                            val tituloTexto = lote.assunto?.takeIf { it.isNotBlank() } ?: "Texto compartilhado"
+                            LinhaItemCompartilhado(
+                                icone = iconeTextoNota,
+                                titulo = tituloTexto,
+                                subtitulo = texto.replace('\n', ' ').trim(),
+                                erro = null,
+                                maxLinhasSubtitulo = 2
+                            )
+                        }
+                    }
+                }
 
-            Text(
-                text = "Escolha onde incluir",
-                style = MaterialTheme.typography.labelLarge,
-                color = cores.onSurfaceVariant
-            )
+                if (!lote.temConteudoValido) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        colors = CardDefaults.cardColors(containerColor = cores.errorContainer),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "Nenhum arquivo aceito para importar. Confira os avisos acima e tente compartilhar novamente.",
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cores.onErrorContainer
+                        )
+                    }
+                }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CartaoDestinoCompartilhamento(
-                    icone = iconeAnexar,
-                    titulo = "Anexar ao rascunho atual",
-                    descricao = "Adiciona aos materiais do atendimento em andamento",
-                    destaque = true,
-                    habilitado = acoesHabilitadas,
-                    aoClicar = { aoEscolherDestino(DestinoCompartilhamento.RASCUNHO_ATUAL) }
+                if (estado is EstadoCompartilhamento.Processando) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = mensagemProcessamentoCompartilhamento(estado.destino),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cores.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (estado is EstadoCompartilhamento.Erro) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = cores.errorContainer),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.semantics(mergeDescendants = true) {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Não foi possível concluir a importação",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cores.onErrorContainer
+                                )
+                                Text(
+                                    text = estado.mensagem,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cores.onErrorContainer
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = aoTentarNovamente,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Tentar novamente")
+                                }
+                                TextButton(
+                                    onClick = aoDispensar,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Dispensar", color = cores.onErrorContainer)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (estado is EstadoCompartilhamento.ConfirmandoLimparRascunho) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = cores.secondaryContainer),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.semantics(mergeDescendants = true) {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Substituir rascunho atual?",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cores.onSecondaryContainer
+                                )
+                                Text(
+                                    text = "O atendimento em andamento tem conteúdo preenchido. Iniciar um novo explicador limpa os campos atuais para começar com os itens compartilhados.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cores.onSecondaryContainer
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = aoCancelarConfirmacao,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Voltar")
+                                }
+                                Button(
+                                    onClick = aoConfirmarLimparRascunho,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Limpar e iniciar novo")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Escolha onde incluir",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cores.onSurfaceVariant
                 )
-                CartaoDestinoCompartilhamento(
-                    icone = iconeNovoExplicador,
-                    titulo = "Iniciar novo explicador",
-                    descricao = "Abre um pedido limpo com estes itens anexados",
-                    destaque = false,
-                    habilitado = acoesHabilitadas,
-                    aoClicar = { aoEscolherDestino(DestinoCompartilhamento.NOVO_EXPLICADOR) }
-                )
-                CartaoDestinoCompartilhamento(
-                    icone = iconeSalvarBase,
-                    titulo = "Salvar na base de conhecimento",
-                    descricao = "Guarda como referência para futuros atendimentos",
-                    destaque = false,
-                    habilitado = acoesHabilitadas,
-                    aoClicar = { aoEscolherDestino(DestinoCompartilhamento.BASE_CONHECIMENTO) }
-                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CartaoDestinoCompartilhamento(
+                        icone = iconeAnexar,
+                        titulo = "Anexar ao rascunho atual",
+                        descricao = "Adiciona aos materiais do atendimento em andamento",
+                        destaque = true,
+                        habilitado = acoesHabilitadas,
+                        aoClicar = { aoEscolherDestino(DestinoCompartilhamento.RASCUNHO_ATUAL) }
+                    )
+                    CartaoDestinoCompartilhamento(
+                        icone = iconeNovoExplicador,
+                        titulo = "Iniciar novo explicador",
+                        descricao = "Abre um pedido limpo com estes itens anexados",
+                        destaque = false,
+                        habilitado = acoesHabilitadas,
+                        aoClicar = { aoEscolherDestino(DestinoCompartilhamento.NOVO_EXPLICADOR) }
+                    )
+                    CartaoDestinoCompartilhamento(
+                        icone = iconeSalvarBase,
+                        titulo = "Salvar na base de conhecimento",
+                        descricao = "Guarda como referência para futuros atendimentos",
+                        destaque = false,
+                        habilitado = acoesHabilitadas,
+                        aoClicar = { aoEscolherDestino(DestinoCompartilhamento.BASE_CONHECIMENTO) }
+                    )
+                }
             }
 
             TextButton(
@@ -919,7 +1277,9 @@ private fun LinhaItemCompartilhado(
 ) {
     val cores = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -972,7 +1332,7 @@ private fun CartaoDestinoCompartilhamento(
     habilitado: Boolean,
     aoClicar: () -> Unit
 ) {
-    val cores = MaterialTheme.colorScheme
+    val estilo = coresCartaoDestino(MaterialTheme.colorScheme, destaque, habilitado)
     Surface(
         onClick = aoClicar,
         enabled = habilitado,
@@ -980,12 +1340,8 @@ private fun CartaoDestinoCompartilhamento(
             .fillMaxWidth()
             .heightIn(min = 48.dp),
         shape = RoundedCornerShape(16.dp),
-        color = if (destaque) cores.surfaceVariant else cores.surface,
-        border = if (destaque) {
-            BorderStroke(2.dp, cores.primary)
-        } else {
-            BorderStroke(1.dp, cores.outlineVariant)
-        }
+        color = estilo.fundo,
+        border = BorderStroke(estilo.larguraBorda, estilo.borda)
     ) {
         Row(
             modifier = Modifier
@@ -998,7 +1354,7 @@ private fun CartaoDestinoCompartilhamento(
                 modifier = Modifier
                     .size(40.dp)
                     .background(
-                        color = if (destaque) cores.primary else cores.surfaceVariant,
+                        color = estilo.fundoIcone,
                         shape = RoundedCornerShape(10.dp)
                     ),
                 contentAlignment = Alignment.Center
@@ -1007,7 +1363,7 @@ private fun CartaoDestinoCompartilhamento(
                     imageVector = icone,
                     contentDescription = null,
                     modifier = Modifier.size(22.dp),
-                    tint = if (destaque) cores.onPrimary else cores.primary
+                    tint = estilo.corIcone
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1015,12 +1371,12 @@ private fun CartaoDestinoCompartilhamento(
                     text = titulo,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (destaque) cores.primary else cores.onSurface
+                    color = estilo.corTitulo
                 )
                 Text(
                     text = descricao,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = cores.onSurfaceVariant
+                    color = estilo.corDescricao
                 )
             }
         }
