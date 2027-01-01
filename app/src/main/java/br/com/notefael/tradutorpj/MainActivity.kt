@@ -831,11 +831,25 @@ fun MainActivity.Aplicativo() {
             return@LaunchedEffect
         }
         compartilhamentoVm.ultimoTokenProcessado = atual.token
-        val lote = withContext(Dispatchers.IO) {
-            prepararCompartilhamento(ctx, atual.bruto)
+        val quantidadePrevista = atual.bruto.uris.size +
+            if (!atual.bruto.texto.isNullOrBlank() || !atual.bruto.assunto.isNullOrBlank()) 1 else 0
+        compartilhamentoVm.iniciarPreparo(
+            origemApp = atual.bruto.origemApp,
+            quantidadePrevista = quantidadePrevista
+        )
+        try {
+            val lote = withContext(Dispatchers.IO) {
+                prepararCompartilhamento(ctx, atual.bruto)
+            }
+            compartilhamentoVm.concluirPreparo(lote)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            compartilhamentoVm.concluirComSucesso(limparArquivos = true)
+            avisoCurto("Não foi possível preparar o compartilhamento. Tente novamente.")
+        } finally {
+            limparIntentCompartilhamento(atual.token)
         }
-        compartilhamentoVm.definirLote(lote)
-        limparIntentCompartilhamento(atual.token)
     }
     fun confirmarPortabilidade(substituir: Boolean, restaurarDaLixeira: Boolean = false) {
         val p = portabilidadeVm.previaPortavel ?: return
@@ -2868,110 +2882,183 @@ fun MainActivity.Aplicativo() {
                     }
                 }
             }
-            compartilhamentoVm.lotePendente?.let { lote ->
-                FolhaImportarCompartilhamento(
-                    lote = lote,
-                    ocupado = compartilhamentoVm.salvandoBase,
-                    aoEscolherDestino = { destino ->
-                        if (compartilhamentoVm.salvandoBase) return@FolhaImportarCompartilhamento
-                        when (destino) {
-                            DestinoCompartilhamento.RASCUNHO_ATUAL -> {
-                                if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
-                                val texto = lote.textoCompleto
-                                if (!texto.isNullOrBlank()) {
-                                    mudarPedido(anexarTextoAoPedido(pedido, texto))
+            val estadoCompartilhamento = compartilhamentoVm.estado
+            if (estadoCompartilhamento !is EstadoCompartilhamento.Ocioso) {
+                fun executarRascunhoAtual() {
+                    val lote = compartilhamentoVm.iniciarProcessamento(DestinoCompartilhamento.RASCUNHO_ATUAL) ?: return
+                    if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
+                    val texto = lote.textoCompleto
+                    if (!texto.isNullOrBlank()) {
+                        mudarPedido(anexarTextoAoPedido(pedido, texto))
+                    }
+                    val validos = lote.arquivosValidos
+                    if (validos.isNotEmpty()) {
+                        compartilhamentoVm.entregarArquivos(
+                            EntregaArquivosCompartilhados(
+                                id = lote.id,
+                                arquivos = validos,
+                                pastaSessao = lote.pastaSessao,
+                                atendimentoIdAlvo = null
+                            )
+                        )
+                    } else {
+                        compartilhamentoVm.concluirComSucesso(lote.id, limparArquivos = true)
+                    }
+                    avisoBaseCompartilhamento = null
+                    avisoBaseCompartilhamentoErro = false
+                    abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
+                    expandirMateriais++
+                    navegou = true
+                    saindo.value = false
+                    tela = "Novo explicador"
+                    resumoLoteMistoParaRascunho(lote)?.let { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                }
+
+                fun executarNovoExplicador(verificarAnexosPersistidos: Boolean) {
+                    val lote = compartilhamentoVm.iniciarProcessamento(DestinoCompartilhamento.NOVO_EXPLICADOR) ?: return
+                    if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
+                    scope.launch {
+                        try {
+                            if (verificarAnexosPersistidos) {
+                                val temAnexosPersistidos = withContext(Dispatchers.IO) {
+                                    val repo = repositorioDeMateriais(ctx)
+                                    val id = repo.rascunhoExistente()
+                                    id != null && repo.carregar(id).anexos.isNotEmpty()
                                 }
-                                val validos = lote.arquivosValidos
-                                if (validos.isNotEmpty()) {
-                                    compartilhamentoVm.entregarArquivos(
-                                        EntregaArquivosCompartilhados(
-                                            id = lote.id,
-                                            arquivos = validos,
-                                            pastaSessao = lote.pastaSessao,
-                                            atendimentoIdAlvo = null
-                                        )
+                                if (temAnexosPersistidos) {
+                                    compartilhamentoVm.solicitarConfirmacaoLimparRascunho(lote)
+                                    return@launch
+                                }
+                            }
+                            val novoAtendimentoId = withContext(Dispatchers.IO) {
+                                repositorioDeMateriais(ctx).novoRascunho()
+                            }
+                            ficha = null
+                            fila = emptyList()
+                            mudarPedido(lote.textoCompleto.orEmpty())
+                            ajuste = ""
+                            avisoAjuste = ""
+                            produto = ""
+                            produtoManual = ""
+                            cliente = ""
+                            valor = ""
+                            prazo = ""
+                            taxa = ""
+                            reserva = "2"
+                            materiaisNoPedido = ""
+                            manuais = emptyList()
+                            limparTroca()
+                            val validos = lote.arquivosValidos
+                            if (validos.isNotEmpty()) {
+                                compartilhamentoVm.entregarArquivos(
+                                    EntregaArquivosCompartilhados(
+                                        id = lote.id,
+                                        arquivos = validos,
+                                        pastaSessao = lote.pastaSessao,
+                                        atendimentoIdAlvo = novoAtendimentoId
                                     )
-                                } else {
-                                    compartilhamentoVm.dispensarLote()
-                                }
-                                avisoBaseCompartilhamento = null
-                                avisoBaseCompartilhamentoErro = false
-                                abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
-                                expandirMateriais++
-                                navegou = true
-                                saindo.value = false
-                                tela = "Novo explicador"
+                                )
+                            } else {
+                                compartilhamentoVm.concluirComSucesso(lote.id, limparArquivos = true)
                             }
+                            recarregarPortavel++
+                            avisoBaseCompartilhamento = null
+                            avisoBaseCompartilhamentoErro = false
+                            abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
+                            expandirMateriais++
+                            navegou = true
+                            saindo.value = false
+                            tela = "Novo explicador"
+                            resumoLoteMistoParaRascunho(lote)?.let { msg ->
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            compartilhamentoVm.registrarErro(
+                                lote = lote,
+                                destino = DestinoCompartilhamento.NOVO_EXPLICADOR,
+                                mensagem = mensagemErroCompartilhamento(DestinoCompartilhamento.NOVO_EXPLICADOR)
+                            )
+                        }
+                    }
+                }
+
+                fun executarSalvarNaBase() {
+                    val lote = compartilhamentoVm.iniciarProcessamento(DestinoCompartilhamento.BASE_CONHECIMENTO) ?: return
+                    scope.launch {
+                        try {
+                            val resultado = withContext(Dispatchers.IO) {
+                                salvarCompartilhamentoNaBase(ctx, lote)
+                            }
+                            compartilhamentoVm.concluirComSucesso(lote.id, limparArquivos = true)
+                            recarregarPortavel++
+                            val msg = resultado.mensagemResumo()
+                            avisoBaseCompartilhamento = msg
+                            avisoBaseCompartilhamentoErro = resultado.teveErro
+                            abaMateriaisSolicitada = AbaMateriais.BASE
+                            expandirMateriais++
+                            navegou = true
+                            saindo.value = false
+                            tela = "Novo explicador"
+                            snackbarHostState.showSnackbar(msg)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            compartilhamentoVm.registrarErro(
+                                lote = lote,
+                                destino = DestinoCompartilhamento.BASE_CONHECIMENTO,
+                                mensagem = mensagemErroCompartilhamento(DestinoCompartilhamento.BASE_CONHECIMENTO)
+                            )
+                        }
+                    }
+                }
+
+                FolhaImportarCompartilhamento(
+                    estado = estadoCompartilhamento,
+                    aoEscolherDestino = { destino ->
+                        when (destino) {
+                            DestinoCompartilhamento.RASCUNHO_ATUAL -> executarRascunhoAtual()
                             DestinoCompartilhamento.NOVO_EXPLICADOR -> {
-                                if (sessaoEstado.value.ouvindo) soltarDitado(FimCaptura.PAUSA)
-                                scope.launch {
-                                    val novoAtendimentoId = withContext(Dispatchers.IO) {
-                                        runCatching { repositorioDeMateriais(ctx).novoRascunho() }.getOrNull()
-                                    }
-                                    ficha = null
-                                    fila = emptyList()
-                                    mudarPedido(lote.textoCompleto.orEmpty())
-                                    ajuste = ""
-                                    avisoAjuste = ""
-                                    produto = ""
-                                    produtoManual = ""
-                                    cliente = ""
-                                    valor = ""
-                                    prazo = ""
-                                    taxa = ""
-                                    reserva = "2"
-                                    materiaisNoPedido = ""
-                                    manuais = emptyList()
-                                    limparTroca()
-                                    val validos = lote.arquivosValidos
-                                    if (validos.isNotEmpty()) {
-                                        compartilhamentoVm.entregarArquivos(
-                                            EntregaArquivosCompartilhados(
-                                                id = lote.id,
-                                                arquivos = validos,
-                                                pastaSessao = lote.pastaSessao,
-                                                atendimentoIdAlvo = novoAtendimentoId
-                                            )
-                                        )
-                                    } else {
-                                        compartilhamentoVm.dispensarLote()
-                                    }
-                                    recarregarPortavel++
-                                    avisoBaseCompartilhamento = null
-                                    avisoBaseCompartilhamentoErro = false
-                                    abaMateriaisSolicitada = AbaMateriais.ARQUIVOS
-                                    expandirMateriais++
-                                    navegou = true
-                                    saindo.value = false
-                                    tela = "Novo explicador"
+                                if (
+                                    rascunhoTemConteudoAtivo(
+                                        pedido = pedido,
+                                        produto = produto,
+                                        produtoManual = produtoManual,
+                                        cliente = cliente,
+                                        valor = valor,
+                                        prazo = prazo,
+                                        taxa = taxa,
+                                        reserva = reserva,
+                                        ajuste = ajuste,
+                                        materiaisNoPedido = materiaisNoPedido,
+                                        temManuais = manuais.isNotEmpty(),
+                                        temAnexos = compartilhamentoVm.entregaArquivos != null
+                                    )
+                                ) {
+                                    compartilhamentoVm.solicitarConfirmacaoLimparRascunho()
+                                } else {
+                                    executarNovoExplicador(verificarAnexosPersistidos = true)
                                 }
                             }
-                            DestinoCompartilhamento.BASE_CONHECIMENTO -> {
-                                compartilhamentoVm.definirSalvandoBase(true)
-                                scope.launch {
-                                    try {
-                                        val resultado = withContext(Dispatchers.IO) {
-                                            salvarCompartilhamentoNaBase(ctx, lote)
-                                        }
-                                        compartilhamentoVm.definirLote(null)
-                                        recarregarPortavel++
-                                        val msg = resultado.mensagemResumo()
-                                        avisoBaseCompartilhamento = msg
-                                        avisoBaseCompartilhamentoErro = resultado.teveErro
-                                        abaMateriaisSolicitada = AbaMateriais.BASE
-                                        expandirMateriais++
-                                        navegou = true
-                                        saindo.value = false
-                                        tela = "Novo explicador"
-                                        snackbarHostState.showSnackbar(msg)
-                                    } finally {
-                                        compartilhamentoVm.definirSalvandoBase(false)
-                                    }
-                                }
-                            }
+                            DestinoCompartilhamento.BASE_CONHECIMENTO -> executarSalvarNaBase()
                         }
                     },
-                    aoDispensar = { compartilhamentoVm.dispensarLote() }
+                    aoConfirmarLimparRascunho = { executarNovoExplicador(verificarAnexosPersistidos = false) },
+                    aoCancelarConfirmacao = { compartilhamentoVm.cancelarConfirmacaoLimparRascunho() },
+                    aoTentarNovamente = {
+                        val erroAtual = compartilhamentoVm.estado as? EstadoCompartilhamento.Erro
+                            ?: return@FolhaImportarCompartilhamento
+                        when (erroAtual.destino) {
+                            DestinoCompartilhamento.RASCUNHO_ATUAL -> executarRascunhoAtual()
+                            DestinoCompartilhamento.NOVO_EXPLICADOR ->
+                                executarNovoExplicador(verificarAnexosPersistidos = false)
+                            DestinoCompartilhamento.BASE_CONHECIMENTO -> executarSalvarNaBase()
+                        }
+                    },
+                    aoDispensar = { compartilhamentoVm.dispensar() }
                 )
             }
         }
