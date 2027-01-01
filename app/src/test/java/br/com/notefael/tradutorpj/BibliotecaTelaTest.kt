@@ -2,7 +2,9 @@ package br.com.notefael.tradutorpj
 
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +15,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,12 +23,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -38,6 +46,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -671,5 +680,245 @@ class BibliotecaTelaTest {
         assertTrue(limpouFiltros)
         assertEquals(null, ordenacaoAplicada)
         assertEquals(OrdenacaoBiblioteca(CriterioOrdenacao.CLIENTE, crescente = false), ordenacaoAtual)
+    }
+
+    @Test fun lixeiraOcupadaExibeProgressoLiveRegionDesabilitaControlesEUsaCoresDestrutivasMaterial3() {
+        val t0 = 1_800_000_000_000L
+        val item = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", excluidaEm = t0)
+        var ocupado by mutableStateOf(false)
+
+        naTela {
+            LixeiraConteudo(
+                fichasNaLixeira = listOf(item),
+                corRascunho = Color(0xFF984700),
+                agora = t0 + MS_POR_DIA,
+                ocupado = ocupado,
+                aoRestaurar = {},
+                aoApagarDefinitivamente = {},
+                aoEsvaziarLixeira = {}
+            )
+        }
+
+        tela.onAllNodesWithText("Atualizando lixeira…").assertCountEquals(0)
+        tela.onNodeWithText("Esvaziar lixeira").assertIsEnabled()
+        tela.onNodeWithContentDescription("Restaurar Padaria Aurora Ltda").assertIsEnabled()
+        tela.onNodeWithContentDescription("Apagar definitivamente Padaria Aurora Ltda").assertIsEnabled()
+
+        ocupado = true
+        tela.waitForIdle()
+
+        tela.onNode(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ProgressBarRangeInfo,
+                ProgressBarRangeInfo.Indeterminate
+            )
+        ).assertIsDisplayed()
+        tela.onNodeWithText("Atualizando lixeira…")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        tela.onNodeWithText("Esvaziar lixeira").assertIsNotEnabled()
+        tela.onNodeWithContentDescription("Restaurar Padaria Aurora Ltda").assertIsNotEnabled()
+        tela.onNodeWithContentDescription("Apagar definitivamente Padaria Aurora Ltda").assertIsNotEnabled()
+
+        val trechoLixeira = File("src/main/java/br/com/notefael/tradutorpj/BibliotecaTela.kt")
+            .readText()
+            .substringAfter("fun LixeiraConteudo(")
+        val botoesDestrutivosM3 = Regex("ButtonDefaults\\.textButtonColors\\(contentColor = cores\\.error\\)")
+            .findAll(trechoLixeira)
+            .count()
+        val textosErroHardcoded = Regex("color = cores\\.error")
+            .findAll(trechoLixeira)
+            .count()
+        assertEquals("Os quatro TextButtons destrutivos da lixeira devem usar ButtonDefaults.textButtonColors", 4, botoesDestrutivosM3)
+        assertEquals("LixeiraConteudo não deve fixar color = cores.error diretamente em Text", 0, textosErroHardcoded)
+    }
+
+    @Test fun lixeiraExpoeSemanticaComNomeDoClienteNosBotoesDosCartoes() {
+        val t0 = 1_800_000_000_000L
+        val item1 = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", excluidaEm = t0 + MS_POR_DIA)
+        val item2 = ficha("Oficina Boreal", "g-2", aprovada = true).copy(id = "f-2-1", excluidaEm = t0)
+        val restaurados = mutableListOf<String>()
+
+        naTela {
+            LixeiraConteudo(
+                fichasNaLixeira = listOf(item1, item2),
+                corRascunho = Color(0xFF984700),
+                agora = t0 + 2 * MS_POR_DIA,
+                aoRestaurar = { restaurados += it },
+                aoApagarDefinitivamente = {},
+                aoEsvaziarLixeira = {}
+            )
+        }
+
+        tela.onNodeWithContentDescription("Restaurar Padaria Aurora Ltda")
+            .assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithContentDescription("Apagar definitivamente Padaria Aurora Ltda")
+            .assertHeightIsAtLeast(48.dp)
+        tela.onNodeWithContentDescription("Restaurar Oficina Boreal")
+            .performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(listOf("g-2"), restaurados)
+
+        tela.onNodeWithContentDescription("Apagar definitivamente Padaria Aurora Ltda")
+            .performScrollTo()
+            .performClick()
+        tela.waitForIdle()
+        tela.onNodeWithText("Isso apagará Padaria Aurora Ltda (1 versão)", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun seletorOrdenacaoNaoEAlternavelEAnunciaMenuComCriterioAtivo() {
+        var ordenacao by mutableStateOf(OrdenacaoBiblioteca())
+
+        naTela {
+            BibliotecaConteudo(
+                lista = listOf(aprovado),
+                favoritos = favoritos,
+                colecoes = colecoes,
+                busca = "",
+                aoMudarBusca = {},
+                abaAtual = AbaBiblioteca.APROVADOS,
+                aoEscolherAba = {},
+                filtros = FiltrosBiblioteca(),
+                aoAbrirFiltros = {},
+                aoLimparFiltros = {},
+                aoAbrirColecoes = {},
+                aoSeguirContinuidade = { _, _ -> },
+                aoAbrirDetalhes = {},
+                aoAlternarFavorito = {},
+                aoAlternarColecao = { _, _, _ -> },
+                corRascunho = Color.Red,
+                ordenacao = ordenacao,
+                aoMudarOrdenacao = { ordenacao = it }
+            )
+        }
+
+        val gatilhoInicial = tela.onNodeWithContentDescription(descricaoMenuOrdenacao(CriterioOrdenacao.DATA))
+        gatilhoInicial
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+            .performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithText("Cliente").performClick()
+        tela.waitForIdle()
+
+        tela.onNodeWithContentDescription(descricaoMenuOrdenacao(CriterioOrdenacao.CLIENTE))
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+    }
+
+    @Test fun buscaSemResultadoComZeroFiltrosOfereceBotaoLimparBuscaEMantemIconeUnico() {
+        busca = "inexistente"
+        var filtrosAtuais by mutableStateOf(FiltrosBiblioteca())
+
+        naTela {
+            BibliotecaConteudo(
+                lista = listOf(aprovado),
+                favoritos = favoritos,
+                colecoes = colecoes,
+                busca = busca,
+                aoMudarBusca = { busca = it },
+                abaAtual = AbaBiblioteca.APROVADOS,
+                aoEscolherAba = {},
+                filtros = filtrosAtuais,
+                aoAbrirFiltros = {},
+                aoLimparFiltros = { filtrosAtuais = FiltrosBiblioteca() },
+                aoAbrirColecoes = {},
+                aoSeguirContinuidade = { _, _ -> },
+                aoAbrirDetalhes = {},
+                aoAlternarFavorito = {},
+                aoAlternarColecao = { _, _, _ -> },
+                corRascunho = Color.Red
+            )
+        }
+
+        vezes("Nenhum explicador encontrado para essa busca.", 1)
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(1)
+        tela.onNodeWithText("Limpar busca")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        tela.waitForIdle()
+
+        assertEquals("", busca)
+        vezes("Padaria Fictícia", 1)
+        tela.onAllNodesWithText("Limpar busca").assertCountEquals(0)
+        tela.onAllNodesWithContentDescription("Limpar busca").assertCountEquals(0)
+    }
+
+    @Test fun cabecalhoDaBibliotecaQuebraLinhaSemCortarEm320dpComFonteAmpliada() {
+        tela.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 1.75f)) {
+                MaterialTheme {
+                    Box(Modifier.width(320.dp)) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Biblio(listOf(aprovado))
+                        }
+                    }
+                }
+            }
+        }
+
+        val subtitulo = tela.onNodeWithText(AbaBiblioteca.APROVADOS.subtituloSecao)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val ordenacao = tela.onNodeWithContentDescription(descricaoMenuOrdenacao(CriterioOrdenacao.DATA))
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+
+        assertTrue("Subtítulo deve caber na largura de 320dp", subtitulo.right <= 320.dp)
+        assertTrue("Controle de ordenação deve caber na largura de 320dp", ordenacao.right <= 320.dp)
+        assertTrue("Controle de ordenação deve quebrar para a segunda linha sem sobrepor subtítulo", ordenacao.top >= subtitulo.bottom)
+    }
+
+    @Test fun cabecalhoDaLixeiraQuebraLinhaSemCortarEm320dpComFonteAmpliada() {
+        val t0 = 1_800_000_000_000L
+        val item = ficha("Padaria Aurora Ltda", "g-1", aprovada = true).copy(id = "f-1-1", excluidaEm = t0)
+
+        tela.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2.0f)) {
+                MaterialTheme {
+                    Box(Modifier.width(320.dp)) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            LixeiraConteudo(
+                                fichasNaLixeira = listOf(item),
+                                corRascunho = Color(0xFF984700),
+                                agora = t0 + MS_POR_DIA,
+                                aoRestaurar = {},
+                                aoApagarDefinitivamente = {},
+                                aoEsvaziarLixeira = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val titulo = tela.onNodeWithText("Lixeira")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val esvaziar = tela.onNodeWithText("Esvaziar lixeira")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+
+        assertTrue("Título Lixeira deve caber na largura de 320dp", titulo.right <= 320.dp)
+        assertTrue("Botão Esvaziar lixeira deve caber na largura de 320dp", esvaziar.right <= 320.dp)
+        assertTrue("Botão Esvaziar lixeira deve quebrar para a segunda linha sem sobrepor título", esvaziar.top >= titulo.bottom)
+    }
+
+    @Test fun lixeiraNaMainActivityUsaSnackbarHostStateEmVezDeToast() {
+        val mainKt = File("src/main/java/br/com/notefael/tradutorpj/MainActivity.kt").readText()
+        val trechoLixeira = mainKt
+            .substringAfter("TELA_LIXEIRA -> {")
+            .substringBefore("\"Novo explicador\" -> {")
+        assertEquals(0, Regex("avisoCurto\\(").findAll(trechoLixeira).count())
+        assertEquals(3, Regex("snackbarHostState\\.currentSnackbarData\\?\\.dismiss\\(\\)").findAll(trechoLixeira).count())
+        assertEquals(3, Regex("snackbarHostState\\.showSnackbar\\(").findAll(trechoLixeira).count())
     }
 }
